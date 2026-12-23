@@ -7,7 +7,7 @@ import type { Locale } from '@/lib/i18n';
 import { catalogRepository, organizationRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney } from '@/lib/money';
-import type { BusinessRole, OrgMember, Organization, VehicleType } from '@/mocks/types';
+import type { BusinessRole, OrgMember, Organization, Vehicle, VehicleType } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
 import {
   BusinessFields,
@@ -40,6 +40,11 @@ type Feedback = { text: string; tone: 'success' | 'error' } | undefined;
 const VEHICLE_TYPES: VehicleType[] = ['motorcycle', 'tricycle', 'car', 'van', 'truck', 'bicycle'];
 
 /** One idempotency key per intent, reused while that intent is retried. */
+/** Somebody who signed up with an email may not have given a name. */
+function memberName(member: OrgMember, dict: Dictionary): string {
+  return member.displayName.trim() || dict.provider.business.memberUnnamed;
+}
+
 function useKeys() {
   const keys = useRef<Record<string, string>>({});
   return {
@@ -67,7 +72,7 @@ export function BusinessClient({ locale, dict }: { locale: Locale; dict: Diction
       <Invitations dict={dict} />
       {org.isPending ? (
         <StateBlock variant="loading" />
-      ) : org.isError ? (
+      ) : org.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, org.error)} retryLabel={dict.common.retry} onRetry={() => void org.refetch()} />
       ) : org.data === null ? (
         <Register dict={dict} />
@@ -180,8 +185,11 @@ function Register({ dict }: { dict: Dictionary }) {
   );
 }
 
+/** What the server lets each role do: the owner runs the team, and a dispatcher the vehicles and
+ * the jobs as well. */
 function Console({ org, dict }: { org: Organization; dict: Dictionary }) {
   const t = dict.provider.business;
+  const manages = org.myRole !== 'worker';
   const members = useQuery({ queryKey: ['provider', 'org', 'members'], queryFn: () => organizationRepository.getMembers() });
   return (
     <>
@@ -195,20 +203,28 @@ function Console({ org, dict }: { org: Organization; dict: Dictionary }) {
           {org.payoutAccountSet ? t.payoutReady : t.payoutMissing}
         </p>
       </section>
-      <Members dict={dict} members={members.data} error={members.error} retry={() => void members.refetch()} />
-      <Vehicles dict={dict} members={members.data ?? []} />
-      <Dispatch dict={dict} members={members.data ?? []} />
+      <Members
+        dict={dict}
+        owner={org.myRole === 'owner'}
+        members={members.data}
+        error={members.error}
+        retry={() => void members.refetch()}
+      />
+      <Vehicles dict={dict} manages={manages} members={members.data ?? []} />
+      {manages ? <Dispatch dict={dict} members={members.data ?? []} /> : null}
     </>
   );
 }
 
 function Members({
   dict,
+  owner,
   members,
   error,
   retry,
 }: {
   dict: Dictionary;
+  owner: boolean;
   members?: OrgMember[];
   error: unknown;
   retry: () => void;
@@ -216,21 +232,21 @@ function Members({
   const t = dict.provider.business;
   const queryClient = useQueryClient();
   const keys = useKeys();
-  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [role, setRole] = useState<BusinessRole>('worker');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
   const [removing, setRemoving] = useState<OrgMember>();
 
   async function invite() {
-    // Two genuine invitations are two intents: the phone is part of the intent.
-    const intent = `invite:${phone.trim()}:${role}`;
+    // Two genuine invitations are two intents: the address is part of the intent.
+    const intent = `invite:${email.trim()}:${role}`;
     setBusy(true);
     setNotice(undefined);
     try {
-      await organizationRepository.inviteMember({ phoneE164: phone.trim(), role, idempotencyKey: keys.key(intent) });
+      await organizationRepository.inviteMember({ email: email.trim(), role, idempotencyKey: keys.key(intent) });
       keys.done(intent);
-      setPhone('');
+      setEmail('');
       setNotice({ text: t.inviteSent, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'org'] });
     } catch (error) {
@@ -248,7 +264,7 @@ function Members({
       await organizationRepository.removeMember(member.userId, keys.key(intent));
       keys.done(intent);
       setRemoving(undefined);
-      setNotice({ text: t.removed, tone: 'success' });
+      setNotice({ text: member.invited ? t.withdrawn : t.removed, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'org'] });
     } catch (e) {
       setNotice({ text: errorText(dict, e), tone: 'error' });
@@ -273,17 +289,24 @@ function Members({
           {members.map((m) => (
             <li key={m.userId} className="flex flex-wrap items-center justify-between gap-sm">
               <div className="flex flex-col">
-                <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">{m.displayName}</span>
+                <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+                  {memberName(m, dict)}
+                </span>
                 <span className={mutedText}>
-                  {t.roles[m.role]} · {fill(t.memberJobs, { count: m.jobsCompleted })}
-                  {m.earningsToDate ? ` · ${fill(t.memberEarnings, { amount: formatMoney(m.earningsToDate) })}` : ''}
+                  {t.roles[m.role]}
+                  {m.invited ? '' : ` · ${fill(t.memberJobs, { count: m.jobsCompleted })}`}
+                  {m.earningsToDate && !m.invited ? ` · ${fill(t.memberEarnings, { amount: formatMoney(m.earningsToDate) })}` : ''}
                 </span>
               </div>
               <div className="flex items-center gap-sm">
-                <StatusChip label={dict.provider.kyc.overall[m.verificationStatus as keyof typeof dict.provider.kyc.overall] ?? m.verificationStatus} tone={verificationTone(m.verificationStatus)} />
-                {m.role !== 'owner' ? (
+                {m.invited ? (
+                  <StatusChip label={t.invited} tone="neutral" />
+                ) : (
+                  <StatusChip label={dict.provider.kyc.overall[m.verificationStatus as keyof typeof dict.provider.kyc.overall] ?? m.verificationStatus} tone={verificationTone(m.verificationStatus)} />
+                )}
+                {owner && m.role !== 'owner' ? (
                   <button type="button" disabled={busy} onClick={() => setRemoving(m)} className={btnDanger}>
-                    {t.remove}
+                    {m.invited ? t.withdraw : t.remove}
                   </button>
                 ) : null}
               </div>
@@ -291,35 +314,62 @@ function Members({
           ))}
         </ul>
       )}
-      <div className="grid gap-sm sm:grid-cols-[1fr_auto_auto] sm:items-end">
-        <label className="flex flex-col gap-xs">
-          <span className={labelClass}>{t.invitePhone}</span>
-          <input
-            data-testid="invite-phone"
-            inputMode="tel"
-            placeholder="+2348012345678"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className={inputClass}
-          />
-        </label>
-        <label className="flex flex-col gap-xs">
-          <span className={labelClass}>{t.inviteRole}</span>
-          <select value={role} onChange={(e) => setRole(e.target.value as BusinessRole)} className={inputClass}>
-            <option value="worker">{t.roles.worker}</option>
-            <option value="dispatcher">{t.roles.dispatcher}</option>
-          </select>
-        </label>
-        <button type="button" data-testid="invite-send" disabled={busy || !/^\+\d{8,15}$/.test(phone.trim())} onClick={() => void invite()} className={btnPrimary}>
-          {t.inviteSend}
-        </button>
-      </div>
+      {owner ? (
+        <div className="flex flex-col gap-xs">
+          <div className="grid gap-sm sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <label className="flex flex-col gap-xs">
+              <span className={labelClass}>{t.inviteEmail}</span>
+              <input
+                type="email"
+                data-testid="invite-email"
+                autoComplete="off"
+                aria-describedby="invite-help"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-xs">
+              <span className={labelClass}>{t.inviteRole}</span>
+              <select value={role} onChange={(e) => setRole(e.target.value as BusinessRole)} className={inputClass}>
+                <option value="worker">{t.roles.worker}</option>
+                <option value="dispatcher">{t.roles.dispatcher}</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              data-testid="invite-send"
+              disabled={busy || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())}
+              onClick={() => void invite()}
+              className={btnPrimary}
+            >
+              {t.inviteSend}
+            </button>
+          </div>
+          <p id="invite-help" className={mutedText}>
+            {t.inviteHelp}
+          </p>
+        </div>
+      ) : null}
       <Notice text={notice?.text} tone={notice?.tone} />
-      <Modal open={removing !== undefined} onClose={() => setRemoving(undefined)} title={t.removeTitle} closeLabel={dict.common.close}>
+      <Modal
+        open={removing !== undefined}
+        onClose={() => setRemoving(undefined)}
+        title={removing?.invited ? t.withdrawTitle : t.removeTitle}
+        closeLabel={dict.common.close}
+      >
         <div className="flex flex-col gap-md">
-          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{t.removeBody}</p>
-          <button type="button" disabled={busy} onClick={() => removing && void remove(removing)} className={btnDanger}>
-            {t.remove}
+          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {removing?.invited ? t.withdrawBody : t.removeBody}
+          </p>
+          <button
+            type="button"
+            data-testid="member-remove-confirm"
+            disabled={busy}
+            onClick={() => removing && void remove(removing)}
+            className={btnDanger}
+          >
+            {removing?.invited ? t.withdraw : t.remove}
           </button>
         </div>
       </Modal>
@@ -327,7 +377,7 @@ function Members({
   );
 }
 
-function Vehicles({ dict, members }: { dict: Dictionary; members: OrgMember[] }) {
+function Vehicles({ dict, manages, members }: { dict: Dictionary; manages: boolean; members: OrgMember[] }) {
   const t = dict.provider.business;
   const queryClient = useQueryClient();
   const keys = useKeys();
@@ -337,7 +387,11 @@ function Vehicles({ dict, members }: { dict: Dictionary; members: OrgMember[] })
   const [expiry, setExpiry] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
-  const workers = members.filter((m) => m.role !== 'owner' || members.length === 1);
+  const workers = members.filter((m) => m.role === 'worker' && !m.invited);
+  const driver = (v: Vehicle) => {
+    const member = members.find((m) => m.userId === v.assignedWorkerId);
+    return member ? memberName(member, dict) : t.vehicleUnassigned;
+  };
 
   async function add() {
     const intent = `vehicle:${type}:${plate.trim()}`;
@@ -381,7 +435,7 @@ function Vehicles({ dict, members }: { dict: Dictionary; members: OrgMember[] })
       <h2 className={sectionTitle}>{t.vehicles}</h2>
       {vehicles.isPending ? (
         <StateBlock variant="loading" />
-      ) : vehicles.isError ? (
+      ) : vehicles.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, vehicles.error)} retryLabel={dict.common.retry} onRetry={() => void vehicles.refetch()} />
       ) : vehicles.data.length === 0 ? (
         <p className={mutedText}>{t.vehiclesEmpty}</p>
@@ -400,49 +454,55 @@ function Vehicles({ dict, members }: { dict: Dictionary; members: OrgMember[] })
                   </span>
                 ) : null}
               </div>
-              <label className="flex items-center gap-xs text-body-small">
-                <span className={mutedText}>{t.vehicleAssign}</span>
-                <select
-                  value={v.assignedWorkerId ?? ''}
-                  disabled={busy}
-                  onChange={(e) => void assign(v.id, e.target.value || undefined)}
-                  className={inputClass}
-                >
-                  <option value="">{t.vehicleUnassigned}</option>
-                  {workers.map((m) => (
-                    <option key={m.userId} value={m.userId}>
-                      {m.displayName}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {manages ? (
+                <label className="flex items-center gap-xs text-body-small">
+                  <span className={mutedText}>{t.vehicleAssign}</span>
+                  <select
+                    value={v.assignedWorkerId ?? ''}
+                    disabled={busy}
+                    onChange={(e) => void assign(v.id, e.target.value || undefined)}
+                    className={inputClass}
+                  >
+                    <option value="">{t.vehicleUnassigned}</option>
+                    {workers.map((m) => (
+                      <option key={m.userId} value={m.userId}>
+                        {memberName(m, dict)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <span className={mutedText}>{driver(v)}</span>
+              )}
             </li>
           ))}
         </ul>
       )}
-      <div className="grid gap-sm sm:grid-cols-[auto_1fr_auto_auto] sm:items-end">
-        <label className="flex flex-col gap-xs">
-          <span className={labelClass}>{t.vehicleType}</span>
-          <select value={type} onChange={(e) => setType(e.target.value as VehicleType)} className={inputClass}>
-            {VEHICLE_TYPES.map((vt) => (
-              <option key={vt} value={vt}>
-                {dict.provider.onboarding.vehicleTypes[vt]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-xs">
-          <span className={labelClass}>{t.vehiclePlate}</span>
-          <input value={plate} onChange={(e) => setPlate(e.target.value)} className={inputClass} />
-        </label>
-        <label className="flex flex-col gap-xs">
-          <span className={labelClass}>{t.vehicleExpiry}</span>
-          <input type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} className={inputClass} />
-        </label>
-        <button type="button" disabled={busy || plate.trim().length < 4} onClick={() => void add()} className={btnSecondary}>
-          {t.vehicleSave}
-        </button>
-      </div>
+      {manages ? (
+        <div className="grid gap-sm sm:grid-cols-[auto_1fr_auto_auto] sm:items-end">
+          <label className="flex flex-col gap-xs">
+            <span className={labelClass}>{t.vehicleType}</span>
+            <select value={type} onChange={(e) => setType(e.target.value as VehicleType)} className={inputClass}>
+              {VEHICLE_TYPES.map((vt) => (
+                <option key={vt} value={vt}>
+                  {dict.provider.onboarding.vehicleTypes[vt]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-xs">
+            <span className={labelClass}>{t.vehiclePlate}</span>
+            <input value={plate} onChange={(e) => setPlate(e.target.value)} className={inputClass} />
+          </label>
+          <label className="flex flex-col gap-xs">
+            <span className={labelClass}>{t.vehicleExpiry}</span>
+            <input type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} className={inputClass} />
+          </label>
+          <button type="button" disabled={busy || plate.trim().length < 4} onClick={() => void add()} className={btnSecondary}>
+            {t.vehicleSave}
+          </button>
+        </div>
+      ) : null}
       <Notice text={notice?.text} tone={notice?.tone} />
     </section>
   );
@@ -457,7 +517,7 @@ function Dispatch({ dict, members }: { dict: Dictionary; members: OrgMember[] })
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
-  const verified = members.filter((m) => m.verificationStatus === 'verified' && m.role !== 'owner');
+  const verified = members.filter((m) => m.verificationStatus === 'verified' && m.role !== 'owner' && !m.invited);
 
   async function assign(jobId: string) {
     const workerId = picked[jobId];
@@ -482,7 +542,7 @@ function Dispatch({ dict, members }: { dict: Dictionary; members: OrgMember[] })
       <h2 className={sectionTitle}>{t.dispatch}</h2>
       {jobs.isPending ? (
         <StateBlock variant="loading" />
-      ) : jobs.isError ? (
+      ) : jobs.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, jobs.error)} retryLabel={dict.common.retry} onRetry={() => void jobs.refetch()} />
       ) : jobs.data.length === 0 ? (
         <p className={mutedText}>{t.dispatchEmpty}</p>
@@ -505,7 +565,7 @@ function Dispatch({ dict, members }: { dict: Dictionary; members: OrgMember[] })
                   <option value="">{t.dispatchPick}</option>
                   {verified.map((m) => (
                     <option key={m.userId} value={m.userId}>
-                      {m.displayName}
+                      {memberName(m, dict)}
                     </option>
                   ))}
                 </select>

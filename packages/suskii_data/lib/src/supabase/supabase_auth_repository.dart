@@ -98,8 +98,11 @@ class SupabaseAuthRepository implements AuthRepository {
     return _fetchProfile();
   }
 
-  /// GoTrue answers an email that already has an account exactly as it
-  /// answers a new one (with confirmations on), and sends nothing.
+  /// An email that already has an account completes normally, like a new one:
+  /// nobody learns here which emails have one, and the code page says what to
+  /// do. GoTrue does that by itself (it answers as usual and sends nothing)
+  /// only while phone sign-ups need a code. They do not on our projects, and
+  /// there it says so.
   @override
   Future<void> signUpWithPassword(
     String email,
@@ -114,6 +117,7 @@ class SupabaseAuthRepository implements AuthRepository {
         data: signUpMetadata(countryCode: countryCode, language: language),
       );
     } on Object catch (error) {
+      if (error is AuthException && error.code == 'user_already_exists') return;
       throw mapSupabaseError(error);
     }
   }

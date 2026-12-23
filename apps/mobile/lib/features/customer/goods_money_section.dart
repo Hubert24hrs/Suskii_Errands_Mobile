@@ -9,6 +9,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../shared/goods_money.dart';
@@ -37,8 +38,7 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
   // One key per intent, kept until it succeeds: a retry replays rather than
   // approving, paying or declining twice.
   String? _approveKey;
-  String? _acceptTopUpKey;
-  String? _declineTopUpKey;
+  final IntentKey _topUpKey = IntentKey();
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -79,15 +79,14 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
   /// Saying yes creates the payment; the payment page takes it from there,
   /// as it does for the job itself.
   Future<void> _acceptTopUp(FloatTopUp topUp) => _run(() async {
-    _acceptTopUpKey ??= newIdempotencyKey();
     await ref
         .read(itemFloatRepositoryProvider)
         .respondToTopUp(
           topUpId: topUp.id,
           approve: true,
-          idempotencyKey: _acceptTopUpKey!,
+          idempotencyKey: _topUpKey.of((topUp.id, true)),
         );
-    _acceptTopUpKey = null;
+    _topUpKey.done();
     if (mounted) _openPayment();
   });
 
@@ -104,15 +103,14 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
     );
     if (!confirmed || !mounted) return;
     await _run(() async {
-      _declineTopUpKey ??= newIdempotencyKey();
       await ref
           .read(itemFloatRepositoryProvider)
           .respondToTopUp(
             topUpId: topUp.id,
             approve: false,
-            idempotencyKey: _declineTopUpKey!,
+            idempotencyKey: _topUpKey.of((topUp.id, false)),
           );
-      _declineTopUpKey = null;
+      _topUpKey.done();
       if (mounted) showSToast(context, l10n.goodsTopUpDeclinedToast);
     });
   }
@@ -199,7 +197,7 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
               const SizedBox(height: SSpacing.xs),
               Text(
                 l10n.goodsTopUpRespondBy(
-                  goodsDateTime(context, topUp.respondBy),
+                  localDateTime(context, topUp.respondBy),
                 ),
                 style: note,
               ),

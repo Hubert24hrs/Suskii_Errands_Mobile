@@ -420,15 +420,18 @@ void main() {
       expect(later.status, SosStatus.resolved);
     });
 
-    test('SOS requires an active job and a participant', () async {
+    test('SOS is taken from anybody on the errand whatever its state, and '
+        'from nobody else, as raise_sos does', () async {
       final repo = MockSafetyRepository(db, behavior);
-      await expectThrows(
-        () => repo.triggerSos(
-          jobId: 'req-5', // draft
+      for (final status in JobStatus.values) {
+        db.requests['req-2'] = db.requests['req-2']!.copyWith(status: status);
+        final alert = await repo.triggerSos(
+          jobId: 'req-2',
           idempotencyKey: newIdempotencyKey(),
-        ),
-        ErrorCodes.invalidState,
-      );
+        );
+        expect(alert.status, SosStatus.active, reason: status.name);
+        db.closeSosAlerts('req-2');
+      }
       behavior.currentUserId = 'user-kofi';
       await expectThrows(
         () => repo.triggerSos(
@@ -447,13 +450,22 @@ void main() {
       );
       expect(share.url, contains('req-2'));
       expect(share.expiresAt.isAfter(DateTime.now()), isTrue);
-      await expectThrows(
-        () => repo.createTripShareLink(
-          'req-5',
-          idempotencyKey: newIdempotencyKey(),
-        ),
-        ErrorCodes.invalidState,
-      );
+      // Only a paid errand that is still running has a trip to follow.
+      for (final status in <JobStatus>[
+        JobStatus.draft,
+        JobStatus.agreed,
+        JobStatus.completedByProvider,
+        JobStatus.disputed,
+      ]) {
+        db.requests['req-2'] = db.requests['req-2']!.copyWith(status: status);
+        await expectThrows(
+          () => repo.createTripShareLink(
+            'req-2',
+            idempotencyKey: newIdempotencyKey(),
+          ),
+          ErrorCodes.invalidState,
+        );
+      }
     });
   });
 
@@ -504,12 +516,21 @@ void main() {
       expect(second.sessionId, isNot(session.sessionId));
     });
 
-    test('calls need a participant and a callable job state', () async {
+    test('calls need a participant and an assigned provider', () async {
       final adapter = MockCallAdapter(db, behavior);
-      await expectThrows(
-        () => adapter.startCall('req-5', idempotencyKey: newIdempotencyKey()),
-        ErrorCodes.permissionDenied,
-      );
+      // As `private.chat_is_open`: not on a draft, and not on a job that is
+      // agreed or paid with nobody on it yet (C18).
+      for (final status in <JobStatus>[
+        JobStatus.draft,
+        JobStatus.agreed,
+        JobStatus.paidHeld,
+      ]) {
+        db.requests['req-5'] = db.requests['req-5']!.copyWith(status: status);
+        await expectThrows(
+          () => adapter.startCall('req-5', idempotencyKey: newIdempotencyKey()),
+          'ERR_CALL_WINDOW_CLOSED',
+        );
+      }
       behavior.currentUserId = 'user-kofi';
       await expectThrows(
         () => adapter.startCall('req-2', idempotencyKey: newIdempotencyKey()),

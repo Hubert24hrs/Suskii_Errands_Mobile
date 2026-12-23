@@ -133,6 +133,22 @@ class _ViewerState extends ConsumerState<_Viewer>
     setState(() => _show(next));
   }
 
+  /// Whether the time was running when the menu opened; with reduced motion
+  /// it never is.
+  bool _wasRunning = false;
+
+  /// Nothing moves on under the menu, the report or the question before a
+  /// block: the next status would be the one reported, and the end of the
+  /// last one closes this page with whatever is open over it.
+  void _hold() {
+    _wasRunning = _progress.isAnimating;
+    _progress.stop();
+  }
+
+  void _goOn() {
+    if (mounted && _wasRunning) unawaited(_progress.forward());
+  }
+
   Future<void> _viewers(MeetStatusItem item) async {
     _progress.stop();
     final l10n = AppLocalizations.of(context);
@@ -313,6 +329,8 @@ class _ViewerState extends ConsumerState<_Viewer>
                       subjectKind: MeetSubjectKind.status,
                       subjectId: item.id,
                       color: m.onPhoto,
+                      onOpened: _hold,
+                      onClosed: _goOn,
                       onBlocked: () => context.leave(AppRoutes.meetChats),
                     ),
                 ],

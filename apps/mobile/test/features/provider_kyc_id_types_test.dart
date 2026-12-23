@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -13,6 +14,7 @@ import 'package:suskii_mobile/features/provider/provider_kyc_step_forms.dart';
 /// Keeps what the ID number step submits. Nothing else is called on it.
 class _RecordingKyc implements ProviderKycRepository {
   final List<IdDocumentInput> submitted = <IdDocumentInput>[];
+  AppError? refusal;
 
   @override
   Future<ProviderKycProfile> submitStep(
@@ -21,6 +23,7 @@ class _RecordingKyc implements ProviderKycRepository {
     required String idempotencyKey,
   }) async {
     submitted.add(input as IdDocumentInput);
+    if (refusal case final AppError refusal) throw refusal;
     return const ProviderKycProfile(
       userId: 'provider-1',
       kind: ProviderKind.individual,
@@ -233,6 +236,36 @@ void main() {
 
     await submit(tester, '12345678901');
     expect(kyc.submitted.single.idType, 'nin');
+  });
+
+  testWidgets('a NIN or BVN that has not eleven digits is not sent', (
+    tester,
+  ) async {
+    final kyc = await openIdNumberStep(
+      tester,
+      Future<AppBootstrap>.value(_bootstrapIn(_withoutKinds)),
+    );
+    await submit(tester, '12345');
+    expect(kyc.submitted, isEmpty);
+    expect(find.text(l10n.verifyIdElevenDigits), findsOneWidget);
+
+    // Correcting it clears the line; spaces are how people copy it.
+    await submit(tester, '1234 567 8901');
+    expect(find.text(l10n.verifyIdElevenDigits), findsNothing);
+    expect(kyc.submitted.single.idNumber, '1234 567 8901');
+  });
+
+  testWidgets('a number the server refuses is said in words about it', (
+    tester,
+  ) async {
+    final kyc = await openIdNumberStep(
+      tester,
+      Future<AppBootstrap>.value(_bootstrapIn(_rwanda)),
+    );
+    kyc.refusal = const AppError(ErrorCodes.invalidArgument);
+    await submit(tester, '123');
+    expect(find.text(l10n.errIdNumberRefused), findsOneWidget);
+    expect(find.text(l10n.errInvalidInput), findsNothing);
   });
 
   testWidgets('a pack that arrives after the step opens replaces the list', (

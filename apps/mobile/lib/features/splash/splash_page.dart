@@ -4,7 +4,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 /// Branded cold-start screen. The router's redirect moves on as soon as
 /// bootstrap/auth resolve — this page never navigates itself. The brand mark
-/// is a Hero, so it glides into the welcome and sign-in screens.
+/// is a Hero, so it glides into the sign-in screen.
 class SplashPage extends StatelessWidget {
   const SplashPage({super.key});
 
@@ -15,7 +15,9 @@ class SplashPage extends StatelessWidget {
     return Scaffold(
       body: SAuroraBackground(
         child: Center(
-          child: Padding(
+          // Scrolls only where the words do not fit: large text on a small
+          // phone.
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(SSpacing.xl),
             child: Column(
               mainAxisSize: MainAxisSize.min,

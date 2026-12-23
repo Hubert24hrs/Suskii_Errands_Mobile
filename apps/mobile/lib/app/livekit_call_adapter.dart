@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
@@ -89,18 +91,38 @@ class LiveKitCallAdapter implements CallAdapter {
 
   final Map<String, _LiveCall> _calls = <String, _LiveCall>{};
 
+  /// The key the server is asked with, and since when, by the key the screen
+  /// holds. A screen holds one for as long as it is open, and the server
+  /// answers a key with the call it made for it, over or not: Retry after a
+  /// failed connection showed "Ringing" and rang nobody (B8).
+  final Map<String, ({String key, DateTime since})> _asked =
+      <String, ({String key, DateTime since})>{};
+
+  String _keyFor(String held) {
+    final asked = _asked[held];
+    final now = clock.now();
+    // After a minute the server has marked that call missed.
+    if (asked != null && now.difference(asked.since) < ringTimeout) {
+      return asked.key;
+    }
+    final key = asked == null ? held : newIdempotencyKey();
+    _asked[held] = (key: key, since: now);
+    return key;
+  }
+
   @override
   Future<CallSession> startCall(
     String jobId, {
     required String idempotencyKey,
   }) async {
+    final key = _keyFor(idempotencyKey);
     final answer = await _invoke('call-token', <String, Object?>{
       'request_id': jobId,
-      'idempotency_key': idempotencyKey,
+      'idempotency_key': key,
     });
     final callId = answer['call_id'] as String;
     final room = _newRoom();
-    final call = _LiveCall(callId, idempotencyKey, room);
+    final call = _LiveCall(callId, key, room);
     _calls[callId] = call;
 
     call.subscriptions
@@ -122,6 +144,12 @@ class LiveKitCallAdapter implements CallAdapter {
       await room.setMicrophoneEnabled(enabled: true);
     } on Object {
       await _finish(call, failed: true);
+      // The caller's next attempt has to be a call of its own. Whoever was
+      // answering keeps the key: it leads back to the room where the caller
+      // waits, and a new one would ring them instead.
+      if (answer['is_caller'] == true) {
+        _asked[idempotencyKey] = (key: newIdempotencyKey(), since: clock.now());
+      }
       rethrow;
     }
     if (room.remoteCount > 0) {

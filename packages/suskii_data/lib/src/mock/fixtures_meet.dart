@@ -92,6 +92,10 @@ class MockMeetDatabase {
       'https://suskiierrand.com/legal/meet-guidelines';
 
   final Map<String, MeetEligibility> eligibility = <String, MeetEligibility>{};
+
+  /// When an under-18 check-in was refused, by user id. Without a time the
+  /// refusal stands.
+  final Map<String, DateTime> refusedAt = <String, DateTime>{};
   final Map<String, int> acceptedGuidelines = <String, int>{};
 
   /// Ages by user id (the birth date never leaves the server; neither does
@@ -151,7 +155,14 @@ class MockMeetDatabase {
   final Map<String, DateTime?> suspensions = <String, DateTime?>{};
 
   final Map<String, VerificationPose> poses = <String, VerificationPose>{};
+
+  /// When a user was given a pose: five in 24 hours, no more.
+  final Map<String, List<DateTime>> poseTimes = <String, List<DateTime>>{};
   final Set<String> biometricConsent = <String>{};
+
+  /// The safety team's notices by user id, oldest first.
+  final Map<String, List<AppNotification>> accountNotices =
+      <String, List<AppNotification>>{};
 
   /// Users with a `location` consent on record (meet_set_area needs it).
   final Set<String> locationConsent = <String>{};
@@ -165,7 +176,9 @@ class MockMeetDatabase {
   final StreamController<(String, MeetTyping)> typing =
       StreamController<(String, MeetTyping)>.broadcast();
 
-  int _seq = 0;
+  /// Past the ids of what is seeded: from 1, the first chat to begin took the
+  /// place of one of those.
+  int _seq = 100;
   String nextId(String prefix) => '$prefix-${++_seq}';
 
   bool isBlockedPair(String a, String b) =>
@@ -703,6 +716,9 @@ class MockMeetPerson {
   /// The band from the default viewer (the mock has no geometry).
   DistanceBand band;
   String? areaLabel;
+
+  /// Null for the seeded people, who may set theirs at once.
+  DateTime? areaSetAt;
   String? cityCode = 'LOS';
   ActivityBand? active;
   bool verified;

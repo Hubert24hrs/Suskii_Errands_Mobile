@@ -14,6 +14,9 @@ import { SupabaseGateway, type Row } from './gateway';
 
 export const REAUTH_WINDOW_MS = 5 * 60_000;
 
+/** An account number typed by hand; the database answers half of one with an error of its own. */
+export const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
 const ROLE_ORDER: readonly AdminRole[] = [
   'super_admin',
   'country_admin',
@@ -89,6 +92,13 @@ export abstract class SupabaseAdminRepo {
       if (typeof name === 'string' && name.trim() !== '') map.set(String(row['user_id']), name);
     }
     return map;
+  }
+
+  /** Names by id for staff. A name is a help, so not getting one never keeps the rest away. */
+  protected async staffNames(
+    ids: Iterable<string | undefined>,
+  ): Promise<Record<string, string | undefined>> {
+    return Object.fromEntries(await this.names(ids).catch(() => new Map<string, string>()));
   }
 
   /** A name, or a short form of the id when the profile is out of the caller's scope. */

@@ -97,6 +97,8 @@ class _ListState extends ConsumerState<_List> {
     ref
       ..invalidate(meetReachInboxProvider)
       ..invalidate(meetConversationsProvider)
+      // An accepted one is a match too, which the chat needs to end it.
+      ..invalidate(meetMatchesProvider)
       ..invalidate(meetAccessProvider);
     final conversation = result.conversationId;
     if (accept && conversation != null) {
@@ -152,9 +154,22 @@ class _ListState extends ConsumerState<_List> {
                                   : '${p.firstName}, ${p.age}'),
                       ),
                       subtitle: inbox ? null : Text(_status(l10n, r.status)),
-                      trailing: p != null && p.vip
-                          ? const MeetVipMark(compact: true)
-                          : null,
+                      trailing: p == null
+                          ? null
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                if (p.vip) const MeetVipMark(compact: true),
+                                if (inbox)
+                                  MeetPersonMenu(
+                                    profileId: p.profileId,
+                                    name: p.firstName,
+                                    reportDetails: l10n.meetReportTheyWrote(
+                                      r.message,
+                                    ),
+                                  ),
+                              ],
+                            ),
                       onTap: p == null
                           ? null
                           : () => context.pushInApp(

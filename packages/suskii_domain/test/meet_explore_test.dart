@@ -70,6 +70,27 @@ void main() {
       expect(e.topTier, MeetTier.gold);
       expect(MeetEntitlements.none.topTier, isNull);
     });
+
+    test('renewing: the plan a store goes on charging for', () {
+      MeetEntitlements plan({required bool active, bool? willRenew}) =>
+          MeetEntitlements.fromJson(<String, dynamic>{
+            'subscriptions': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'entitlement': 'gold',
+                'active': active,
+                'will_renew': willRenew,
+              },
+            ],
+          });
+      expect(plan(active: true, willRenew: true).renewing, isNotNull);
+      // The card was refused and the store keeps trying it.
+      expect(plan(active: false, willRenew: true).renewing, isNotNull);
+      expect(plan(active: true).renewing, isNotNull);
+      // Cancelled, and running to the end of what was paid for.
+      expect(plan(active: true, willRenew: false).renewing, isNull);
+      expect(plan(active: false).renewing, isNull);
+      expect(MeetEntitlements.none.renewing, isNull);
+    });
   });
 
   group('MeetBasics', () {

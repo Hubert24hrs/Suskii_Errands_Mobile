@@ -173,6 +173,9 @@ class SVisibleToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = context.meetColors;
+    final ink = visible
+        ? m.likeStamp
+        : Theme.of(context).colorScheme.onSurfaceVariant;
     return Semantics(
       toggled: visible,
       label: visible ? visibleLabel : hiddenLabel,
@@ -200,13 +203,13 @@ class SVisibleToggle extends StatelessWidget {
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
                 size: 16,
-                color: visible ? m.likeStamp : const Color(0xFFA9B2C8),
+                color: ink,
               ),
               const SizedBox(width: 6),
               Text(
                 visible ? visibleLabel : hiddenLabel,
                 style: TextStyle(
-                  color: visible ? m.likeStamp : const Color(0xFFA9B2C8),
+                  color: ink,
                   fontWeight: FontWeight.w800,
                   fontSize: 13,
                 ),
@@ -284,6 +287,7 @@ class STicketCard extends StatelessWidget {
     this.attendeeInitials = const <String>[],
     this.coverColors,
     this.onTap,
+    this.menu,
   });
 
   final String day;
@@ -297,8 +301,25 @@ class STicketCard extends StatelessWidget {
   final List<Color>? coverColors;
   final VoidCallback? onTap;
 
+  /// An overflow button in the bottom right corner, beside "N going". It is
+  /// a button of its own to a screen reader, not part of the card.
+  final Widget? menu;
+
   @override
   Widget build(BuildContext context) {
+    final menu = this.menu;
+    if (menu == null) return _card(context);
+    return Stack(
+      // The card keeps the size it has on its own.
+      fit: StackFit.passthrough,
+      children: <Widget>[
+        _card(context),
+        Positioned(right: 0, bottom: SSpacing.xs, child: menu),
+      ],
+    );
+  }
+
+  Widget _card(BuildContext context) {
     final m = context.meetColors;
     final cover = coverColors ?? m.placeholderGradients[1];
     return Semantics(
@@ -361,8 +382,8 @@ class STicketCard extends StatelessWidget {
                             style: meetDisplayStyle(17, m.onBubbleTheirs),
                           ),
                           const SizedBox(height: SSpacing.xs),
-                          _line(Icons.schedule_rounded, when),
-                          _line(Icons.place_outlined, where),
+                          _line(context, Icons.schedule_rounded, when),
+                          _line(context, Icons.place_outlined, where),
                           const SizedBox(height: SSpacing.sm),
                           Row(
                             children: <Widget>[
@@ -390,6 +411,8 @@ class STicketCard extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              if (menu != null)
+                                const SizedBox(width: SSpacing.xxl),
                             ],
                           ),
                         ],
@@ -405,23 +428,26 @@ class STicketCard extends StatelessWidget {
     );
   }
 
-  Widget _line(IconData icon, String text) => Padding(
-    padding: const EdgeInsets.only(top: 2),
-    child: Row(
-      children: <Widget>[
-        Icon(icon, size: 14, color: const Color(0xFFA9B2C8)),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFFA9B2C8), fontSize: 13),
+  Widget _line(BuildContext context, IconData icon, String text) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 14, color: muted),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: muted, fontSize: 13),
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _TicketClipper extends CustomClipper<Path> {

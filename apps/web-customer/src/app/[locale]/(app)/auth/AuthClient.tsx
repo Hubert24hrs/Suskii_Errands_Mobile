@@ -4,23 +4,28 @@
 // authRepository: Supabase GoTrue when the gateway is configured, the mock
 // persona otherwise (the demo hint shows only then). There is no sign in with
 // a phone number. Google leaves the page and comes back here signed in. A new
-// account takes the country the browser is in, once. Every message about an
+// account takes the country the browser is in, which the form shows and lets
+// people change; where the browser names none that is open, they are asked
+// before the account is made (OD-90). Every message about an
 // email is worded so it never says whether the email has an account. Every step
 // says what continuing accepts (OD-80). Mirrors
 // apps/mobile/lib/features/auth/auth_page.dart.
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
-import { resolveSignUpCountry } from '@/lib/deviceCountry';
+import { countryName, pickCountry, signUpCountry, visitorCountry } from '@/lib/deviceCountry';
 import { addressPromptSeen } from '@/lib/addressLookup';
 import { PUBLIC_SITE_ORIGIN } from '@/lib/referralLink';
-import { authRepository, supabaseGateway } from '@/lib/repositories';
+import { authRepository, bootstrapRepository, supabaseGateway } from '@/lib/repositories';
+import { signInReturn } from '@/lib/signInReturn';
 import { useTurnstile } from '@/lib/turnstile';
 import { isAppError, ErrorCodes } from '@/mocks/errors';
 import type { AuthState, SocialProvider } from '@/mocks/types';
 import { errorText } from '../requests/_shared';
+import { CountryQuestion } from './CountryQuestion';
 
 const inputClasses =
   'w-full rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary placeholder:text-ink-secondary disabled:opacity-50 dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary dark:placeholder:text-ink-dark-secondary';
@@ -90,19 +95,43 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
   // retries the password.
   const [recovering, setRecovering] = useState(false);
   const resetVerified = useRef(false);
-  const country = useRef<Promise<string> | null>(null);
   // Off unless a Turnstile site key was built in; then each checked call takes its own token.
   const captcha = useTurnstile();
-  // Started on load and awaited on sign up, so a quick tap cannot beat it.
-  const signUpCountry = () => (country.current ??= resolveSignUpCountry());
+  const queryClient = useQueryClient();
+  const bootstrap = useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: () => bootstrapRepository.getBootstrap(),
+    retry: false,
+  });
+  // Where this person is, as the browser or their own answer says.
+  const [here, setHere] = useState(visitorCountry);
+  /** The country a new account starts in; undefined when that is for them to say. */
+  const country = bootstrap.data && signUpCountry(here, bootstrap.data);
+  // The question is open: somebody pressed Change, or Google before their country is known.
+  const [asking, setAsking] = useState<'change' | 'google' | null>(null);
+  // The answer to it is where the keyboard and the screen reader go on from.
+  const answered = useRef(false);
 
   useEffect(() => authRepository.authStateChanges(setAuth), []);
-  useEffect(() => {
-    void signUpCountry();
-  }, []);
+
+  function choose(code: string) {
+    pickCountry(code);
+    setHere(code);
+    setAsking(null);
+    answered.current = true;
+    // The site's pages follow: prices and services are the country's.
+    void queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+  }
+
+  /** `country` for somebody quicker than the start-up answer. */
+  async function countryNow(): Promise<string | undefined> {
+    const start = bootstrap.data ?? (await bootstrap.refetch({ throwOnError: true })).data;
+    return start && signUpCountry(here, start);
+  }
 
   function go(next: Step) {
     setStep(next);
+    setAsking(null);
     setError(null);
     setNotice(null);
     setCode('');
@@ -110,9 +139,9 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
     if (next === 'resetVerify') setPassword('');
   }
 
-  /** Signed in: the address step once per browser, then home. */
+  /** Signed in: the address step once per browser, then the page they came from, or home. */
   function onSignedIn() {
-    router.push(addressPromptSeen() ? `/${locale}` : `/${locale}/address`);
+    router.push(addressPromptSeen() ? (signInReturn(locale) ?? `/${locale}`) : `/${locale}/address`);
     router.refresh();
   }
 
@@ -143,11 +172,12 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
         await authRepository.signInWithPassword(value, password, await captcha.token());
         onSignedIn();
       } catch (e) {
-        // The password was right and the email is not confirmed: send the
-        // code again and ask for it, rather than leave them stuck.
+        // The password was right and the email is not confirmed: ask for the
+        // code and send it again, in that order. A new one is refused within a
+        // minute of the last, and the last one still works.
         if (!isAppError(e, ErrorCodes.emailNotConfirmed)) throw e;
-        await authRepository.resendSignUpCode(value, await captcha.token());
         go('confirm');
+        await authRepository.resendSignUpCode(value, await captcha.token());
       }
     });
   }
@@ -158,10 +188,13 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
     if (!isStrongPassword(password)) return setError(dict.errors.ERR_WEAK_PASSWORD);
     if (password !== passwordAgain) return setError(t.passwordMismatch);
     await run(async () => {
+      const countryCode = await countryNow();
+      // Not known: the question has taken the form's place.
+      if (countryCode === undefined) return;
       await authRepository.signUpWithPassword(
         value,
         password,
-        { countryCode: await signUpCountry(), language: locale },
+        { countryCode, language: locale },
         await captcha.token(),
       );
       go('confirm');
@@ -222,12 +255,18 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
     });
   }
 
-  async function social(provider: SocialProvider) {
+  async function social(provider: SocialProvider, picked?: string) {
     setBusy(true);
     setError(null);
     try {
+      const countryCode = picked ?? (await countryNow());
+      if (countryCode === undefined) {
+        setAsking('google');
+        setBusy(false);
+        return;
+      }
       await authRepository.signInWithProvider(provider, {
-        countryCode: await signUpCountry(),
+        countryCode,
         redirectTo: `${window.location.origin}/${locale}/auth`,
       });
       // With Supabase the browser is on its way to the provider; the mock
@@ -336,12 +375,31 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
   };
   const [onSubmit, label, busyLabel] = submit[step];
 
+  const start = bootstrap.data;
+  // No account is made before its country is known, so on that form the question comes first.
+  const askFirst = step === 'create' && start !== undefined && (country === undefined || asking === 'change');
+
   return (
     <div className="mx-auto mt-xxl w-full max-w-sm rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
       <h1 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{title}</h1>
       <p data-testid="auth-subtitle" className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
         {subtitle}
       </p>
+
+      {start && (askFirst || asking === 'google') ? (
+        <CountryQuestion
+          locale={locale}
+          t={t.country}
+          openCountries={start.openCountries}
+          closedCountry={country === undefined ? start.closedCountry : undefined}
+          forGoogle={asking === 'google'}
+          onPick={(code) => {
+            const goOn = asking === 'google';
+            choose(code);
+            if (goOn) void social('google', code);
+          }}
+        />
+      ) : null}
 
       <form
         className="mt-lg flex flex-col gap-md"
@@ -362,8 +420,34 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
             </div>
           </>
         ) : null}
-        {step === 'create' ? (
+        {step === 'create' && !askFirst ? (
           <>
+            {start && country ? (
+              <div className="flex flex-wrap items-center justify-between gap-sm">
+                <p
+                  data-testid="auth-country"
+                  tabIndex={-1}
+                  ref={(line) => {
+                    if (answered.current) line?.focus();
+                    answered.current = false;
+                  }}
+                  className="text-body-large text-ink-primary outline-none dark:text-ink-dark-primary"
+                >
+                  {t.country.line.replace('{country}', countryName(country, locale))}
+                </p>
+                {start.openCountries.length > 1 ? (
+                  <button
+                    type="button"
+                    data-testid="auth-country-change"
+                    className={linkButton}
+                    onClick={() => setAsking('change')}
+                    disabled={busy}
+                  >
+                    {t.country.change}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {emailField}
             {passwordField('auth-password', t.passwordLabel, password, setPassword, true)}
             <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.passwordRule}</p>
@@ -390,14 +474,16 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
           </p>
         ) : null}
 
-        <button
-          type="submit"
-          data-testid="auth-submit"
-          className={primaryButton}
-          disabled={busy || ((step === 'confirm' || step === 'resetVerify') && code.length !== 6)}
-        >
-          {busy ? busyLabel : label}
-        </button>
+        {askFirst ? null : (
+          <button
+            type="submit"
+            data-testid="auth-submit"
+            className={primaryButton}
+            disabled={busy || ((step === 'confirm' || step === 'resetVerify') && code.length !== 6)}
+          >
+            {busy ? busyLabel : label}
+          </button>
+        )}
 
         {step === 'confirm' || step === 'resetVerify' ? (
           <button type="button" className={linkButton} onClick={() => void resend()} disabled={busy}>

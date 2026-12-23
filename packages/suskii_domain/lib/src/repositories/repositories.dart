@@ -5,6 +5,7 @@ import '../entities/concierge.dart';
 import '../entities/contact_phone.dart';
 import '../entities/dispute.dart';
 import '../entities/item_float.dart';
+import '../entities/meet/meet_safety.dart';
 import '../entities/meetup.dart';
 import '../entities/notification.dart';
 import '../entities/offer.dart';
@@ -88,6 +89,30 @@ class CreateRequestInput {
   final Money? preferredPrice;
   final Money? itemFloat;
   final Money? declaredValue;
+
+  /// Every field, so that a draft is replaced when any of them changes.
+  Object get _fields => (
+    categoryId,
+    isCustomCategory,
+    viaAskSuskii,
+    customCategoryLabel,
+    description,
+    mediaPaths.join('\n'),
+    pickup,
+    destination,
+    urgency,
+    scheduledAt,
+    preferredPrice,
+    itemFloat,
+    declaredValue,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is CreateRequestInput && other._fields == _fields;
+
+  @override
+  int get hashCode => _fields.hashCode;
 }
 
 abstract interface class BootstrapRepository {
@@ -217,6 +242,10 @@ abstract interface class RequestRepository {
     String? cursor,
     int limit = 20,
   });
+
+  /// One request, now and whenever it changes. Where the caller may not read
+  /// it, as a provider before the payment, the stream says so once with
+  /// AppError(ERR_REQUEST_NOT_FOUND) and goes on: it may still open.
   Stream<JobRequest> watchJob(String jobId);
 
   /// Always creates a DRAFT. Unverified customers may draft (and use the
@@ -288,10 +317,21 @@ abstract interface class OfferRepository {
 abstract interface class ProviderRepository {
   Future<ProviderHomeSummary> getHomeSummary();
   Stream<List<JobRequest>> watchNearbyRequests();
-  Future<List<Offer>> getMyOffers();
 
-  /// Jobs assigned to the signed-in provider (from PAID_HELD onward, until
-  /// terminal), newest activity first. Re-emits on every job event.
+  /// The signed-in provider's own offers across all requests, newest first.
+  /// Re-emits while it is watched, as [OfferRepository.watchOffers] does for
+  /// the customer: a counter-offer lapses in minutes, so it has to reach a
+  /// screen that is already open.
+  Stream<List<Offer>> watchMyOffers();
+
+  /// What the signed-in provider's offers are about, newest first: the
+  /// errand as the feed showed it to them, and where it stands. The request
+  /// itself is closed to them until the customer has paid.
+  Future<List<OfferRequest>> getMyOfferRequests();
+
+  /// Jobs of the signed-in provider from the accepted offer on, until
+  /// terminal, newest activity first. Re-emits on every job event. One whose
+  /// customer has not paid is there as [AcceptedErrand.asUnpaidJob] tells it.
   Stream<List<JobRequest>> watchMyJobs();
 
   /// Terminal jobs of the signed-in provider, newest first. Cursor is the
@@ -344,7 +384,9 @@ abstract interface class JobProgressRepository {
   /// [location], or — when it cannot be had — a [reasonCode] for a manual
   /// arrival, which the server records for any later dispute. With neither
   /// the server refuses with ERR_NOT_AT_PICKUP.
-  Future<JobRequest> requestStatusChange(
+  ///
+  /// It answers nothing: the errand itself is watched where it is shown.
+  Future<void> requestStatusChange(
     String jobId,
     JobStatus target, {
     required String idempotencyKey,
@@ -353,7 +395,7 @@ abstract interface class JobProgressRepository {
   });
 
   /// Customer confirms completion (may be auto-confirmed server-side too).
-  Future<JobRequest> confirmCompletion(
+  Future<void> confirmCompletion(
     String jobId, {
     required String idempotencyKey,
   });
@@ -415,9 +457,12 @@ abstract interface class JobProgressRepository {
 }
 
 abstract interface class TrackingRepository {
-  /// Live provider location for an active job: the job's private Realtime
-  /// Broadcast channel (ADR-0009), one point per ping, no database read.
-  Stream<GeoPoint> watchProviderLocation(String jobId);
+  /// Where the provider of an active job is: the last place they were seen,
+  /// at once, then each position their phone sends over the job's private
+  /// Realtime channel (ADR-0009). Their phone sends one when it moves, so
+  /// while the channel is quiet the last one is asked for again. Nothing
+  /// comes before they set off.
+  Stream<LivePosition> watchProviderLocation(String jobId);
 
   /// The provider's side: [fix] goes to the job's channel for the customer's
   /// map, and a movement-gated heartbeat keeps the matching position and the
@@ -628,6 +673,30 @@ abstract interface class SafetyRepository {
     String jobId, {
     required String idempotencyKey,
   });
+
+  /// The link stops working at once, for everybody who has it.
+  Future<void> stopTripShare(String shareId);
+
+  /// Reports [userId] to staff, naming the errand it happened on. The other
+  /// person is never told.
+  Future<void> reportUser({
+    required String userId,
+    required String requestId,
+    required UserReportReason reason,
+    required String idempotencyKey,
+    String? details,
+  });
+
+  /// Blocks [userId]: no message and no offer passes between the two any
+  /// more, in either direction, and they are not matched again. The other
+  /// person is never told. Asking twice changes nothing, so it takes no key.
+  Future<void> blockUser(String userId, {UserReportReason? reason});
+
+  Future<void> unblockUser(String userId);
+
+  /// Whether the signed-in person has blocked [userId]. That somebody has
+  /// blocked them is not something the server tells.
+  Future<bool> hasBlocked(String userId);
 }
 
 /// A live masked call. The access token is minted server-side, room-scoped
@@ -682,6 +751,10 @@ abstract interface class WalletRepository {
 
 abstract interface class ReferralRepository {
   Future<ReferralSummary> getSummary();
+
+  /// Records who invited this person, by [code] (`referralCodeFrom`). Once,
+  /// and only before their first errand or job.
+  Future<void> claimCode(String code, {required String idempotencyKey});
   Future<WalletTransaction> requestWithdrawal(
     Money amount, {
     required String idempotencyKey,
@@ -744,10 +817,13 @@ abstract interface class DisputeRepository {
 abstract interface class SupportRepository {
   Future<List<SupportTicket>> getTickets();
   Stream<List<SupportTicket>> watchTickets();
+
+  /// [jobId] names the errand the ticket is about, one of the person's own.
   Future<SupportTicket> createTicket({
     required String subject,
     required String body,
     required String idempotencyKey,
+    String? jobId,
   });
   Future<SupportTicket> replyToTicket(
     String ticketId,
@@ -874,9 +950,11 @@ abstract interface class OrganizationRepository {
     required String idempotencyKey,
   });
 
-  /// Invites a worker/dispatcher by phone. Idempotent per phone+role.
+  /// Invites a worker or dispatcher by email address; only the owner may. The
+  /// answer is the same whether or not the address has an account: a pending
+  /// member under a masked address.
   Future<OrgMember> inviteMember({
-    required String phoneE164,
+    required String email,
     required BusinessRole role,
     required String idempotencyKey,
   });
@@ -1189,4 +1267,16 @@ abstract interface class MeetupRepository {
   Future<bool> leaveMeetup(String meetupId);
   Future<void> cancelMeetup(String meetupId, {required String idempotencyKey});
   Future<List<MeetupAttendee>> attendees(String meetupId);
+
+  /// Reports a meet-up and, unless [block] is false, blocks its host: their
+  /// meet-ups leave the caller's lists and the caller's places go with them.
+  /// Anybody who can see the meet-up may, in Meet or not; never the host.
+  /// Throws ERR_MEETUP_NOT_FOUND or ERR_RATE_LIMITED.
+  Future<MeetReportReceipt> reportMeetup(
+    String meetupId, {
+    required MeetReportReason reason,
+    String? details,
+    bool block = true,
+    required String idempotencyKey,
+  });
 }

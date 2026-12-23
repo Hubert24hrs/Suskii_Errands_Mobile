@@ -6,6 +6,7 @@ import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
 import '../media_object_names.dart';
+import '../meet_conversation_pages.dart';
 import 'fixtures.dart';
 import 'fixtures_meet.dart';
 import 'mock_behavior.dart';
@@ -107,6 +108,7 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
     if (pack.status == CountryStatus.disabled) {
       throw const AppError(ErrorCodes.countryDisabled);
     }
+    final asked = countryCode?.toUpperCase();
     final activeJob = db.requests.values
         .where(
           (JobRequest r) =>
@@ -123,8 +125,9 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
         'inAppCalls': true,
         'referrals': true,
         'scheduledErrands': true,
-        // 'referrals' above and these two are the flags the app reads
+        // 'referrals' above and these three are the flags the app reads
         // (apps/mobile feature_switches.dart).
+        'concierge.text': true,
         'promos': true,
         'trip_share': true,
       },
@@ -134,6 +137,10 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
       accountDeletionScheduledFor: user == null
           ? null
           : db.deletionScheduled[user.id],
+      // Whoever is signed in: this answers with the demo user, session or
+      // not, and the server leaves it out for an account with a country.
+      closedCountry: db.openCountries.contains(asked) ? null : asked,
+      openCountries: List<String>.unmodifiable(db.openCountries),
       unreadNotifications: db.notifications
           .where((AppNotification n) => !n.read)
           .length,
@@ -170,7 +177,11 @@ class MockAuthRepository extends _MockRepo implements AuthRepository {
 
   @override
   Stream<AuthState> authStateChanges() async* {
-    yield _state;
+    // Listening again reads the profile again, as the real repository does.
+    final user = _state.user;
+    yield user == null
+        ? _state
+        : AuthState(status: _state.status, user: db.users[user.id] ?? user);
     yield* _controller.stream;
   }
 
@@ -266,8 +277,12 @@ class MockAuthRepository extends _MockRepo implements AuthRepository {
       throw const AppError(ErrorCodes.network);
     }
     if (!_strong(newPassword)) throw const AppError(ErrorCodes.weakPassword);
-    final email = _resetEmail ?? _state.user?.email;
-    if (email != null) _passwords[email.toLowerCase()] = newPassword;
+    final email = (_resetEmail ?? _state.user?.email)?.toLowerCase();
+    if (email == null) return;
+    if (_passwords[email] == newPassword) {
+      throw const AppError(ErrorCodes.samePassword);
+    }
+    _passwords[email] = newPassword;
   }
 
   /// Any non-empty token signs the demo user in: the mock has no provider to
@@ -414,7 +429,7 @@ class MockUserRepository extends _MockRepo implements UserRepository {
     await gate();
     return idempotent('changeCountry', idempotencyKey, () async {
       final code = countryCode.trim().toUpperCase();
-      if (!_mockOpenCountries.contains(code)) {
+      if (!db.openCountries.contains(code)) {
         throw const AppError(ErrorCodes.countryDisabled);
       }
       final user = currentUser;
@@ -436,18 +451,18 @@ class MockUserRepository extends _MockRepo implements UserRepository {
   @override
   Future<String?> countryAtPoint(double latitude, double longitude) async {
     await gate();
-    // Rough boxes around the two open launch countries; enough for the mock.
+    // Rough boxes around the two launch countries; enough for the mock.
+    String? country;
     if (latitude > -3 && latitude < -1 && longitude > 28.8 && longitude < 31) {
-      return 'RW';
+      country = 'RW';
     }
     if (latitude > 4 && latitude < 14 && longitude > 2.6 && longitude < 14.7) {
-      return 'NG';
+      country = 'NG';
     }
-    return null;
+    // Like the server, which names only a country that is open.
+    return db.openCountries.contains(country) ? country : null;
   }
 }
-
-const Set<String> _mockOpenCountries = <String>{'NG', 'RW'};
 
 /// `countries.calling_code` of the countries with a pack, as stored: no `+`.
 const Map<String, String> _mockCallingCodes = <String, String>{
@@ -499,9 +514,24 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
   @override
   Stream<JobRequest> watchJob(String jobId) async* {
     final current = db.requests[jobId];
-    if (current != null) yield current;
-    yield* db.jobEvents.stream.where((JobRequest r) => r.id == jobId);
+    if (current != null && _mayRead(current)) {
+      yield current;
+    } else {
+      // Not thrown, which would end the stream.
+      yield* Stream<JobRequest>.error(
+        const AppError(ErrorCodes.requestNotFound),
+      );
+    }
+    yield* db.jobEvents.stream.where(
+      (JobRequest r) => r.id == jobId && _mayRead(r),
+    );
   }
+
+  /// A provider reads the request only once the customer has paid (R-05).
+  bool _mayRead(JobRequest r) =>
+      !r.status.awaitsPayment ||
+      r.customerId == currentUser.id ||
+      !r.isRunBy(currentUser.id);
 
   @override
   Future<JobRequest> createRequest(
@@ -652,13 +682,13 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
     return idempotent('cancelRequest:$jobId', idempotencyKey, () async {
       final request = db.requests[jobId];
       if (request == null) throw const AppError(ErrorCodes.unknown);
+      // As `cancel_request`: not while a payment is open.
       const cancellable = <JobStatus>{
         JobStatus.draft,
         JobStatus.published,
         JobStatus.offersReceived,
         JobStatus.negotiating,
         JobStatus.agreed,
-        JobStatus.paymentPending,
       };
       if (!cancellable.contains(request.status)) {
         throw const AppError(ErrorCodes.jobNotCancellable);
@@ -689,7 +719,15 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
     controller = StreamController<List<Offer>>(
       onListen: () {
         void emit() => controller.add(
-          List<Offer>.unmodifiable(db.offers[requestId] ?? const <Offer>[]),
+          List<Offer>.unmodifiable(<Offer>[
+            for (final o in db.offers[requestId] ?? const <Offer>[])
+              o.copyWith(
+                providerJobsCompleted:
+                    db.providers[o.providerId]?.completedJobs,
+                // The jobs stand in for the ratings, as in the ranking.
+                providerRatingCount: db.providers[o.providerId]?.completedJobs,
+              ),
+          ]),
         );
         emit();
         final request = db.requests[requestId];
@@ -998,6 +1036,12 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
       () async {
         final (requestId, index, offer) = _find(offerId);
         _checkAnswerable(offer);
+        if (db.areBlocked(
+          db.requests[requestId]!.customerId,
+          offer.providerId,
+        )) {
+          throw const AppError('ERR_BLOCKED');
+        }
         final categoryId = db.requests[requestId]!.categoryId;
         if (offer.round >= _maxRounds(categoryId)) {
           throw const AppError(ErrorCodes.offerRoundsExhausted);
@@ -1095,6 +1139,30 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
     );
   }
 
+  /// A request as `provider_feed` hands it out before the payment: points
+  /// rounded to about a kilometre, no names of places, and not whose it is.
+  JobRequest _asFeedCard(JobRequest r) {
+    double rounded(double degrees) => (degrees * 100).round() / 100;
+    PlaceRef area(PlaceRef place) => PlaceRef(
+      label: '',
+      point: switch (place.point) {
+        final GeoPoint at => GeoPoint(
+          latitude: rounded(at.latitude),
+          longitude: rounded(at.longitude),
+        ),
+        null => null,
+      },
+    );
+    return r.copyWith(
+      customerId: '',
+      pickup: area(r.pickup),
+      destination: switch (r.destination) {
+        final PlaceRef to => area(to),
+        null => null,
+      },
+    );
+  }
+
   @override
   Stream<List<JobRequest>> watchNearbyRequests() {
     late StreamController<List<JobRequest>> controller;
@@ -1104,8 +1172,11 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
         List<JobRequest> snapshot() => db.requests.values
             .where(
               (JobRequest r) =>
-                  r.status == JobStatus.published && _inProviderCountry(r),
+                  r.status == JobStatus.published &&
+                  _inProviderCountry(r) &&
+                  !db.areBlocked(r.customerId, currentUser.id),
             )
+            .map(_asFeedCard)
             .toList();
         controller.add(snapshot());
         // Simulated realtime: a new nearby request appears periodically, in
@@ -1151,21 +1222,91 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
     return controller.stream;
   }
 
-  @override
-  Future<List<Offer>> getMyOffers() async {
-    await gate();
-    return db.offers.values
+  List<Offer> _myOffers() => List<Offer>.unmodifiable(
+    db.offers.values
         .expand((List<Offer> l) => l)
         .where((Offer o) => o.providerId == currentUser.id)
-        .toList();
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+  );
+
+  @override
+  Stream<List<Offer>> watchMyOffers() {
+    late StreamController<List<Offer>> controller;
+    StreamSubscription<Offer>? offerEvents;
+    controller = StreamController<List<Offer>>(
+      onListen: () {
+        controller.add(_myOffers());
+        offerEvents = db.offerEvents.stream.listen(
+          (_) => controller.add(_myOffers()),
+        );
+      },
+      onCancel: () {
+        unawaited(offerEvents?.cancel());
+        unawaited(controller.close());
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Future<List<OfferRequest>> getMyOfferRequests() async {
+    await gate();
+    final me = currentUser.id;
+    final offers =
+        db.offers.values
+            .expand((list) => list)
+            .where((o) => o.providerId == me)
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return <OfferRequest>[
+      for (final requestId in <String>{for (final o in offers) o.requestId})
+        if (db.requests[requestId] case final JobRequest r
+            when r.providerId == me || !db.areBlocked(r.customerId, me))
+          _errandOf(r),
+    ];
+  }
+
+  /// A row of `my_offer_requests`: the errand as the feed told it, while it is
+  /// in the feed and to the provider who was chosen. To the others it is the
+  /// service they offered on, and closed.
+  OfferRequest _errandOf(JobRequest r) {
+    final told =
+        const <JobStatus>{
+          JobStatus.published,
+          JobStatus.offersReceived,
+          JobStatus.negotiating,
+        }.contains(r.status) ||
+        r.isRunBy(currentUser.id);
+    return OfferRequest(
+      threadId: '${r.id}:${currentUser.id}',
+      requestId: r.id,
+      categoryId: r.categoryId,
+      isCustomCategory: r.isCustomCategory,
+      description: told ? r.description : null,
+      urgency: r.urgency,
+      status: told ? r.status : JobStatus.closed,
+      hasDestination: told && r.destination != null,
+      area: told ? _asFeedCard(r).pickup.point : null,
+      scheduledAt: told ? r.scheduledAt : null,
+      itemFloat: told ? r.itemFloat : null,
+    );
   }
 
   List<JobRequest> _myActiveJobs() =>
       db.requests.values
           .where(
             (JobRequest r) =>
-                r.providerId == currentUser.id &&
-                r.showsAmongActive(clock.now()),
+                r.isRunBy(currentUser.id) && r.showsAmongActive(clock.now()),
+          )
+          .map(
+            (JobRequest r) => r.status.awaitsPayment
+                ? _errandOf(r).asUnpaidJob(
+                    providerId: currentUser.id,
+                    createdAt: r.createdAt,
+                    agreedPrice: r.agreedPrice,
+                  )
+                : r,
           )
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1198,8 +1339,7 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
         db.requests.values
             .where(
               (JobRequest r) =>
-                  r.providerId == currentUser.id &&
-                  !r.showsAmongActive(clock.now()),
+                  r.isRunBy(currentUser.id) && !r.showsAmongActive(clock.now()),
             )
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1225,6 +1365,9 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
         if (request == null) throw const AppError(ErrorCodes.unknown);
         if (request.customerId == currentUser.id) {
           throw const AppError(ErrorCodes.selfDealingBlocked);
+        }
+        if (db.areBlocked(request.customerId, currentUser.id)) {
+          throw const AppError('ERR_BLOCKED');
         }
         final user = currentUser;
         final now = serverNow();
@@ -1335,14 +1478,14 @@ class MockJobProgressRepository extends _MockRepo
     }, argsHash: '$target');
   }
 
-  /// Mirrors `get_job_earnings`: the job's provider sees the price, the
-  /// commission and their net; anybody else, the customer included, nothing.
+  /// Mirrors `get_job_earnings`: the people who run the job see the price,
+  /// the commission and the net; anybody else, the customer included, nothing.
   @override
   Future<PriceBreakdown?> getJobEarnings(String jobId) async {
     await gate();
     final job = db.requests[jobId];
     final agreed = job?.agreedPrice;
-    if (job == null || agreed == null || job.providerId != currentUser.id) {
+    if (job == null || agreed == null || !job.isRunBy(currentUser.id)) {
       return null;
     }
     return job.agreedBreakdown ?? simulateQuote(agreed);
@@ -1408,7 +1551,7 @@ class MockJobProgressRepository extends _MockRepo
     return idempotent('submitProof:$jobId', idempotencyKey, () async {
       final request = db.requests[jobId];
       if (request == null) throw const AppError(ErrorCodes.unknown);
-      if (request.providerId != currentUser.id) {
+      if (!request.isRunBy(currentUser.id)) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
       if (request.status != JobStatus.inProgress &&
@@ -1442,7 +1585,7 @@ class MockJobProgressRepository extends _MockRepo
     final request = db.requests[jobId];
     if (request == null) throw const AppError(ErrorCodes.unknown);
     final me = currentUser.id;
-    if (request.customerId != me && request.providerId != me) {
+    if (request.customerId != me && !request.isRunBy(me)) {
       throw const AppError(ErrorCodes.permissionDenied);
     }
     return List.unmodifiable(db.proofs[jobId] ?? const <Proof>[]);
@@ -1486,6 +1629,8 @@ class MockJobProgressRepository extends _MockRepo
     await gate();
     final request = db.requests[jobId];
     if (request == null) throw const AppError(ErrorCodes.unknown);
+    // As `private.issue_pin`: a new PIN, and all the tries back.
+    _pinAttempts.remove('$jobId:${kind.name}');
     // The mock's known PIN for both kinds (mirrors verifyHandoverPin).
     return '428135';
   }
@@ -1548,15 +1693,18 @@ class MockTrackingRepository extends _MockRepo implements TrackingRepository {
   static const _end = GeoPoint(latitude: 6.4311, longitude: 3.4359);
 
   @override
-  Stream<GeoPoint> watchProviderLocation(String jobId) {
+  Stream<LivePosition> watchProviderLocation(String jobId) {
     var step = 0;
     const totalSteps = 30;
-    return Stream<GeoPoint>.periodic(const Duration(seconds: 2), (_) {
+    return Stream<LivePosition>.periodic(const Duration(seconds: 2), (_) {
       step = (step + 1).clamp(0, totalSteps);
       final t = step / totalSteps;
-      return GeoPoint(
-        latitude: _start.latitude + (_end.latitude - _start.latitude) * t,
-        longitude: _start.longitude + (_end.longitude - _start.longitude) * t,
+      return LivePosition(
+        point: GeoPoint(
+          latitude: _start.latitude + (_end.latitude - _start.latitude) * t,
+          longitude: _start.longitude + (_end.longitude - _start.longitude) * t,
+        ),
+        at: DateTime.now(),
       );
     });
   }
@@ -1605,6 +1753,15 @@ class MockChatRepository extends _MockRepo implements ChatRepository {
   }) async {
     await gate();
     return idempotent('chatSend:$jobId', idempotencyKey, () async {
+      final job = db.requests[jobId];
+      if (job != null && !job.contactIsOpen(serverNow())) {
+        throw const AppError('ERR_CHAT_CLOSED');
+      }
+      // As the trigger on `messages`: between these two nobody writes, not
+      // even a worker the provider sent.
+      if (db.areBlocked(job?.customerId, job?.providerId)) {
+        throw const AppError('ERR_BLOCKED');
+      }
       // As `send_message`: a photo or a voice note is a file uploaded into
       // this job's chat folder, and no other kind of message carries one.
       if (type == ChatMessageType.image || type == ChatMessageType.voiceNote) {
@@ -1657,7 +1814,7 @@ class MockChatRepository extends _MockRepo implements ChatRepository {
 class MockPaymentRepository extends _MockRepo implements PaymentRepository {
   MockPaymentRepository(super.db, super.behavior);
 
-  static const Duration _paymentTtl = Duration(minutes: 15);
+  static const Duration _paymentTtl = Duration(minutes: 30);
 
   final List<Timer> _timers = <Timer>[];
 
@@ -1815,11 +1972,11 @@ class MockPaymentRepository extends _MockRepo implements PaymentRepository {
       // client never marks anything itself — it watches these events.
       _timers.add(
         Timer(behavior.paymentConfirmDelay, () {
-          if (behavior.failNextPayment) {
-            behavior.failNextPayment = false;
+          final failure = behavior.takePaymentFailure();
+          if (failure != null) {
             final failed = payment.copyWith(
               status: PaymentStatus.failed,
-              failureReasonKey: 'paymentDeclined',
+              failureReasonKey: failure,
             );
             db.payments[id] = failed;
             db.paymentEvents.add(failed);
@@ -1927,7 +2084,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
   ItemFloat? _visible(String jobId) {
     final job = db.requests[jobId];
     final me = behavior.currentUserId;
-    if (job == null || (job.customerId != me && job.providerId != me)) {
+    if (job == null || (job.customerId != me && !job.isRunBy(me))) {
       return null;
     }
     return _itemFloatOf(db, job);
@@ -1976,7 +2133,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
   /// one, never a second), and for a [receipt] also disputed with none.
   (JobRequest, ItemFloat) _providerJob(String jobId, {bool receipt = false}) {
     final job = db.requests[jobId];
-    if (job == null || job.providerId != currentUser.id) {
+    if (job == null || !job.isRunBy(currentUser.id)) {
       throw const AppError(_jobNotFound);
     }
     final state = _itemFloatOf(db, job);
@@ -2206,11 +2363,11 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
             current?.topUp?.status != FloatTopUpStatus.approved) {
           return;
         }
-        if (behavior.failNextPayment) {
-          behavior.failNextPayment = false;
+        final failure = behavior.takePaymentFailure();
+        if (failure != null) {
           final failed = payment.copyWith(
             status: PaymentStatus.failed,
-            failureReasonKey: 'paymentDeclined',
+            failureReasonKey: failure,
           );
           db.payments[id] = failed;
           db.paymentEvents.add(failed);
@@ -2276,8 +2433,7 @@ class MockRatingRepository extends _MockRepo implements RatingRepository {
       final job = db.requests[jobId];
       if (job == null) throw const AppError(ErrorCodes.unknown);
       final isCustomer = job.customerId == user.id;
-      final isProvider = job.providerId == user.id;
-      if (!isCustomer && !isProvider) {
+      if (!isCustomer && !job.isRunBy(user.id)) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
       if (!_rateable.contains(job.status) || stars < 1 || stars > 5) {
@@ -2291,7 +2447,7 @@ class MockRatingRepository extends _MockRepo implements RatingRepository {
         id: _mockId('rating'),
         jobId: jobId,
         raterId: user.id,
-        rateeId: isCustomer ? job.providerId! : job.customerId,
+        rateeId: isCustomer ? job.atTheDoorId! : job.customerId,
         stars: stars,
         tagKeys: tagKeys,
         comment: comment,
@@ -2306,30 +2462,21 @@ class MockRatingRepository extends _MockRepo implements RatingRepository {
 class MockSafetyRepository extends _MockRepo implements SafetyRepository {
   MockSafetyRepository(super.db, super.behavior);
 
-  /// States in which SOS / trip sharing make sense (agreed onward, i.e. the
-  /// parties are in contact or the job is being executed): the states in
-  /// which the app shows the SOS button. Stricter than the server for SOS,
-  /// which `raise_sos` accepts from a participant in any state.
-  static const Set<JobStatus> _activeJobStates = <JobStatus>{
-    JobStatus.agreed,
-    JobStatus.paymentPending,
+  /// The states `create_trip_share` makes a link in.
+  static const Set<JobStatus> _sharedTripStates = <JobStatus>{
     JobStatus.paidHeld,
     JobStatus.assigned,
     JobStatus.enRoute,
     JobStatus.arrived,
     JobStatus.inProgress,
-    JobStatus.completedByProvider,
   };
 
   JobRequest _participantJob(String jobId) {
     final user = currentUser;
     final job = db.requests[jobId];
     if (job == null) throw const AppError(ErrorCodes.unknown);
-    if (job.customerId != user.id && job.providerId != user.id) {
+    if (job.customerId != user.id && !job.isRunBy(user.id)) {
       throw const AppError(ErrorCodes.permissionDenied);
-    }
-    if (!_activeJobStates.contains(job.status)) {
-      throw const AppError(ErrorCodes.invalidState);
     }
     return job;
   }
@@ -2348,6 +2495,7 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
       idempotencyKey,
       () async {
         final user = currentUser;
+        // As `raise_sos`: anybody on the errand, whatever its state.
         _participantJob(jobId);
         // A second press while this person's alert is open joins it, as
         // raise_sos does. The other participant's alert is not theirs.
@@ -2419,28 +2567,70 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
   }) async {
     await gate();
     return idempotent('tripShare:$jobId', idempotencyKey, () async {
-      _participantJob(jobId);
+      if (!_sharedTripStates.contains(_participantJob(jobId).status)) {
+        throw const AppError(ErrorCodes.invalidState);
+      }
       return TripShare(
+        id: _mockId('share'),
         url: 'https://track.suskii.invalid/t/$jobId',
         expiresAt: serverNow().add(const Duration(hours: 1)),
       );
     });
   }
+
+  @override
+  Future<void> stopTripShare(String shareId) => gate();
+
+  @override
+  Future<void> reportUser({
+    required String userId,
+    required String requestId,
+    required UserReportReason reason,
+    required String idempotencyKey,
+    String? details,
+  }) async {
+    await gate();
+    if (userId == currentUser.id) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    await idempotent('reportUser', idempotencyKey, () async {
+      final written = details?.trim() ?? '';
+      db.userReports.add((
+        reporterId: currentUser.id,
+        userId: userId,
+        requestId: requestId,
+        reason: reason,
+        details: written.isEmpty ? null : written,
+      ));
+      return true;
+      // As the server's claim: the words are not part of it.
+    }, argsHash: '$userId|$requestId|${reason.wire}');
+  }
+
+  @override
+  Future<void> blockUser(String userId, {UserReportReason? reason}) async {
+    await gate();
+    if (userId == currentUser.id) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    db.blocks.add((currentUser.id, userId));
+  }
+
+  @override
+  Future<void> unblockUser(String userId) async {
+    await gate();
+    db.blocks.remove((currentUser.id, userId));
+  }
+
+  @override
+  Future<bool> hasBlocked(String userId) async {
+    await gate();
+    return db.blocks.contains((currentUser.id, userId));
+  }
 }
 
 class MockCallAdapter extends _MockRepo implements CallAdapter {
   MockCallAdapter(super.db, super.behavior);
-
-  /// The spec window is provider-selected → 24h after completion; the mock
-  /// approximates it with the job's in-contact states.
-  static const Set<JobStatus> _callableStates = <JobStatus>{
-    JobStatus.paidHeld,
-    JobStatus.assigned,
-    JobStatus.enRoute,
-    JobStatus.arrived,
-    JobStatus.inProgress,
-    JobStatus.completedByProvider,
-  };
 
   final Map<String, StreamController<CallEvent>> _controllers =
       <String, StreamController<CallEvent>>{};
@@ -2464,11 +2654,11 @@ class MockCallAdapter extends _MockRepo implements CallAdapter {
       final user = currentUser;
       final job = db.requests[jobId];
       if (job == null) throw const AppError(ErrorCodes.unknown);
-      if (job.customerId != user.id && job.providerId != user.id) {
+      if (job.customerId != user.id && !job.isRunBy(user.id)) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
-      if (!_callableStates.contains(job.status)) {
-        throw const AppError(ErrorCodes.permissionDenied);
+      if (!job.contactIsOpen(serverNow())) {
+        throw const AppError('ERR_CALL_WINDOW_CLOSED');
       }
       // One active call per job (resolved server-side).
       if (_jobsInCall.contains(jobId)) {
@@ -2565,13 +2755,13 @@ class MockWalletRepository extends _MockRepo implements WalletRepository {
     required String idempotencyKey,
   }) async {
     await gate();
+    // Paid to the default account, which must be verified (server rule).
+    final payoutTo =
+        (db.payoutAccounts[currentUser.id] ?? const <PayoutAccount>[])
+            .where((PayoutAccount a) => a.isDefault && a.isUsable)
+            .firstOrNull;
     return idempotent('walletWithdrawal', idempotencyKey, () async {
-      // Paid to the default account, which must be verified (server rule).
-      final payoutTo =
-          (db.payoutAccounts[currentUser.id] ?? const <PayoutAccount>[]).where(
-            (PayoutAccount a) => a.isDefault && a.isUsable,
-          );
-      if (payoutTo.isEmpty) {
+      if (payoutTo == null) {
         throw const AppError(ErrorCodes.payoutAccountNotFound);
       }
       final summary = await getSummary();
@@ -2605,7 +2795,8 @@ class MockWalletRepository extends _MockRepo implements WalletRepository {
           .putIfAbsent(currentUser.id, () => <WalletTransaction>[])
           .add(txn);
       return txn;
-    }, argsHash: '${amount.minorUnits} ${amount.currencyCode}');
+      // The server ties the key to the account as well.
+    }, argsHash: '${amount.minorUnits} ${amount.currencyCode} ${payoutTo?.id}');
   }
 
   String _currency() =>
@@ -2618,16 +2809,74 @@ class MockReferralRepository extends _MockRepo implements ReferralRepository {
   @override
   Future<ReferralSummary> getSummary() async {
     await gate();
-    return db.referrals[currentUser.id] ??
+    final me = currentUser.id;
+    final code = codeOf(me);
+    final summary =
+        db.referrals[me] ??
         ReferralSummary(
-          code: 'NEW-USER',
-          shareLink: referralShareLink('NEW-USER'),
+          code: code,
+          shareLink: referralShareLink(code),
           invitedCount: 0,
           activeReferrals: 0,
           earnedTotal: Money(0, _currency()),
           holding: Money(0, _currency()),
           available: Money(0, _currency()),
         );
+    final joined = db.referredBy.values.where((id) => id == me).length;
+    return summary.copyWith(
+      invitedCount: summary.invitedCount + joined,
+      activeReferrals: summary.activeReferrals + joined,
+      hasReferrer: db.referredBy.containsKey(me),
+    );
+  }
+
+  /// The code of the person [userId]: the fixtures', else eight of the
+  /// server's letters and digits, always the same ones for one person.
+  String codeOf(String userId) {
+    final given = db.referrals[userId]?.code;
+    if (given != null) return given;
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var mix = userId.codeUnits.fold(
+      7,
+      (int sum, int unit) => (sum * 31 + unit) & 0x7fffffff,
+    );
+    final code = StringBuffer();
+    for (var i = 0; i < 8; i++) {
+      mix = (mix * 31 + i) & 0x7fffffff;
+      code.write(alphabet[mix % alphabet.length]);
+    }
+    return code.toString();
+  }
+
+  /// The server's checks, in its order.
+  @override
+  Future<void> claimCode(String code, {required String idempotencyKey}) async {
+    await gate();
+    final wanted = code.trim().toUpperCase();
+    await idempotent('claimReferralCode', idempotencyKey, () async {
+      final me = currentUser.id;
+      if (referralCodeFrom(wanted) != wanted) {
+        throw const AppError(ErrorCodes.referralCodeNotFound);
+      }
+      if (db.referredBy.containsKey(me)) {
+        throw const AppError(ErrorCodes.referralAlreadyAttributed);
+      }
+      final hasWorked = db.requests.values.any(
+        (JobRequest r) =>
+            (r.customerId == me && r.status != JobStatus.draft) ||
+            r.providerId == me,
+      );
+      if (hasWorked) throw const AppError(ErrorCodes.referralTooLate);
+      final friend = db.users.keys
+          .where((String id) => codeOf(id) == wanted)
+          .firstOrNull;
+      if (friend == null) {
+        throw const AppError(ErrorCodes.referralCodeNotFound);
+      }
+      if (friend == me) throw const AppError(ErrorCodes.referralSelf);
+      db.referredBy[me] = friend;
+      return friend;
+    }, argsHash: wanted);
   }
 
   @override
@@ -3508,14 +3757,22 @@ class MockProviderKycRepository extends _MockRepo
       idempotencyKey,
       () async {
         final profile = _profile();
+        final vehicle = input.vehicleType ?? profile.vehicleType;
         final updated = profile.copyWith(
           kind: input.kind,
           serviceCategoryIds: input.serviceCategoryIds,
           serviceAreaIds: input.serviceAreaIds,
-          vehicleType: input.vehicleType,
         );
         _store(updated);
-        return updated;
+        // As the server: the services and areas are written by then, and an
+        // approved provider's vehicle is not theirs to change.
+        if (vehicle == profile.vehicleType) return updated;
+        if (profile.overallStatus == KycStepStatus.verified) {
+          throw const AppError(ErrorCodes.invalidArgument);
+        }
+        final withVehicle = updated.copyWith(vehicleType: vehicle);
+        _store(withVehicle);
+        return withVehicle;
       },
       argsHash:
           '${input.kind}|${input.serviceCategoryIds.join(',')}'
@@ -3588,7 +3845,7 @@ class MockProviderKycRepository extends _MockRepo
         _replaceStep(current, i, verified);
       });
       return updated;
-    }, argsHash: '$input');
+    }, argsHash: '${input.hashCode}');
   }
 
   @override
@@ -3723,7 +3980,7 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
     final user = currentUser;
     final job = db.requests[jobId];
     if (job == null) throw const AppError(ErrorCodes.unknown);
-    if (job.customerId != user.id && job.providerId != user.id) {
+    if (job.customerId != user.id && !job.isRunBy(user.id)) {
       throw const AppError(ErrorCodes.permissionDenied);
     }
     return job;
@@ -3731,8 +3988,9 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
 
   DisputeRole? _roleIn(Dispute dispute, String userId) {
     final job = db.requests[dispute.jobId];
-    if (job?.customerId == userId) return DisputeRole.customer;
-    if (job?.providerId == userId) return DisputeRole.provider;
+    if (job == null) return null;
+    if (job.customerId == userId) return DisputeRole.customer;
+    if (job.isRunBy(userId)) return DisputeRole.provider;
     return null;
   }
 
@@ -4121,9 +4379,22 @@ class MockSupportRepository extends _MockRepo implements SupportRepository {
     required String subject,
     required String body,
     required String idempotencyKey,
+    String? jobId,
   }) async {
     await gate();
     return idempotent('createTicket', idempotencyKey, () async {
+      bool fits(String text, int max) =>
+          text.trim().isNotEmpty && text.trim().length <= max;
+      if (!fits(subject, supportSubjectMax) || !fits(body, supportBodyMax)) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      // A ticket names one of the person's own errands, or none.
+      final job = db.requests[jobId];
+      if (jobId != null &&
+          job?.customerId != currentUser.id &&
+          !(job?.isRunBy(currentUser.id) ?? false)) {
+        throw const AppError(ErrorCodes.requestNotFound);
+      }
       final now = serverNow();
       final ticket = SupportTicket(
         id: _mockId('ticket'),
@@ -4138,12 +4409,13 @@ class MockSupportRepository extends _MockRepo implements SupportRepository {
             createdAt: now,
           ),
         ],
+        jobId: jobId,
       );
       db.tickets[ticket.id] = ticket;
       db.supportEvents.add(ticket);
       _scheduleTriageReply(ticket.id);
       return ticket;
-    }, argsHash: '$subject|$body');
+    }, argsHash: '$subject|$body|$jobId');
   }
 
   @override
@@ -4285,6 +4557,11 @@ class MockSettingsRepository extends _MockRepo implements SettingsRepository {
   }) async {
     await gate();
     return idempotent('addTrustedContact', idempotencyKey, () async {
+      // As `private.normalise_phone`: a number without its country's code is
+      // refused, not completed.
+      if (!RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(phoneE164)) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
       final list = db.trustedContacts.putIfAbsent(
         behavior.currentUserId,
         () => <TrustedContact>[],
@@ -4445,7 +4722,10 @@ class MockProviderToolsRepository extends _MockRepo
     return ProviderInsights(
       acceptanceRate: 0.86,
       completionRate: 0.97,
-      avgRating: profile?.rating ?? 0,
+      // Nobody has rated them yet: the platform's average, as on the server.
+      // The jobs stand in for the ratings here, as in the ranking.
+      avgRating: profile?.rating ?? 4.5,
+      ratingCount: profile?.completedJobs ?? 0,
       fiveStarShare: 0.71,
       avgResponseTimeSeconds: profile?.avgResponseTimeSeconds ?? 0,
       periodDays: 30,
@@ -4547,6 +4827,13 @@ class MockOrganizationRepository extends _MockRepo
     return org;
   }
 
+  /// Who is on the team is the owner's to decide.
+  void _requireOwner(String orgId) {
+    if (_myRole(orgId) != BusinessRole.owner) {
+      throw const AppError('ERR_ORG_ROLE_REQUIRED');
+    }
+  }
+
   /// Owner/dispatcher-only actions.
   void _requireManager(String orgId) {
     final role = _myRole(orgId);
@@ -4558,7 +4845,8 @@ class MockOrganizationRepository extends _MockRepo
   @override
   Future<Organization?> getMyOrganization() async {
     await gate();
-    return _myOrg();
+    final org = _myOrg();
+    return org?.copyWith(myRole: _myRole(org.id));
   }
 
   @override
@@ -4817,34 +5105,39 @@ class MockOrganizationRepository extends _MockRepo
 
   @override
   Future<OrgMember> inviteMember({
-    required String phoneE164,
+    required String email,
     required BusinessRole role,
     required String idempotencyKey,
   }) async {
     await gate();
+    final address = email.trim().toLowerCase();
     return idempotent('orgInvite', idempotencyKey, () async {
       final org = _requireOrg();
-      _requireManager(org.id);
-      if (role == BusinessRole.owner) {
-        throw const AppError(ErrorCodes.invalidState);
+      _requireOwner(org.id);
+      if (role == BusinessRole.owner ||
+          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@.\s]{2,63}$').hasMatch(address) ||
+          address == currentUser.email?.toLowerCase()) {
+        throw const AppError(ErrorCodes.invalidArgument);
       }
       final members = db.orgMembers.putIfAbsent(org.id, () => <OrgMember>[]);
-      final id = 'user-invited-${phoneE164.replaceAll(RegExp('[^0-9]'), '')}';
-      if (members.any((OrgMember m) => m.userId == id)) {
-        throw const AppError(ErrorCodes.invalidState);
-      }
+      final id = 'invite-$address';
       final member = OrgMember(
         userId: id,
-        displayName: phoneE164, // name arrives once the invitee signs up
+        displayName:
+            '${address[0]}***@${address[address.indexOf('@') + 1]}***'
+            '${address.substring(address.lastIndexOf('.'))}',
         role: role,
         verificationStatus: VerificationStatus.pending,
         jobsCompleted: 0,
         earningsToDate: const Money(0, 'NGN'),
       );
-      members.add(member);
+      // One invitation per address: asking again changes the role it offers.
+      members
+        ..removeWhere((OrgMember m) => m.userId == id)
+        ..add(member);
       db.organizations[org.id] = org.copyWith(memberCount: members.length);
       return member;
-    }, argsHash: '$phoneE164|$role');
+    }, argsHash: '$address|$role');
   }
 
   @override
@@ -4855,7 +5148,7 @@ class MockOrganizationRepository extends _MockRepo
     await gate();
     await idempotent('orgRemoveMember:$userId', idempotencyKey, () async {
       final org = _requireOrg();
-      _requireManager(org.id);
+      _requireOwner(org.id);
       if (userId == org.ownerId) {
         throw const AppError(ErrorCodes.invalidState);
       }
@@ -4869,7 +5162,7 @@ class MockOrganizationRepository extends _MockRepo
   @override
   Future<List<JobRequest>> getAssignableJobs() async {
     await gate();
-    _requireOrg();
+    _requireManager(_requireOrg().id);
     final orgProfileIds = db.providers.values
         .where((ProviderProfile p) => p.kind == ProviderKind.business)
         .map((ProviderProfile p) => p.userId)
@@ -4911,7 +5204,10 @@ class MockOrganizationRepository extends _MockRepo
       );
       if (!assignable) throw const AppError(ErrorCodes.invalidState);
       db.orgAssignments[jobId] = workerId;
-      final updated = job.copyWith(status: JobStatus.assigned);
+      final updated = job.copyWith(
+        status: JobStatus.assigned,
+        workerId: workerId,
+      );
       db.requests[jobId] = updated;
       db.jobEvents.add(updated);
       return updated;
@@ -5048,18 +5344,43 @@ double _metersBetween(GeoPoint a, GeoPoint b) {
 /// Suskii Meet
 /// ---------------------------------------------------------------------------
 
-class MockMeetupRepository extends _MockRepo implements MeetupRepository {
+class MockMeetupRepository extends _MockMeetRepo implements MeetupRepository {
   MockMeetupRepository(super.db, super.behavior);
 
+  /// `private.meet_account_refused`: until a new date of birth passes, an
+  /// account Meet refused sees only the meet-ups it is already part of.
+  bool get _refused => switch (meet.eligibility[_uid]) {
+    MeetEligibility.refused || MeetEligibility.unavailable => true,
+    MeetEligibility.none || MeetEligibility.eligible || null => false,
+  };
+
+  /// `private.meet_meetup_refusal_raise`, before a key is used: who can't
+  /// host or join, and who is asked for a date of birth first. Nobody is
+  /// asked while Meet is off for them.
+  void _requireAge() {
+    final ask = meet.v5 && _eligibility == MeetEligibility.none;
+    if ((_refused && !ask) || (_mine?.held ?? false)) {
+      throw const AppError(ErrorCodes.meetUnavailable);
+    }
+    if (_suspended) throw const AppError(ErrorCodes.meetSuspended);
+    if (ask) throw const AppError(ErrorCodes.meetEligibilityRequired);
+  }
+
   /// The stored row seen by the current user: who hosts, who is going and
-  /// how many, as `private.meetup_rows` computes them.
+  /// how many, as `private.meetup_rows` computes them. One staff took down
+  /// comes without its description or its host's name.
   Meetup _view(Meetup m, {GeoPoint? near}) {
     final uid = currentUser.id;
     final going = db.meetupAttendees[m.id] ?? const <String, DateTime>{};
     final host = db.users[db.meetupHosts[m.id]];
+    final takenDown = db.meetupsTakenDown.contains(m.id);
     return m.copyWith(
+      description: takenDown ? '' : m.description,
+      status: takenDown ? MeetupStatus.cancelled : m.status,
       attendeeCount: m.attendeeCount + going.length,
-      hostFirstName: (host?.displayName ?? m.hostFirstName).split(' ').first,
+      hostFirstName: takenDown
+          ? ''
+          : (host?.displayName ?? m.hostFirstName).split(' ').first,
       isHost: db.meetupHosts[m.id] == uid,
       isAttending: going.containsKey(uid),
       distanceKm: near == null ? null : _km(near, m.venue),
@@ -5078,9 +5399,33 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     return (math.sqrt(x * x + y * y) * r * 10).roundToDouble() / 10;
   }
 
+  /// `private.meetup_visible_to`: never across a block; somebody going sees
+  /// it whatever became of it; its host also sees one they cancelled; anybody
+  /// else only while it is on.
+  bool _visible(Meetup m) {
+    final uid = currentUser.id;
+    final host = db.meetupHosts[m.id];
+    if (host != null && _blocked(uid, host)) return false;
+    if (db.meetupAttendees[m.id]?.containsKey(uid) ?? false) return true;
+    return !db.meetupsTakenDown.contains(m.id) &&
+        (!m.isCancelled || host == uid);
+  }
+
+  /// Either has blocked the other, from a meet-up or in Meet.
+  bool _blocked(String a, String b) {
+    final (profileA, profileB) = (db.meet.profileOf[a], db.meet.profileOf[b]);
+    return db.meetupHostBlocks.contains((a, b)) ||
+        db.meetupHostBlocks.contains((b, a)) ||
+        (profileA != null &&
+            profileB != null &&
+            db.meet.isBlockedPair(profileA, profileB));
+  }
+
   Meetup _find(String id) {
     final m = db.meetups[id];
-    if (m == null) throw const AppError(ErrorCodes.meetupNotFound);
+    if (m == null || !_visible(m)) {
+      throw const AppError(ErrorCodes.meetupNotFound);
+    }
     return m;
   }
 
@@ -5091,11 +5436,14 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     MeetupTopic? topic,
   }) async {
     await gate();
+    if (_refused) throw const AppError(ErrorCodes.meetUnavailable);
     final now = serverNow();
     final list =
         <Meetup>[
               for (final m in db.meetups.values)
-                if (!m.isCancelled &&
+                if (_visible(m) &&
+                    !m.isCancelled &&
+                    !db.meetupsTakenDown.contains(m.id) &&
                     m.endsAt.isAfter(now) &&
                     (topic == null || m.topic == topic))
                   _view(m, near: near),
@@ -5110,9 +5458,10 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
   Future<List<Meetup>> myMeetups() async {
     await gate();
     final list =
-        <Meetup>[for (final m in db.meetups.values) _view(m)]
-            .where((m) => m.isHost || m.isAttending)
-            .toList()
+        <Meetup>[
+            for (final m in db.meetups.values)
+              if (_visible(m)) _view(m),
+          ].where((m) => m.isHost || m.isAttending).toList()
           ..sort((a, b) => b.startsAt.compareTo(a.startsAt));
     return List<Meetup>.unmodifiable(list);
   }
@@ -5120,7 +5469,11 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
   @override
   Future<Meetup> getMeetup(String meetupId) async {
     await gate();
-    return _view(_find(meetupId));
+    final m = _view(_find(meetupId));
+    if (_refused && !m.isHost && !m.isAttending) {
+      throw const AppError(ErrorCodes.meetupNotFound);
+    }
+    return m;
   }
 
   @override
@@ -5129,6 +5482,7 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     required String idempotencyKey,
   }) async {
     await gate();
+    _requireAge();
     return idempotent('createMeetup', idempotencyKey, () async {
       final now = serverNow();
       final title = draft.title.trim();
@@ -5187,6 +5541,7 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     required String idempotencyKey,
   }) async {
     await gate();
+    _requireAge();
     return idempotent('joinMeetup', idempotencyKey, () async {
       final m = _view(_find(meetupId));
       if (m.isHost) throw const AppError(ErrorCodes.invalidState);
@@ -5231,11 +5586,12 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
       throw const AppError(ErrorCodes.meetupNotFound);
     }
     return <MeetupAttendee>[
-      MeetupAttendee(
-        firstName: m.hostFirstName,
-        isHost: true,
-        joinedAt: m.startsAt,
-      ),
+      if (!db.meetupsTakenDown.contains(meetupId))
+        MeetupAttendee(
+          firstName: m.hostFirstName,
+          isHost: true,
+          joinedAt: m.startsAt,
+        ),
       for (final entry in db.meetupAttendees[meetupId]!.entries)
         MeetupAttendee(
           firstName: (db.users[entry.key]?.displayName ?? '').split(' ').first,
@@ -5244,10 +5600,61 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
         ),
     ];
   }
+
+  /// A person's reports in a day.
+  static const int _reportsPerDay = 20;
+
+  @override
+  Future<MeetReportReceipt> reportMeetup(
+    String meetupId, {
+    required MeetReportReason reason,
+    String? details,
+    bool block = true,
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    final text = details?.trim() ?? '';
+    return idempotent('report_meetup', idempotencyKey, () async {
+      _find(meetupId);
+      final uid = currentUser.id;
+      final host = db.meetupHosts[meetupId]!;
+      if (host == uid || text.length > 2000) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      final now = serverNow();
+      final today = db.meetupReports.where(
+        (r) =>
+            r.by == uid && r.at.isAfter(now.subtract(const Duration(days: 1))),
+      );
+      if (today.length >= _reportsPerDay) {
+        throw const AppError(ErrorCodes.rateLimited);
+      }
+      db.meetupReports.add((
+        by: uid,
+        meetupId: meetupId,
+        reason: reason.wire,
+        details: text.isEmpty ? null : text,
+        at: now,
+      ));
+      if (block) {
+        db.meetupHostBlocks.add((uid, host));
+        // Every meet-up of this host leaves the lists, and with it the
+        // button that gives a place up, so the places go here.
+        for (final MapEntry(key: id, value: by) in db.meetupHosts.entries) {
+          if (by == host) db.meetupAttendees[id]?.remove(uid);
+        }
+      }
+      return MeetReportReceipt(
+        reportId: _mockId('meetup-report'),
+        blocked: block,
+      );
+    }, argsHash: '$meetupId|${reason.wire}|$text|$block');
+  }
 }
 
-/// The home address in memory, and a geocoder that names one Lagos street
-/// (or Kigali's centre) for any position.
+/// The home address in memory, a geocoder that names one Lagos street (or
+/// Kigali's centre) for any position, and an address search that knows a
+/// handful of places.
 class MockPlacesRepository extends _MockRepo implements PlacesRepository {
   MockPlacesRepository(super.db, super.behavior);
 
@@ -5290,5 +5697,53 @@ class MockPlacesRepository extends _MockRepo implements PlacesRepository {
     return point.latitude < 0
         ? 'KN 3 Rd, Kigali'
         : '12 Admiralty Way, Lekki Phase 1, Lagos';
+  }
+
+  /// What the search finds in each country, by a part of the address.
+  static const Map<String, Map<String, FoundAddress>> _places =
+      <String, Map<String, FoundAddress>>{
+        'NG': <String, FoundAddress>{
+          'admiralty way': FoundAddress(
+            label: '12 Admiralty Way, Lekki Phase 1, Lagos',
+            point: GeoPoint(latitude: 6.4459, longitude: 3.4750),
+          ),
+          'bourdillon': FoundAddress(
+            label: '3 Bourdillon Road, Ikoyi, Lagos',
+            point: GeoPoint(latitude: 6.4500, longitude: 3.4300),
+          ),
+          'aminu kano': FoundAddress(
+            label: 'Aminu Kano Crescent, Wuse 2, Abuja',
+            point: GeoPoint(latitude: 9.0770, longitude: 7.4720),
+          ),
+        },
+        'RW': <String, FoundAddress>{
+          'kn 3': FoundAddress(
+            label: 'KN 3 Rd, Kigali',
+            point: GeoPoint(latitude: -1.9490, longitude: 30.0600),
+          ),
+        },
+      };
+
+  @override
+  Future<FoundAddress?> searchAddress(
+    String text, {
+    required String countryCode,
+    String? language,
+  }) async {
+    await gate();
+    if (!behavior.geocodingAvailable) {
+      throw const AppError(ErrorCodes.featureUnavailable);
+    }
+    final asked = addressSearchText(text).toLowerCase();
+    if (asked.length < minAddressSearchLength ||
+        asked.length > maxAddressSearchLength) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    final known = _places[countryCode.toUpperCase()];
+    for (final MapEntry<String, FoundAddress> place
+        in known?.entries ?? const <MapEntry<String, FoundAddress>>[]) {
+      if (asked.contains(place.key)) return place.value;
+    }
+    return null;
   }
 }

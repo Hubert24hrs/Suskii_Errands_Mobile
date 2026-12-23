@@ -7,18 +7,16 @@ import type { Locale } from '@/lib/i18n';
 import { providerToolsRepository, walletRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney } from '@/lib/money';
-import type { AvailabilitySlot, GoalPeriod } from '@/mocks/types';
+import type { GoalPeriod } from '@/mocks/types';
 import { MoneyField } from '@/components/MoneyField';
 import { StateBlock } from '@/components/StateBlock';
 import {
   Notice,
   ProviderPage,
   btnPrimary,
-  btnSecondary,
   card,
   errorText,
   fill,
-  inputClass,
   labelClass,
   mutedText,
   pageTitle,
@@ -29,18 +27,6 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-function toTime(minutes: number): string {
-  const m = Math.min(minutes, 1439);
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-}
-
-function fromTime(value: string, end: boolean): number {
-  const [h, m] = value.split(':').map(Number);
-  const total = h * 60 + m;
-  // 23:59 as an end time means "until midnight".
-  return end && total === 1439 ? 1440 : total;
-}
-
 export function ToolsClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider.tools;
   return (
@@ -49,7 +35,6 @@ export function ToolsClient({ locale, dict }: { locale: Locale; dict: Dictionary
       <Insights dict={dict} />
       <Goal dict={dict} />
       <Heatmap dict={dict} />
-      <Availability dict={dict} />
     </ProviderPage>
   );
 }
@@ -62,7 +47,7 @@ function Insights({ dict }: { dict: Dictionary }) {
       <h2 className={sectionTitle}>{t.insights}</h2>
       {insights.isPending ? (
         <StateBlock variant="loading" />
-      ) : insights.isError ? (
+      ) : insights.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, insights.error)} retryLabel={dict.common.retry} onRetry={() => void insights.refetch()} />
       ) : (
         <>
@@ -72,8 +57,8 @@ function Insights({ dict }: { dict: Dictionary }) {
               [
                 [t.acceptance, percent(insights.data.acceptanceRate)],
                 [t.completion, percent(insights.data.completionRate)],
-                [t.rating, insights.data.avgRating.toFixed(1)],
-                [t.fiveStar, percent(insights.data.fiveStarShare)],
+                [t.rating, insights.data.ratingCount === 0 ? t.noRatings : insights.data.avgRating.toFixed(1)],
+                [t.fiveStar, insights.data.ratingCount === 0 ? t.noRatings : percent(insights.data.fiveStarShare)],
                 [t.response, fill(t.seconds, { count: insights.data.avgResponseTimeSeconds })],
               ] as const
             ).map(([label, value]) => (
@@ -99,7 +84,7 @@ function Goal({ dict }: { dict: Dictionary }) {
   const [period, setPeriod] = useState<GoalPeriod>('weekly');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  const key = useRef<string>(undefined);
+  const key = useRef<{ forInput: string; key: string }>(undefined);
 
   useEffect(() => {
     if (goal.data) {
@@ -112,9 +97,10 @@ function Goal({ dict }: { dict: Dictionary }) {
     if (amount === null || amount <= 0) return;
     setBusy(true);
     setNotice(undefined);
-    key.current ??= newIdempotencyKey();
+    const forInput = JSON.stringify([amount, currency, period]);
+    if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
     try {
-      await providerToolsRepository.setEarningsGoal({ amountMinor: amount, currency }, period, key.current);
+      await providerToolsRepository.setEarningsGoal({ amountMinor: amount, currency }, period, key.current.key);
       key.current = undefined;
       setNotice({ text: t.goalSaved, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'goal'] });
@@ -174,7 +160,7 @@ function Heatmap({ dict }: { dict: Dictionary }) {
       <h2 className={sectionTitle}>{t.heatmap}</h2>
       {zones.isPending ? (
         <StateBlock variant="loading" />
-      ) : zones.isError ? (
+      ) : zones.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, zones.error)} retryLabel={dict.common.retry} onRetry={() => void zones.refetch()} />
       ) : zones.data.length === 0 ? (
         <p className={mutedText}>{t.heatmapEmpty}</p>
@@ -193,118 +179,6 @@ function Heatmap({ dict }: { dict: Dictionary }) {
           ))}
         </ul>
       )}
-    </section>
-  );
-}
-
-function Availability({ dict }: { dict: Dictionary }) {
-  const t = dict.provider.tools;
-  const queryClient = useQueryClient();
-  const saved = useQuery({ queryKey: ['provider', 'availability'], queryFn: () => providerToolsRepository.getAvailability() });
-  const [slots, setSlots] = useState<AvailabilitySlot[] | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  const key = useRef<{ forSlots: string; key: string }>(undefined);
-
-  useEffect(() => {
-    if (saved.data && slots === undefined) setSlots(saved.data);
-  }, [saved.data, slots]);
-
-  const update = (index: number, patch: Partial<AvailabilitySlot>) =>
-    setSlots((current) => current?.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)));
-
-  async function save() {
-    if (!slots) return;
-    setBusy(true);
-    setNotice(undefined);
-    // A retry of the same week replays; an edited week is a new intent.
-    const forSlots = JSON.stringify(slots);
-    if (key.current?.forSlots !== forSlots) key.current = { forSlots, key: newIdempotencyKey() };
-    try {
-      const result = await providerToolsRepository.setAvailability(slots, key.current.key);
-      key.current = undefined;
-      setSlots(result);
-      setNotice({ text: t.availabilitySaved, tone: 'success' });
-      await queryClient.invalidateQueries({ queryKey: ['provider', 'availability'] });
-    } catch (error) {
-      setNotice({ text: errorText(dict, error), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className={`${card} flex flex-col gap-md`} data-testid="tools-availability">
-      <h2 className={sectionTitle}>{t.availability}</h2>
-      {slots === undefined ? (
-        saved.isError ? (
-          <StateBlock variant="error" errorMessage={errorText(dict, saved.error)} retryLabel={dict.common.retry} onRetry={() => void saved.refetch()} />
-        ) : (
-          <StateBlock variant="loading" />
-        )
-      ) : (
-        <>
-          {slots.length === 0 ? <p className={mutedText}>{t.availabilityEmpty}</p> : null}
-          <ul className="flex flex-col gap-sm">
-            {slots.map((slot, index) => (
-              <li key={index} className="flex flex-wrap items-end gap-sm">
-                <label className="flex flex-col gap-xs">
-                  <span className={labelClass}>{t.day}</span>
-                  <select
-                    value={slot.dayOfWeek}
-                    onChange={(e) => update(index, { dayOfWeek: Number(e.target.value) })}
-                    className={inputClass}
-                  >
-                    {t.days.map((name, i) => (
-                      <option key={name} value={i + 1}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-col gap-xs">
-                  <span className={labelClass}>{t.from}</span>
-                  <input
-                    type="time"
-                    value={toTime(slot.startMinutes)}
-                    onChange={(e) => update(index, { startMinutes: fromTime(e.target.value, false) })}
-                    className={inputClass}
-                  />
-                </label>
-                <label className="flex flex-col gap-xs">
-                  <span className={labelClass}>{t.to}</span>
-                  <input
-                    type="time"
-                    value={toTime(slot.endMinutes)}
-                    onChange={(e) => update(index, { endMinutes: fromTime(e.target.value, true) })}
-                    className={inputClass}
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setSlots((current) => current?.filter((_, i) => i !== index))}
-                  className={btnSecondary}
-                >
-                  {t.removeSlot}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap gap-sm">
-            <button
-              type="button"
-              onClick={() => setSlots((current) => [...(current ?? []), { dayOfWeek: 1, startMinutes: 9 * 60, endMinutes: 17 * 60 }])}
-              className={btnSecondary}
-            >
-              {t.addSlot}
-            </button>
-            <button type="button" disabled={busy} onClick={() => void save()} className={btnPrimary}>
-              {t.availabilitySave}
-            </button>
-          </div>
-        </>
-      )}
-      <Notice text={notice?.text} tone={notice?.tone} />
     </section>
   );
 }

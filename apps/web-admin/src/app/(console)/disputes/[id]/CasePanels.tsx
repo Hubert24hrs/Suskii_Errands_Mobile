@@ -10,8 +10,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { disputeRepository } from '@/lib/repositories';
-import type { DisputeCase, DisputePartyRecord } from '@/mocks/types';
+import type { DisputeCase, DisputePartyRecord, StoredFile } from '@/mocks/types';
 import { MoneyText } from '@/components/MoneyText';
+import { useFileUrl } from '@/components/PrivatePicture';
 import { StateBlock } from '@/components/StateBlock';
 import { errorText, formatDateTime } from '../../_shared';
 import { disputeResolutionKeyLabel } from '../_shared';
@@ -43,23 +44,51 @@ function PanelState({ query }: { query: { isPending: boolean; isError: boolean; 
   return null;
 }
 
-function Thumb({ url, label }: { url?: string; label: string }) {
-  if (!url) {
+/** What a case's buckets take. Nothing else is opened: its page would run as one of the console's. */
+const PICTURES = ['image/jpeg', 'image/png', 'image/webp'];
+const PDF = 'application/pdf';
+
+const thumbClass =
+  'flex h-32 w-32 items-center justify-center rounded-md border border-dashed border-outline p-sm text-center text-body-small text-ink-secondary dark:border-outline-dark dark:text-ink-dark-secondary';
+
+/** A file of the case, small, and as large as it is in a tab of its own when it is pressed. */
+function Thumb({ file, label }: { file?: StoredFile; label: string }) {
+  const query = useQuery({
+    queryKey: ['disputes', 'file', file?.bucket, file?.path],
+    queryFn: () => disputeRepository.openFile(file!),
+    enabled: file !== undefined,
+    staleTime: Infinity,
+    // Somebody's picture, so it leaves the page's memory with the page.
+    gcTime: 0,
+  });
+  const url = useFileUrl(query.data);
+  if (query.isError) {
     return (
-      <span className="flex h-32 w-32 items-center justify-center rounded-md border border-dashed border-outline p-sm text-center text-body-small text-ink-secondary dark:border-outline-dark dark:text-ink-dark-secondary">
-        {dict.disputes.detail.fileUnavailable}
-      </span>
+      <button type="button" className={thumbClass} onClick={() => void query.refetch()}>
+        <span>
+          {errorText(query.error)} <span className="underline">{dict.common.retry}</span>
+        </span>
+      </button>
     );
+  }
+  if (file && (query.isPending || (query.data && !url))) {
+    return <span className={thumbClass}>{dict.common.loading}</span>;
+  }
+  const type = query.data?.type ?? '';
+  if (!url || (type !== PDF && !PICTURES.includes(type))) {
+    return <span className={thumbClass}>{dict.disputes.detail.fileUnavailable}</span>;
   }
   return (
     <a href={url} target="_blank" rel="noreferrer" className="block w-fit" aria-label={label}>
-      {/* A short-lived signed link from a private bucket, so next/image cannot cache it. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={url}
-        alt={label}
-        className="h-32 w-32 rounded-md border border-outline object-cover dark:border-outline-dark"
-      />
+      {type === PDF ? (
+        <span className={`${thumbClass} underline`}>{dict.jobs.chat.openFile}</span>
+      ) : (
+        <img
+          src={url}
+          alt={label}
+          className="h-32 w-32 rounded-md border border-outline object-cover dark:border-outline-dark"
+        />
+      )}
     </a>
   );
 }
@@ -99,7 +128,7 @@ export function EvidenceGallery({ dispute }: { dispute: DisputeCase }) {
                       </div>
                     ) : (
                       <div key={item.id} className="flex flex-col gap-xs">
-                        <Thumb url={item.url} label={`${item.kind} ${formatDateTime(item.createdAt)}`} />
+                        <Thumb file={item.file} label={`${item.kind} ${formatDateTime(item.createdAt)}`} />
                         <span className={muted}>
                           {item.kind} · {formatDateTime(item.createdAt)}
                         </span>
@@ -131,7 +160,7 @@ export function ProofPhotos({ dispute }: { dispute: DisputeCase }) {
         <div className="flex flex-wrap gap-md">
           {query.data.map((p) => (
             <div key={p.id} className="flex flex-col gap-xs">
-              <Thumb url={p.url} label={p.kind} />
+              <Thumb file={p.file} label={p.kind} />
               <span className={muted}>
                 {p.kind}
                 {p.capturedAt ? ` · ${formatDateTime(p.capturedAt)}` : ''}

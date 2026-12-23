@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { mayNeedContact } from '@/lib/contactNumber';
 import { dict } from '@/lib/i18n';
 import { jobsRepository } from '@/lib/repositories';
 import type { GeoPoint, JobAdminView } from '@/mocks/types';
@@ -19,6 +20,8 @@ import {
   useAdminSession,
 } from '../../_shared';
 import { categoryLabel, countryLabel, jobStatusChip, jobStatusLabel } from '../_shared';
+import { ErrandChat } from '../ErrandChat';
+import { PartyContacts } from '../PartyContacts';
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
@@ -179,6 +182,11 @@ export function JobDetailClient({ jobId }: { jobId: string }) {
               />
               <DetailRow label={dict.audit.columns.time} value={formatDateTime(job.createdAt)} />
             </div>
+            {mayNeedContact(job) ? (
+              <div className="mt-lg">
+                <PartyContacts requestId={job.id} />
+              </div>
+            ) : null}
           </section>
 
           <section className="rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
@@ -233,6 +241,8 @@ export function JobDetailClient({ jobId }: { jobId: string }) {
               </p>
             ) : null}
           </section>
+
+          <ErrandChat job={job} />
         </div>
       ) : null}
     </div>

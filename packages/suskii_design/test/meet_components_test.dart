@@ -210,6 +210,38 @@ void main() {
     expect(controller.text, 'Hello there');
   });
 
+  for (final (name, theme) in <(String, ThemeData)>[
+    ('light', SAppTheme.light()),
+    ('dark', SAppTheme.dark()),
+  ]) {
+    testWidgets('the safety banner can be read on the $name theme', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: const Scaffold(body: SSafetyBanner(message: 'Meet is paused')),
+        ),
+      );
+      final box = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(SSafetyBanner),
+          matching: find.byType(Container),
+        ),
+      );
+      final ground = (box.decoration! as BoxDecoration).color!;
+      double against(Color on) {
+        final a = on.computeLuminance(), b = ground.computeLuminance();
+        return ((a > b ? a : b) + 0.05) / ((a > b ? b : a) + 0.05);
+      }
+
+      final text = tester.widget<Text>(find.text('Meet is paused'));
+      final icon = tester.widget<Icon>(find.byType(Icon));
+      expect(against(text.style!.color!), greaterThanOrEqualTo(4.5));
+      expect(against(icon.color!), greaterThanOrEqualTo(3));
+    });
+  }
+
   testWidgets('a removed message keeps its place, without its words', (
     tester,
   ) async {

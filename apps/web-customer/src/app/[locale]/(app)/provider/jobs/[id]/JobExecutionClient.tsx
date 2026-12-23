@@ -14,13 +14,21 @@ import {
   providerJobRepository,
   providerRepository,
   requestRepository,
+  userRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
+import { wasGivenJob } from '@/lib/jobPeople';
+import { mapDirectionsUrl } from '@/lib/mapLinks';
 import type { GeoPoint, HandoverPinKind, JobRequest, JobStatus, ProofKind } from '@/mocks/types';
 import { formatBpsPercent } from '@/lib/money';
+import { HelpWithErrand } from '@/components/HelpWithErrand';
+import { MapLink } from '@/components/MapLink';
 import { Modal } from '@/components/Modal';
 import { MoneyText } from '@/components/MoneyText';
+import { ReportOrBlock } from '@/components/ReportOrBlock';
+import { RequestPhotos } from '@/components/RequestPhotos';
+import { SosButton } from '@/components/SosButton';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -41,9 +49,23 @@ import {
   statusTone,
   urgencyLabel,
 } from '../../_shared';
-import { FLOAT_STATES, ProviderFloatSection, floatReceiptOutstanding } from './ProviderFloatSection';
+import { DisputeSection } from '../../../requests/[id]/DisputeSection';
+import { UnpaidJobPage } from '../UnpaidJob';
+import {
+  FLOAT_STATES,
+  ProviderFloatSection,
+  canDisputeGoods,
+  floatReceiptOutstanding,
+} from './ProviderFloatSection';
 
-const MANUAL_REASONS = ['gps_unavailable', 'customer_moved', 'building_access'] as const;
+/** Why arrival is marked without a position at the pickup. A dispute reads the reason, so each of the
+ * two cases offers only what can be true in it. */
+const NO_POSITION_REASONS = ['gps_unavailable', 'customer_moved', 'building_access'] as const;
+const TOO_FAR_REASONS = ['outside_geofence', 'customer_moved', 'building_access'] as const;
+type ArrivalReason = (typeof NO_POSITION_REASONS | typeof TOO_FAR_REASONS)[number];
+
+/** When the customer can follow whoever does the job, as `get_shared_trip` and the app have it. */
+const LIVE_STATUSES: ReadonlySet<string> = new Set(['en_route', 'arrived', 'in_progress']);
 
 function currentPosition(): Promise<{ point: GeoPoint; accuracy?: number } | undefined> {
   return new Promise((resolve) => {
@@ -60,15 +82,17 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   const t = dict.provider.execution;
   const queryClient = useQueryClient();
   const [job, setJob] = useState<JobRequest | undefined>(undefined);
+  const [unreadable, setUnreadable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  const [manualOpen, setManualOpen] = useState(false);
-  const [reason, setReason] = useState<(typeof MANUAL_REASONS)[number]>('gps_unavailable');
+  // Asked while there is no position at the pickup: none at all, or the one the server refused.
+  const [unmatched, setUnmatched] = useState<{ location?: GeoPoint }>();
+  const [reason, setReason] = useState<ArrivalReason>();
   // One key per intent, kept across retries of that intent.
   const keys = useRef<Record<string, string>>({});
   const keyFor = (intent: string) => (keys.current[intent] ??= newIdempotencyKey());
 
-  useEffect(() => requestRepository.watchJob(jobId, setJob), [jobId]);
+  useEffect(() => requestRepository.watchJob(jobId, setJob, () => setUnreadable(true)), [jobId]);
   const categories = useQuery({ queryKey: ['catalog', 'categories'], queryFn: () => catalogRepository.getCategories() });
   const executing = job?.status === 'in_progress' || job?.status === 'completed_by_provider';
   const proofs = useQuery({
@@ -77,15 +101,19 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     enabled: executing,
   });
 
+  const me = useQuery({ queryKey: ['user', 'me'], queryFn: () => userRepository.getProfile() }).data?.id;
+  // A worker is told whose money it is instead: "You receive" would be untrue (V4).
+  const given = job !== undefined && wasGivenJob(job, me);
+
   // The provider's side of the job's money: the price, the commission and
   // what they receive. The customer's service charge is never part of it.
   const earnings = useQuery({
     queryKey: ['provider', 'earnings', jobId],
     queryFn: async () => (await providerRepository.getJobEarnings([jobId]))[0] ?? null,
-    enabled: job !== undefined,
+    enabled: job !== undefined && me !== undefined && !given,
   });
 
-  const sharing = useLiveLocation(job, t);
+  const sharing = useLiveLocation(job, me, t);
   // When an unanswered goods receipt is approved for the customer.
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
 
@@ -100,11 +128,11 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
       });
       delete keys.current[intent];
       setJob(updated);
-      setManualOpen(false);
+      setUnmatched(undefined);
       await queryClient.invalidateQueries({ queryKey: ['provider'] });
     } catch (error) {
       if (target === 'arrived' && isAppError(error, ErrorCodes.notAtPickup)) {
-        setManualOpen(true);
+        askForReason(extra.location);
       } else if (isAppError(error, ErrorCodes.proofRequired) && error.details === 'float_receipt') {
         // requests_require_float_receipt: the goods receipt comes before completion.
         setNotice({ text: t.float.completeFirst, tone: 'error' });
@@ -116,10 +144,18 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     }
   }
 
+  function askForReason(location?: GeoPoint) {
+    setReason(location ? undefined : 'gps_unavailable');
+    setUnmatched({ location });
+  }
+
   async function arrive() {
+    // Finding the position can take ten seconds, and the button shows that it was pressed.
+    setBusy(true);
     const fix = await currentPosition();
     if (!fix) {
-      setManualOpen(true);
+      setBusy(false);
+      askForReason();
       return;
     }
     await transition('arrived', { location: fix.point });
@@ -128,7 +164,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   if (job === undefined) {
     return (
       <ProviderPage locale={locale} dict={dict}>
-        <StateBlock variant="loading" />
+        {unreadable ? <UnpaidJobPage jobId={jobId} locale={locale} dict={dict} /> : <StateBlock variant="loading" />}
       </ProviderPage>
     );
   }
@@ -152,14 +188,16 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         }
       : undefined;
 
-  // The goods money, while the job runs and afterwards until the receipt is settled.
+  // The goods money, while the job runs and afterwards until the receipt is settled. Not before the
+  // page knows who reads it: what it says depends on whose money it is.
   const float = job.itemFloat && job.itemFloat.amountMinor > 0 ? job.itemFloat : undefined;
   const floatSection =
-    float && FLOAT_STATES.has(job.status) ? (
+    float && me !== undefined && FLOAT_STATES.has(job.status) ? (
       <ProviderFloatSection
         job={job}
         float={float}
         dict={dict}
+        given={given}
         autoApproveHours={bootstrap.data?.floatAutoApproveHours}
         topUpMaxBps={bootstrap.data?.floatTopUpMaxBps}
         onUpdated={setJob}
@@ -180,7 +218,16 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">{job.description}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-lg gap-y-xs text-body-medium">
           <dt className={mutedText}>{dict.requests.detail.pickup}</dt>
-          <dd className="text-ink-primary dark:text-ink-dark-primary">{job.pickup.label}</dd>
+          <dd className="flex flex-col text-ink-primary dark:text-ink-dark-primary">
+            {job.pickup.label}
+            {job.pickup.point ? (
+              <MapLink
+                href={mapDirectionsUrl(job.pickup.point)}
+                label={t.openInGoogleMaps}
+                place={dict.requests.detail.pickup}
+              />
+            ) : null}
+          </dd>
           {job.pickup.landmarkNote ? (
             <>
               <dt className={mutedText}>{dict.requests.detail.landmark}</dt>
@@ -190,9 +237,19 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
           {job.destination ? (
             <>
               <dt className={mutedText}>{dict.requests.detail.destination}</dt>
-              <dd className="text-ink-primary dark:text-ink-dark-primary">{job.destination.label}</dd>
+              <dd className="flex flex-col text-ink-primary dark:text-ink-dark-primary">
+                {job.destination.label}
+                {job.destination.point ? (
+                  <MapLink
+                    href={mapDirectionsUrl(job.destination.point)}
+                    label={t.openInGoogleMaps}
+                    place={dict.requests.detail.destination}
+                  />
+                ) : null}
+              </dd>
             </>
           ) : null}
+          <BusinessRows jobId={job.id} dict={dict} />
           <dt className={mutedText}>{dict.requests.detail.urgency}</dt>
           <dd className="text-ink-primary dark:text-ink-dark-primary">{urgencyLabel(dict, job.urgency)}</dd>
           {job.scheduledAt ? (
@@ -241,7 +298,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
                 />
               </dd>
             </>
-          ) : job.agreedPrice ? (
+          ) : job.agreedPrice && me !== undefined && !given ? (
             <>
               <dt className={mutedText}>{t.agreedPrice}</dt>
               <dd>
@@ -250,14 +307,26 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
             </>
           ) : null}
         </dl>
-        <div>
+        {given ? (
+          <p data-testid="job-given" className={mutedText}>
+            {t.givenToYou}
+          </p>
+        ) : null}
+        <RequestPhotos paths={job.mediaPaths} dict={dict} />
+        <div className="flex flex-wrap items-center gap-md">
           <Link href={`/${locale}/provider/jobs/${job.id}/chat`} className={btnSecondary}>
             {t.chat}
           </Link>
+          <SosButton job={job} dict={dict} />
         </div>
       </section>
 
       <section className="flex flex-col gap-md" data-testid="job-actions">
+        {sharing ? (
+          <p data-testid="job-sharing" className={mutedText}>
+            {sharing}
+          </p>
+        ) : null}
         {job.status === 'paid_held' || job.status === 'assigned' ? (
           <button type="button" data-testid="job-start" disabled={busy} onClick={() => void transition('en_route')} className={btnPrimary}>
             {t.startJourney}
@@ -266,7 +335,6 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
 
         {job.status === 'en_route' ? (
           <div className="flex flex-col gap-sm">
-            {sharing ? <p className={mutedText}>{sharing}</p> : null}
             <button type="button" data-testid="job-arrived" disabled={busy} onClick={() => void arrive()} className={btnPrimary}>
               {t.arrived}
             </button>
@@ -319,14 +387,32 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         ) : null}
         {executing ? null : floatSection}
 
-        <Notice text={notice?.text} tone={notice?.tone} />
+        {unmatched ? null : <Notice text={notice?.text} tone={notice?.tone} />}
       </section>
 
-      <Modal open={manualOpen} onClose={() => setManualOpen(false)} title={t.manualTitle} closeLabel={dict.common.close}>
+      <DisputeSection
+        jobId={job.id}
+        locale={locale}
+        dict={dict}
+        canOpen={canDisputeGoods(job)}
+        className=""
+      />
+
+      <Modal
+        open={unmatched !== undefined}
+        onClose={() => setUnmatched(undefined)}
+        title={unmatched?.location ? t.tooFarTitle : t.manualTitle}
+        closeLabel={dict.common.close}
+      >
         <div className="flex flex-col gap-md">
-          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{t.manualBody}</p>
-          <fieldset className="flex flex-col gap-sm">
-            {MANUAL_REASONS.map((code) => (
+          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {unmatched?.location ? t.tooFarBody : t.manualBody}
+          </p>
+          <fieldset
+            aria-label={unmatched?.location ? t.tooFarTitle : t.manualTitle}
+            className="flex flex-col gap-sm"
+          >
+            {(unmatched?.location ? TOO_FAR_REASONS : NO_POSITION_REASONS).map((code) => (
               <label key={code} className="flex items-center gap-sm text-body-medium">
                 <input type="radio" name="arrival-reason" checked={reason === code} onChange={() => setReason(code)} />
                 {t.reasons[code]}
@@ -336,25 +422,91 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
           <button
             type="button"
             data-testid="job-arrived-manual"
-            disabled={busy}
-            onClick={() => void transition('arrived', { reasonCode: reason })}
+            disabled={busy || reason === undefined}
+            onClick={() => void transition('arrived', { location: unmatched?.location, reasonCode: reason })}
             className={btnPrimary}
           >
             {t.confirmArrival}
           </button>
+          <Notice text={notice?.text} tone={notice?.tone} />
         </div>
       </Modal>
+
+      <HelpWithErrand
+        job={job}
+        service={categoryLabel(dict, categories.data ?? [], job.categoryId)}
+        locale={locale}
+        dict={dict}
+      />
+      <ReportOrBlock job={job} dict={dict} />
     </ProviderPage>
   );
 }
 
-/** While the provider travels, their position goes to the customer's map (ADR-0009). */
-function useLiveLocation(job: JobRequest | undefined, t: Dictionary['provider']['execution']): string | undefined {
+/** Who to ask for on site, and what a business wants quoted: the server lets the provider read
+ * them once the job is paid for. Nothing for what was left out, or could not be read. */
+function BusinessRows({ jobId, dict }: { jobId: string; dict: Dictionary }) {
+  const details = useQuery({
+    queryKey: ['requests', jobId, 'business'],
+    queryFn: () => requestRepository.getRequestBusinessDetails(jobId),
+  }).data;
+  if (!details) return null;
+  const d = dict.requests.detail;
+  const { onsiteContactName: name, onsiteContactPhone: phone, poReference, costCenter } = details;
+  const value = 'text-ink-primary dark:text-ink-dark-primary';
+  return (
+    <>
+      {name || phone ? (
+        <>
+          <dt className={mutedText}>{d.onsiteContact}</dt>
+          <dd className={`flex flex-col ${value}`}>
+            {name ? fill(dict.provider.execution.askFor, { name }) : null}
+            {phone ? (
+              <a
+                href={`tel:${phone}`}
+                className="w-fit text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+              >
+                {fill(dict.provider.execution.callNumber, { number: phone })}
+              </a>
+            ) : null}
+          </dd>
+        </>
+      ) : null}
+      {poReference ? (
+        <>
+          <dt className={mutedText}>{d.poNumber}</dt>
+          <dd className={value}>{poReference}</dd>
+        </>
+      ) : null}
+      {costCenter ? (
+        <>
+          <dt className={mutedText}>{d.costCenter}</dt>
+          <dd className={value}>{costCenter}</dd>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * From setting off until the work is done, the provider's position goes to the customer's map
+ * (ADR-0009). Only of the person who does the job: a business owner may look at one they handed to a
+ * worker.
+ */
+function useLiveLocation(
+  job: JobRequest | undefined,
+  me: string | undefined,
+  t: Dictionary['provider']['execution'],
+): string | undefined {
   const [state, setState] = useState<'idle' | 'sharing' | 'off'>('idle');
-  const traveling = job?.status === 'en_route';
+  const live =
+    job !== undefined &&
+    LIVE_STATUSES.has(job.status) &&
+    me !== undefined &&
+    (job.workerId ?? job.providerId) === me;
   const jobId = job?.id;
   useEffect(() => {
-    if (!traveling || !jobId || typeof navigator === 'undefined' || !navigator.geolocation) return;
+    if (!live || !jobId || typeof navigator === 'undefined' || !navigator.geolocation) return;
     let last = 0;
     const watch = navigator.geolocation.watchPosition(
       (p) => {
@@ -370,8 +522,8 @@ function useLiveLocation(job: JobRequest | undefined, t: Dictionary['provider'][
       { enableHighAccuracy: true, maximumAge: 5_000 },
     );
     return () => navigator.geolocation.clearWatch(watch);
-  }, [traveling, jobId]);
-  if (!traveling) return undefined;
+  }, [live, jobId]);
+  if (!live) return undefined;
   return state === 'sharing' ? t.sharingLocation : state === 'off' ? t.locationOff : undefined;
 }
 
@@ -393,7 +545,14 @@ function PinForm({ jobId, kind, dict }: { jobId: string; kind: HandoverPinKind; 
       if (result.verified) {
         setNotice({ text: t.pinVerified, tone: 'success' });
       } else {
-        setNotice({ text: fill(t.pinWrong, { count: result.attemptsRemaining }), tone: 'error' });
+        const left = result.attemptsRemaining;
+        const text =
+          left === 0
+            ? dict.errors.ERR_PIN_ATTEMPTS_EXCEEDED
+            : left === 1
+              ? t.pinWrongLast
+              : fill(t.pinWrong, { count: left });
+        setNotice({ text, tone: 'error' });
       }
     } catch (error) {
       setNotice({ text: errorText(dict, error), tone: 'error' });

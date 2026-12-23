@@ -5,15 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import {
-  isAppError,
-  paymentsRepository,
-  sessionRepository,
-} from '@/lib/repositories';
+import { isAppError, paymentsRepository } from '@/lib/repositories';
 import type { PaymentAdminView } from '@/mocks/types';
 import { Drawer } from '@/components/Drawer';
 import { MoneyText } from '@/components/MoneyText';
-import { ReauthModal } from '@/components/ReauthModal';
 import { StateBlock } from '@/components/StateBlock';
 import {
   adminRoles,
@@ -23,6 +18,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
+import { useCodePrompt } from '../useCodePrompt';
 import { amountLines, kindLabel, paymentStatusChip, type AmountLine } from './_shared';
 
 /** Reason keys the backend stores and the apps localise — never free text. */
@@ -112,9 +108,7 @@ export function PaymentDrawer({
   const intentKeys = useRef<Record<string, string>>({});
   const keyFor = (name: string) => (intentKeys.current[name] ??= newIdempotencyKey());
 
-  const [reauthOpen, setReauthOpen] = useState(false);
-  const [reauthError, setReauthError] = useState<string | null>(null);
-  const pendingAction = useRef<(() => Promise<void>) | null>(null);
+  const { askForCode, codePrompt } = useCodePrompt();
 
   useEffect(() => {
     if (paymentQuery.error && isSessionError(paymentQuery.error)) {
@@ -138,9 +132,7 @@ export function PaymentDrawer({
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
         // Sensitive action: re-authenticate, then retry with the SAME key.
-        pendingAction.current = () => runAction(fn, options);
-        setReauthError(null);
-        setReauthOpen(true);
+        if (await askForCode('payments.approve')) await runAction(fn, options);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else if (isAppError(e, 'ERR_INVALID_STATE') && options?.sameApproverOnInvalidState) {
@@ -151,24 +143,6 @@ export function PaymentDrawer({
       }
     } finally {
       setBusy(false);
-    }
-  };
-
-  const confirmReauth = async (code: string) => {
-    // The real backend verifies the authenticator code (a fresh TOTP
-    // challenge); the mock accepts any code and records the purpose.
-    try {
-      await sessionRepository.reauth('payments.approve', code);
-      setReauthOpen(false);
-      const next = pendingAction.current;
-      pendingAction.current = null;
-      if (next) await next();
-    } catch (e) {
-      if (isSessionError(e)) {
-        router.replace('/sign-in');
-      } else {
-        setReauthError(errorText(e));
-      }
     }
   };
 
@@ -256,20 +230,23 @@ export function PaymentDrawer({
             {dict.payments.approval.twoPersonNote}
           </p>
           {mayApprove && actionable ? (
-            iAmFirstApprover ? (
-              <p className="text-body-small text-warning dark:text-warning-dark">
-                {dict.payments.approval.sameApproverNote}
-              </p>
-            ) : (
+            <>
+              {iAmFirstApprover ? (
+                <p className="text-body-small text-warning dark:text-warning-dark">
+                  {dict.payments.approval.sameApproverNote}
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-md">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void confirm(p.id)}
-                  className={primaryButton}
-                >
-                  {dict.payments.approval.approveCta}
-                </button>
+                {iAmFirstApprover ? null : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void confirm(p.id)}
+                    className={primaryButton}
+                  >
+                    {dict.payments.approval.approveCta}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={busy}
@@ -282,7 +259,7 @@ export function PaymentDrawer({
                   {dict.payments.approval.rejectCta}
                 </button>
               </div>
-            )
+            </>
           ) : null}
         </section>
       );
@@ -436,17 +413,7 @@ export function PaymentDrawer({
         </div>
       ) : null}
 
-      <ReauthModal
-        open={reauthOpen}
-        onClose={() => setReauthOpen(false)}
-        onConfirm={(code) => void confirmReauth(code)}
-        title={dict.auth.reauth.title}
-        body={dict.auth.reauth.body}
-        codeLabel={dict.auth.mfaCodeLabel}
-        confirmLabel={dict.auth.reauth.confirmCta}
-        cancelLabel={dict.common.cancel}
-        error={reauthError ?? undefined}
-      />
+      {codePrompt}
     </Drawer>
   );
 }

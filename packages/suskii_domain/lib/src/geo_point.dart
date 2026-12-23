@@ -47,3 +47,16 @@ final class LiveFix {
   final double? accuracyMetres;
   final bool isMock;
 }
+
+/// Where the provider of a running job was last seen, and when on this
+/// phone's clock: the server counts the age, so a phone set to the wrong
+/// time still says it right.
+final class LivePosition {
+  const LivePosition({required this.point, required this.at});
+
+  final GeoPoint point;
+  final DateTime at;
+
+  @override
+  String toString() => 'LivePosition($point, $at)';
+}

@@ -86,7 +86,6 @@ void main() {
     );
     final app = await TestApp.pump(
       tester,
-      prefs: const <String, Object>{'welcome_seen': true},
       overrides: [bootstrapRepositoryProvider.overrideWithValue(bootstrap)],
     );
     String location() =>
@@ -122,7 +121,6 @@ void main() {
       );
     final app = await TestApp.pump(
       tester,
-      prefs: const <String, Object>{'welcome_seen': true},
       overrides: [bootstrapRepositoryProvider.overrideWithValue(bootstrap)],
     );
 
@@ -141,7 +139,6 @@ void main() {
     late _FlakyBootstrap bootstrap;
     final app = await TestApp.pump(
       tester,
-      prefs: const <String, Object>{'welcome_seen': true},
       overrides: [
         bootstrapRepositoryProvider.overrideWith((ref) {
           return bootstrap = _FlakyBootstrap(

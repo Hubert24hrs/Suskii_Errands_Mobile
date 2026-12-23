@@ -7,12 +7,15 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { requestRepository, safetyRepository, trackingRepository } from '@/lib/repositories';
-import type { GeoPoint, JobRequest, JobStatus, TripShare } from '@/mocks/types';
+import { TRIP_SHARE_STATUSES } from '@/lib/sharedTrip';
+import type { JobRequest, JobStatus, LivePosition, TripShare } from '@/mocks/types';
 import { CopyButton } from '@/components/CopyButton';
 import { WhenSwitchedOn } from '@/components/FeatureSwitch';
+import { PositionAge } from '@/components/PositionAge';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { SosButton } from '@/components/SosButton';
+import { TripMap, TripPlot, type TripPlaces } from '@/components/TripMap';
 import { errorText, customerStatusLabel, formatDateTime, statusTone } from '../../_shared';
 
 /** States in which a job is in contact and live tracking makes sense. */
@@ -24,6 +27,9 @@ const TRACKABLE: ReadonlySet<JobStatus> = new Set([
   'in_progress',
   'completed_by_provider',
 ]);
+
+/** When the server gives the provider's position to the people on the job. */
+const ON_THE_MOVE: ReadonlySet<JobStatus> = new Set(['en_route', 'arrived', 'in_progress']);
 
 /** Baseline fetch (resolves unknown ids) + live updates via watchJob. */
 function useJob(jobId: string) {
@@ -42,149 +48,37 @@ function useJob(jobId: string) {
   return { query, job: live ?? query.data?.find((r) => r.id === jobId) };
 }
 
-const PLOT_W = 640;
-const PLOT_H = 360;
-const PLOT_PAD = 40;
-
-type PlotPoint = { x: number; y: number };
-
-/** Normalizes lat/lng deltas into the SVG plot area (no map SDK in the mock). */
-function projector(points: GeoPoint[]): (p: GeoPoint) => PlotPoint {
-  let minLat = Math.min(...points.map((p) => p.latitude));
-  let maxLat = Math.max(...points.map((p) => p.latitude));
-  let minLng = Math.min(...points.map((p) => p.longitude));
-  let maxLng = Math.max(...points.map((p) => p.longitude));
-  if (maxLat - minLat < 1e-6) {
-    minLat -= 0.0005;
-    maxLat += 0.0005;
-  }
-  if (maxLng - minLng < 1e-6) {
-    minLng -= 0.0005;
-    maxLng += 0.0005;
-  }
-  return (p) => ({
-    x: PLOT_PAD + ((p.longitude - minLng) / (maxLng - minLng)) * (PLOT_W - 2 * PLOT_PAD),
-    y: PLOT_H - PLOT_PAD - ((p.latitude - minLat) / (maxLat - minLat)) * (PLOT_H - 2 * PLOT_PAD),
-  });
-}
-
-function LegendDot({ className }: { className: string }) {
-  return <span className={`inline-block h-3 w-3 rounded-full ${className}`} aria-hidden="true" />;
-}
-
-function TrackPlot({
-  job,
-  trail,
-  dict,
-}: {
-  job: JobRequest;
-  trail: GeoPoint[];
-  dict: Dictionary;
-}) {
-  const pickup = job.pickup.point;
-  const destination = job.destination?.point;
-  const live = trail.length > 0 ? trail[trail.length - 1] : undefined;
-
-  const all = [pickup, destination, ...trail].filter((p): p is GeoPoint => p !== undefined);
-  if (all.length === 0) {
-    return (
-      <p className="rounded-md border border-outline bg-surface-muted p-xl text-center text-body-medium text-ink-secondary dark:border-outline-dark dark:bg-surface-dark-muted dark:text-ink-dark-secondary">
-        {dict.tracking.liveHint}
-      </p>
-    );
-  }
-  const project = projector(all);
-  const pickupPt = pickup ? project(pickup) : undefined;
-  const destinationPt = destination ? project(destination) : undefined;
-  const livePt = live ? project(live) : undefined;
-  const trailPts = trail.map(project);
-
-  return (
-    <div>
-      <svg
-        viewBox={`0 0 ${PLOT_W} ${PLOT_H}`}
-        role="img"
-        aria-label={dict.tracking.title}
-        className="w-full rounded-md border border-outline bg-surface-muted dark:border-outline-dark dark:bg-surface-dark-muted"
-      >
-        {pickupPt && destinationPt ? (
-          <line
-            x1={pickupPt.x}
-            y1={pickupPt.y}
-            x2={destinationPt.x}
-            y2={destinationPt.y}
-            className="stroke-outline dark:stroke-outline-dark"
-            strokeWidth={2}
-            strokeDasharray="6 6"
-          />
-        ) : null}
-        {trailPts.length > 1 ? (
-          <polyline
-            points={trailPts.map((p) => `${p.x},${p.y}`).join(' ')}
-            fill="none"
-            className="stroke-brand-primary"
-            strokeWidth={3}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ) : null}
-        {pickupPt ? (
-          <circle cx={pickupPt.x} cy={pickupPt.y} r={8} className="fill-info dark:fill-info-dark" />
-        ) : null}
-        {destinationPt ? (
-          <circle
-            cx={destinationPt.x}
-            cy={destinationPt.y}
-            r={8}
-            className="fill-success dark:fill-success-dark"
-          />
-        ) : null}
-        {livePt ? (
-          <g>
-            <circle
-              cx={livePt.x}
-              cy={livePt.y}
-              r={14}
-              className="fill-brand-primary/30 animate-pulse"
-            />
-            <circle cx={livePt.x} cy={livePt.y} r={7} className="fill-brand-primary" />
-          </g>
-        ) : null}
-      </svg>
-      <ul className="mt-md flex flex-wrap gap-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-        <li className="flex items-center gap-sm">
-          <LegendDot className="bg-info dark:bg-info-dark" />
-          {dict.tracking.legend.pickup}
-        </li>
-        <li className="flex items-center gap-sm">
-          <LegendDot className="bg-success dark:bg-success-dark" />
-          {dict.tracking.legend.destination}
-        </li>
-        <li className="flex items-center gap-sm">
-          <LegendDot className="bg-brand-primary" />
-          {dict.tracking.legend.live}
-        </li>
-      </ul>
-    </div>
-  );
-}
-
 /**
- * Share live trip. Drawn only behind the `trip_share` switch (lib/featureSwitches.ts). The server
- * does not send that switch, so it is off: `create_trip_share` returns no link while
- * `trip_share_base_url` is unset, so until then this button could only answer that the feature
- * is not available.
+ * Share live trip, behind the `trip_share` switch (lib/featureSwitches.ts). The link opens
+ * app/[locale]/trip for anybody who has it, without an account, so it can also be stopped: one
+ * made before stays here when `canShare` has ended.
  */
-function TripShareSection({ jobId, dict }: { jobId: string; dict: Dictionary }) {
+function TripShareSection({ jobId, canShare, dict }: { jobId: string; canShare: boolean; dict: Dictionary }) {
   // One idempotency key per trip-share intent; regenerated after success.
   const [shareKey, setShareKey] = useState(() => newIdempotencyKey());
   const [share, setShare] = useState<TripShare | undefined>(undefined);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [stopped, setStopped] = useState(false);
+
+  const stopShare = async (id: string) => {
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      await safetyRepository.stopTripShare(id);
+      setShare(undefined);
+      setStopped(true);
+    } catch (e) {
+      setShareError(errorText(dict, e));
+    } finally {
+      setShareBusy(false);
+    }
+  };
 
   const createShare = async () => {
     setShareBusy(true);
     setShareError(null);
+    setStopped(false);
     try {
       const result = await safetyRepository.createTripShareLink(jobId, shareKey);
       setShare(result);
@@ -196,6 +90,7 @@ function TripShareSection({ jobId, dict }: { jobId: string; dict: Dictionary }) 
     }
   };
 
+  if (!share && !canShare && !stopped && shareError === null) return null;
   return (
     <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
       {share ? (
@@ -209,6 +104,14 @@ function TripShareSection({ jobId, dict }: { jobId: string; dict: Dictionary }) 
               label={dict.tracking.copyLink}
               copiedLabel={dict.tracking.linkCopied}
             />
+            <button
+              type="button"
+              disabled={shareBusy}
+              onClick={() => void stopShare(share.id)}
+              className="rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+            >
+              {dict.tracking.stopSharing}
+            </button>
           </div>
           {/* The lifetime is the server's (remote config, 5 to 240 minutes), so it is read from
               the link rather than written into the text. */}
@@ -218,7 +121,7 @@ function TripShareSection({ jobId, dict }: { jobId: string; dict: Dictionary }) 
             </p>
           )}
         </>
-      ) : (
+      ) : canShare ? (
         <button
           type="button"
           disabled={shareBusy}
@@ -227,13 +130,45 @@ function TripShareSection({ jobId, dict }: { jobId: string; dict: Dictionary }) 
         >
           {dict.tracking.shareTrip}
         </button>
-      )}
+      ) : null}
+      {stopped ? (
+        <p role="status" className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.tracking.sharingStopped}
+        </p>
+      ) : share || canShare ? (
+        <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.tracking.shareHint}
+        </p>
+      ) : null}
       {shareError ? (
         <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
           {shareError}
         </p>
       ) : null}
     </section>
+  );
+}
+
+function ErrandMap({ job, position, dict }: { job: JobRequest; position?: LivePosition; dict: Dictionary }) {
+  const places: TripPlaces = {
+    pickup: job.pickup.point,
+    destination: job.destination?.point,
+    provider: position?.point,
+  };
+  if (!places.pickup && !places.destination && !places.provider) return null;
+  return (
+    <TripMap
+      places={places}
+      dict={dict}
+      fallback={
+        <>
+          <TripPlot places={places} dict={dict} />
+          <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+            {dict.tracking.noMapNote}
+          </p>
+        </>
+      }
+    />
   );
 }
 
@@ -250,14 +185,14 @@ export function TrackClient({
 
   const active = job !== undefined && TRACKABLE.has(job.status);
 
-  const [trail, setTrail] = useState<GeoPoint[]>([]);
+  const onTheMove = job !== undefined && ON_THE_MOVE.has(job.status);
+
+  const [position, setPosition] = useState<LivePosition | undefined>(undefined);
   useEffect(() => {
-    if (!active) return;
-    setTrail([]);
-    return trackingRepository.watchProviderLocation(jobId, (point) =>
-      setTrail((prev) => [...prev.slice(-99), point]),
-    );
-  }, [active, jobId]);
+    setPosition(undefined);
+    if (!onTheMove) return;
+    return trackingRepository.watchProviderLocation(jobId, setPosition);
+  }, [onTheMove, jobId]);
 
   if (query.isPending && job === undefined) {
     return (
@@ -266,7 +201,7 @@ export function TrackClient({
       </div>
     );
   }
-  if (query.isError) {
+  if (query.isError && job === undefined) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock
@@ -306,7 +241,7 @@ export function TrackClient({
         </h1>
         <div className="flex items-center gap-md">
           <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
-          {active ? <SosButton jobId={job.id} dict={dict} /> : null}
+          <SosButton job={job} dict={dict} />
         </div>
       </div>
 
@@ -316,14 +251,22 @@ export function TrackClient({
             {dict.tracking.liveHint}
           </p>
           <div className="mt-xxl">
-            <TrackPlot job={job} trail={trail} dict={dict} />
+            <ErrandMap job={job} position={position} dict={dict} />
           </div>
-          <WhenSwitchedOn feature="trip_share">
-            <TripShareSection jobId={jobId} dict={dict} />
-          </WhenSwitchedOn>
-          <p className="mt-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-            {dict.tracking.noMapNote}
+          <p className="mt-md text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {position ? (
+              <PositionAge at={position.at} dict={dict} />
+            ) : onTheMove ? (
+              dict.tracking.waiting
+            ) : job.status === 'completed_by_provider' ? (
+              dict.tracking.done
+            ) : (
+              dict.tracking.notYet
+            )}
           </p>
+          <WhenSwitchedOn feature="trip_share">
+            <TripShareSection jobId={jobId} canShare={TRIP_SHARE_STATUSES.has(job.status)} dict={dict} />
+          </WhenSwitchedOn>
         </>
       ) : (
         <div className="mt-xxl">

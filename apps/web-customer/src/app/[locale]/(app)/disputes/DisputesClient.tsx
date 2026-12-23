@@ -251,7 +251,7 @@ export function DisputesClient({
       <div className="mt-xxl">
         {query.isPending ? (
           <StateBlock variant="loading" />
-        ) : query.isError ? (
+        ) : query.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, query.error)}

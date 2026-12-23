@@ -6,7 +6,6 @@
 import { AppError } from '../errors';
 import {
   MEET_VERIFICATION_REJECT_REASONS,
-  type MeetSignedImage,
   type MeetVerificationDecision,
   type MeetVerificationImages,
   type MeetVerificationItem,
@@ -16,7 +15,7 @@ import { MockRepo } from './base';
 export const MEET_IMAGE_TTL_MS = 300_000;
 
 /** A plain placeholder picture, so the demo has something to compare. */
-function placeholder(label: string, hue: number): string {
+function placeholder(label: string, hue: number): Blob {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="375" viewBox="0 0 300 375">` +
     `<rect width="300" height="375" fill="hsl(${hue},45%,70%)"/>` +
@@ -24,7 +23,7 @@ function placeholder(label: string, hue: number): string {
     `<rect x="70" y="240" width="160" height="110" rx="50" fill="hsl(${hue},35%,45%)"/>` +
     `<text x="150" y="40" font-family="sans-serif" font-size="20" text-anchor="middle" fill="#222">${label}</text>` +
     `</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return new Blob([svg], { type: 'image/svg+xml' });
 }
 
 export class MockMeetVerificationRepository extends MockRepo {
@@ -45,15 +44,14 @@ export class MockMeetVerificationRepository extends MockRepo {
     const item = this.db.meetVerifications[verificationId];
     if (!item || item.status !== 'submitted') throw new AppError('ERR_MEET_VERIFICATION_NOT_FOUND');
     this.audit('meet.verification.access', `meet-verify/${verificationId}`);
-    const expiresAt = new Date(this.now().getTime() + MEET_IMAGE_TTL_MS);
-    const signed = (url: string): MeetSignedImage => ({ url, expiresAt });
     return {
       verificationId,
-      selfie: signed(placeholder(`Selfie: ${item.poseKey}`, 200)),
+      selfie: placeholder(`Selfie: ${item.poseKey}`, 200),
       photos: item.photos.map((photo) => ({
         ...photo,
-        image: signed(placeholder(`Photo ${photo.position + 1}`, 30 + photo.position * 40)),
+        image: placeholder(`Photo ${photo.position + 1}`, 30 + photo.position * 40),
       })),
+      expiresAt: new Date(this.now().getTime() + MEET_IMAGE_TTL_MS),
     };
   }
 

@@ -16,13 +16,6 @@ import '../common/meet_perks.dart';
 import '../discover/swipe_card.dart';
 import 'explore_widgets.dart';
 
-/// One page of a `meet_explore` tab, for the Home chips' card stacks.
-final meetStackProvider = FutureProvider.autoDispose
-    .family<ExplorePage, ExploreTab>(
-      (ref, tab) =>
-          ref.watch(meetExploreRepositoryProvider).explore(tab: tab, limit: 40),
-    );
-
 /// The title of a stack or an Explore section.
 String meetStackTitle(AppLocalizations l10n, ExploreTab tab) => switch (tab) {
   ExploreTab.nearby => l10n.meetChipNearYou,
@@ -48,13 +41,27 @@ class _MeetCardStackPageState extends ConsumerState<MeetCardStackPage> {
   final SCardDeckController _deck = SCardDeckController();
   final Set<String> _gone = <String>{};
 
+  /// Swipes whose answer is still to come.
+  int _sending = 0;
+
   @override
   void dispose() {
     _deck.dispose();
     super.dispose();
   }
 
+  /// Whom [page] still has to show.
+  List<ExploreCard> _left(ExplorePage? page) {
+    // The spotlight repeats in the items on some tabs.
+    final seen = <String>{..._gone};
+    return <ExploreCard>[
+      for (final c in <ExploreCard>[...?page?.spotlight, ...?page?.items])
+        if (seen.add(c.profileId)) c,
+    ];
+  }
+
   Future<void> _onSwipe(ExploreCard card, SDeckSwipe swipe) async {
+    _sending++;
     setState(() => _gone.add(card.profileId));
     final result = await runMeetAction<SwipeResult>(
       context,
@@ -74,10 +81,18 @@ class _MeetCardStackPageState extends ConsumerState<MeetCardStackPage> {
           ),
       goldForDailyLimit: swipe == SDeckSwipe.like,
     );
+    _sending--;
     if (!mounted) return;
     if (result == null) {
       setState(() => _gone.remove(card.profileId));
       return;
+    }
+    final stack = meetStackProvider(widget.tab);
+    if (_sending == 0 && _left(ref.read(stack).value).isEmpty) {
+      // The next people. From the top and not from `nextOffset`: the server
+      // has already left out everybody who was swiped, so that would pass
+      // over as many again.
+      ref.invalidate(stack);
     }
     final matchId = result.matchId;
     if (result.matched && matchId != null) {
@@ -93,20 +108,20 @@ class _MeetCardStackPageState extends ConsumerState<MeetCardStackPage> {
     final l10n = AppLocalizations.of(context);
     final m = context.meetColors;
     final page = ref.watch(meetStackProvider(widget.tab));
-    final tier = page.hasError ? meetTierForError(page.error!) : null;
-    final cards = <ExploreCard>[
-      for (final c in <ExploreCard>[
-        ...?page.value?.spotlight,
-        ...?page.value?.items,
-      ])
-        if (!_gone.contains(c.profileId)) c,
-    ];
-    // The spotlight repeats in the items on some tabs.
-    final seen = <String>{};
-    cards.retainWhere((c) => seen.add(c.profileId));
+    final error = page.error;
+    final tier = error == null ? null : meetTierForError(error);
+    final cards = _left(page.value);
+    final refreshes = page.value?.refreshesAt;
+    // The stacks are Explore's people, so they go with `meet.nearby`.
+    final access = ref.watch(meetAccessProvider).value;
 
     final Widget body;
-    if (tier != null) {
+    if (access != null && !access.has(MeetFeature.nearby)) {
+      body = SEmptyState(
+        icon: Icons.style_outlined,
+        title: l10n.meetFeatureOff,
+      );
+    } else if (tier != null) {
       body = ListView(
         children: <Widget>[
           MeetPerkUpsell(
@@ -116,12 +131,18 @@ class _MeetCardStackPageState extends ConsumerState<MeetCardStackPage> {
           ),
         ],
       );
-    } else if (!page.hasValue) {
-      body = MeetAsync<ExplorePage>(
-        value: page,
+    } else if (!page.hasValue || (cards.isEmpty && error != null)) {
+      body = MeetAsync<void>(
+        value: error == null
+            ? const AsyncValue<void>.loading()
+            : AsyncValue<void>.error(error, StackTrace.empty),
         onRetry: () => ref.invalidate(meetStackProvider(widget.tab)),
         data: (_) => const SizedBox.shrink(),
       );
+    } else if (cards.isEmpty && (page.isLoading || _sending > 0)) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (cards.isEmpty && refreshes != null) {
+      body = ListView(children: <Widget>[MeetRefreshNotice(at: refreshes)]);
     } else if (cards.isEmpty) {
       body = ListView(
         padding: const EdgeInsets.all(SSpacing.gutter),

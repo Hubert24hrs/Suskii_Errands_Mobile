@@ -1,19 +1,13 @@
-// Where the browser is and, when Google knows one, the street address there.
-// Never throws: a refused permission, no geolocation or a geocoder that is not
-// set up all end in the customer typing. Mirrors apps/mobile/lib/app/
-// address_lookup.dart.
+// Where the browser is, for a map's pin. Never throws: a refused permission or no geolocation ends
+// in the customer placing the pin another way.
 
 import type { GeoPoint } from '@/mocks/types';
-import { placesRepository } from './repositories';
 
-export interface AddressLookup {
-  point?: GeoPoint;
-  label?: string;
-  denied?: boolean;
-  /** No position at all: on most devices, location is switched off. */
-  off?: boolean;
-}
+/** How long a browser is given to find where it is, once it may. */
+export const POSITION_LIMIT_MS = 20_000;
 
+/** `denied`: this site may not know. `off`: no position at all, which on most devices means
+ * location is switched off. */
 export function browserPosition(): Promise<{ point?: GeoPoint; denied?: boolean; off?: boolean }> {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve({});
@@ -24,7 +18,7 @@ export function browserPosition(): Promise<{ point?: GeoPoint; denied?: boolean;
           denied: error.code === error.PERMISSION_DENIED,
           off: error.code === error.POSITION_UNAVAILABLE,
         }),
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 120_000 },
+      { enableHighAccuracy: true, timeout: POSITION_LIMIT_MS, maximumAge: 120_000 },
     );
   });
 }
@@ -48,17 +42,6 @@ export async function lastKnownIfGranted(): Promise<GeoPoint | undefined> {
     });
   } catch {
     return undefined;
-  }
-}
-
-export async function lookUpMyAddress(language?: string): Promise<AddressLookup> {
-  const { point, denied, off } = await browserPosition();
-  if (!point) return { denied, off };
-  try {
-    const label = await placesRepository.reverseGeocode(point, language);
-    return { point, label: label ?? undefined };
-  } catch {
-    return { point };
   }
 }
 

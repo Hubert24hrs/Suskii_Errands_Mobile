@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { directoryActions } from '@/lib/directoryActions';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { directoryRepository, type DirectoryKind } from '@/lib/repositories';
@@ -16,10 +17,13 @@ import {
   formatDateTime,
   useAdminSession,
 } from '../_shared';
+import { Account } from './Account';
 import type { AnyEntity } from './DirectoryClient';
+import { SignOutEverywhere } from './SignOutEverywhere';
 
 const SUSPENSION_REASONS = Object.keys(dict.directory.suspensionReasons);
 const SUSPENSION_DAYS = [7, 30, 90] as const;
+const DAY_MS = 86_400_000;
 const selectClasses =
   'rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary';
 
@@ -127,6 +131,7 @@ export function EntityDrawer({
   const sessionQuery = useAdminSession();
   const role = adminRoles(sessionQuery.data);
   const maySuspend = role !== undefined && can(role, 'directory.suspend');
+  const maySignOut = role !== undefined && can(role, 'directory.signOut');
 
   const entityQuery = useQuery({
     queryKey: ['directory', 'detail', selection?.kind, selection?.id],
@@ -141,17 +146,20 @@ export function EntityDrawer({
   const [days, setDays] = useState<number>(30);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  // One key per suspend/unsuspend intent; regenerated on success or when the
-  // reason input changes.
-  const [intent, setIntent] = useState<{ key: string; fingerprint: string } | null>(null);
+  // One key per suspend/unsuspend intent; regenerated on success or when the reason or the
+  // length changes. The time it was asked is part of it: the end date is counted from there, so
+  // a retry sends the same date and the server recognises the same request.
+  const [intent, setIntent] = useState<{ key: string; fingerprint: string; at: number } | null>(
+    null,
+  );
 
-  const keyFor = (fingerprint: string) => {
+  const intentFor = (fingerprint: string) => {
     const current =
       intent && intent.fingerprint === fingerprint
         ? intent
-        : { key: newIdempotencyKey(), fingerprint };
+        : { key: newIdempotencyKey(), fingerprint, at: Date.now() };
     setIntent(current);
-    return current.key;
+    return current;
   };
 
   const refresh = () => {
@@ -162,13 +170,14 @@ export function EntityDrawer({
     if (!selection) return;
     setBusy(true);
     setActionError(null);
+    const { key, at } = intentFor(`suspend:${selection.id}:${reason}:${days}`);
     try {
       await directoryRepository.suspendEntity(
         selection.kind,
         selection.id,
         reason,
-        keyFor(`suspend:${reason}:${days}`),
-        days,
+        key,
+        new Date(at + days * DAY_MS),
       );
       setIntent(null);
       setSuspendOpen(false);
@@ -190,7 +199,7 @@ export function EntityDrawer({
       await directoryRepository.unsuspendEntity(
         selection.kind,
         selection.id,
-        keyFor('unsuspend'),
+        intentFor(`unsuspend:${selection.id}`).key,
       );
       setIntent(null);
       refresh();
@@ -202,7 +211,12 @@ export function EntityDrawer({
   };
 
   const entity = entityQuery.data;
-  const title = entity ? ('name' in entity ? entity.name : `${entity.make} ${entity.model}`) : '';
+  const actions = selection && entity ? directoryActions(selection.kind, entity) : undefined;
+  const title = entity
+    ? 'name' in entity
+      ? entity.name.trim() || dict.common.noName
+      : `${entity.make} ${entity.model}`
+    : '';
 
   return (
     <Drawer
@@ -228,41 +242,50 @@ export function EntityDrawer({
                 (dict.directory.statuses as Record<string, string>)[entity.status] ??
                 entity.status
               }
-              tone={entity.status === 'active' ? 'success' : 'error'}
+              tone={
+                entity.status === 'active'
+                  ? 'success'
+                  : entity.status === 'suspended'
+                    ? 'error'
+                    : 'neutral'
+              }
             />
           </div>
 
           <EntityDetails entity={entity} />
+          {selection?.kind === 'user' ? <Account accountId={selection.id} /> : null}
 
-          {actionError ? (
+          {actionError && !suspendOpen ? (
             <p role="alert" className="text-body-small text-error dark:text-error-dark">
               {actionError}
             </p>
           ) : null}
 
-          {maySuspend ? (
-            entity.status === 'suspended' ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void unsuspend()}
-                className="w-fit rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
-              >
-                {dict.directory.unsuspendCta}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setActionError(null);
-                  setSuspendOpen(true);
-                }}
-                className="w-fit rounded-md border border-error px-xl py-sm text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 disabled:opacity-50 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
-              >
-                {dict.directory.suspendCta}
-              </button>
-            )
+          {maySuspend && actions?.unsuspend ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void unsuspend()}
+              className="w-fit rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+            >
+              {dict.directory.unsuspendCta}
+            </button>
+          ) : null}
+          {maySuspend && actions?.suspend ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setActionError(null);
+                setSuspendOpen(true);
+              }}
+              className="w-fit rounded-md border border-error px-xl py-sm text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 disabled:opacity-50 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
+            >
+              {dict.directory.suspendCta}
+            </button>
+          ) : null}
+          {maySignOut && actions?.signOut ? (
+            <SignOutEverywhere key={entity.id} userId={entity.id} />
           ) : null}
         </div>
       ) : null}

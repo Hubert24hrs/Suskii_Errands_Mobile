@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-/// Device preferences that survive a restart: the first-run flag, the
-/// country and language before sign-in, and the theme. None of it is
+/// Device preferences that survive a restart: whether the home address was
+/// asked, the country and language before sign-in, and the theme. None of it is
 /// sensitive — the session lives in secure storage (`secure_session_storage`)
 /// — so plain SharedPreferences is the right tool (audit 2026-09-27 Y.14).
 ///
@@ -17,32 +17,12 @@ final sharedPreferencesProvider = Provider<SharedPreferences>(
 );
 
 abstract final class _Keys {
-  static const String welcomeSeen = 'welcome_seen';
   static const String addressPromptSeen = 'address_prompt_seen';
   static const String country = 'country_code';
   static const String locale = 'locale';
   static const String themeMode = 'theme_mode';
   static const String backendHost = 'backend_host';
 }
-
-/// First-run flag: until it is set, signed-out users see welcome →
-/// onboarding → auth.
-class WelcomeSeenController extends Notifier<bool> {
-  @override
-  bool build() =>
-      ref.watch(sharedPreferencesProvider).getBool(_Keys.welcomeSeen) ?? false;
-
-  void set(bool value) {
-    state = value;
-    unawaited(
-      ref.read(sharedPreferencesProvider).setBool(_Keys.welcomeSeen, value),
-    );
-  }
-}
-
-final welcomeSeenProvider = NotifierProvider<WelcomeSeenController, bool>(
-  WelcomeSeenController.new,
-);
 
 /// The home address step after sign in (2026-12-01) was answered on this
 /// device: saved, typed or put off. Asked once; the profile keeps the way

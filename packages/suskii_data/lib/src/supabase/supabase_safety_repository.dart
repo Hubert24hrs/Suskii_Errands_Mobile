@@ -82,21 +82,78 @@ class SupabaseSafetyRepository implements SafetyRepository {
     required String idempotencyKey,
   }) async {
     // `{share_id, token, url, expires_at}` (CR-20260923-01, contracts 2.0.0).
-    // `url` is null when the server has no share base configured, and on a
-    // replay, which never returns the token again: either way there is no
-    // link to hand somebody, so say so rather than share a broken one.
-    final result = await _gateway.rpc('create_trip_share', <String, Object?>{
-      'p_idempotency_key': idempotencyKey,
-      'p_request_id': jobId,
-    });
-    final share = Map<String, dynamic>.from(result as Map);
+    Future<Map<String, dynamic>> ask(String key) async =>
+        Map<String, dynamic>.from(
+          await _gateway.rpc('create_trip_share', <String, Object?>{
+            'p_idempotency_key': key,
+            'p_request_id': jobId,
+          }) as Map,
+        );
+    var share = await ask(idempotencyKey);
+    // A link is told once. When its answer was lost, nobody has it, so this
+    // makes another.
+    if (share['share_id'] != null && share['token'] == null) {
+      share = await ask(newIdempotencyKey());
+    }
+    // No url while the server has no address for the page: nothing to hand
+    // somebody.
     final url = share['url'] as String?;
     if (url == null || url.isEmpty) {
       throw const AppError(ErrorCodes.featureUnavailable);
     }
     return TripShare(
+      id: share['share_id'].toString(),
       url: url,
       expiresAt: SupabaseGateway.asTimestamp(share['expires_at']),
     );
+  }
+
+  @override
+  Future<void> stopTripShare(String shareId) => _gateway.rpc(
+    'revoke_trip_share',
+    <String, Object?>{'p_share_id': shareId},
+  );
+
+  @override
+  Future<void> reportUser({
+    required String userId,
+    required String requestId,
+    required UserReportReason reason,
+    required String idempotencyKey,
+    String? details,
+  }) => _gateway.rpc('report_user', <String, Object?>{
+    'p_idempotency_key': idempotencyKey,
+    'p_reason_code': reason.wire,
+    'p_subject_user_id': userId,
+    'p_request_id': requestId,
+    'p_details': details,
+  });
+
+  @override
+  Future<void> blockUser(String userId, {UserReportReason? reason}) =>
+      _gateway.rpc('block_user', <String, Object?>{
+        'p_user_id': userId,
+        'p_reason_code': reason?.wire,
+      });
+
+  @override
+  Future<void> unblockUser(String userId) =>
+      _gateway.rpc('unblock_user', <String, Object?>{'p_user_id': userId});
+
+  @override
+  Future<bool> hasBlocked(String userId) async {
+    final uid = _gateway.currentAuthUserId;
+    if (uid == null) return false;
+    // Named by the blocker as well: staff may read other people's blocks.
+    final rows = await _gateway.selectList(
+      'blocks',
+      'blocked_id',
+      column: 'blocker_id',
+      value: uid,
+      inColumn: 'blocked_id',
+      inValues: <Object>[userId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
   }
 }

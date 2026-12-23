@@ -41,7 +41,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
 
   /// One key per pay intent (M3.14): a retried tap replays the same
   /// initialization instead of creating a second payment.
-  String? _payKey;
+  final IntentKey _payKey = IntentKey();
 
   /// Off-app completion instructions from the last initialization.
   PaymentSession? _session;
@@ -153,8 +153,6 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     setState(() {
       _promoCode = code;
       _discount = discount;
-      // A different charge is a different intent: a new key.
-      _payKey = null;
     });
   });
 
@@ -162,17 +160,17 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     _promoCode = null;
     _discount = null;
     _promoController.clear();
-    _payKey = null;
   });
 
   Future<void> _pay() => _run(() async {
-    _payKey ??= newIdempotencyKey();
+    final method = _chosenMethod;
     final session = await ref
         .read(paymentRepositoryProvider)
         .initializePayment(
           jobId: widget.jobId,
-          method: _chosenMethod,
-          idempotencyKey: _payKey!,
+          method: method,
+          // A different way to pay or another promo is a different charge.
+          idempotencyKey: _payKey.of((method, _promoCode)),
           promoCode: _promoCode,
         );
     if (mounted) setState(() => _session = session);
@@ -248,7 +246,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       if (p != null &&
           p.status == PaymentStatus.failed &&
           previous?.value?.status != PaymentStatus.failed) {
-        _payKey = null;
+        _payKey.done();
         _session = null;
         _underReview = false;
       }
@@ -410,31 +408,11 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
         if (failed) ...<Widget>[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.lg),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.error_outline, color: theme.colorScheme.error),
-                  const SizedBox(width: SSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          l10n.payFailedTitle,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        Text(
-                          l10n.payDeclinedReason,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _FailedCard(
+            payment: payment,
+            body: payment.ranOutOfTime
+                ? l10n.errPaymentTtlExpired
+                : l10n.payDeclinedReason,
           ),
           const SizedBox(height: SSpacing.lg),
         ],
@@ -468,6 +446,11 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
               ),
             ],
           ),
+        ],
+        // Under review means the money came in: nothing to wait out.
+        if (pending && !_underReview) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          Text(l10n.payOpenNoCancel, style: theme.textTheme.bodySmall),
         ],
         const SizedBox(height: SSpacing.lg),
         if (payment != null &&
@@ -610,32 +593,10 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
         if (payment.status == PaymentStatus.failed) ...<Widget>[
-          Card(
+          _FailedCard(
             key: const Key('pay-top-up-failed'),
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.lg),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.error_outline, color: theme.colorScheme.error),
-                  const SizedBox(width: SSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          l10n.payFailedTitle,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        Text(
-                          l10n.payTopUpFailedBody,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            payment: payment,
+            body: l10n.payTopUpFailedBody,
           ),
           const SizedBox(height: SSpacing.lg),
         ],
@@ -663,6 +624,61 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
           _pendingCard(l10n, theme, payment),
         ],
       ],
+    );
+  }
+}
+
+/// An attempt that did not go through. One that ran out of time is not a
+/// refusal: a transfer may still arrive, so it must not invite the person to
+/// pay a second time (C12).
+class _FailedCard extends StatelessWidget {
+  const _FailedCard({required this.payment, required this.body, super.key});
+
+  final Payment payment;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final late = payment.ranOutOfTime;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(SSpacing.lg),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.error_outline, color: theme.colorScheme.error),
+            const SizedBox(width: SSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    late ? l10n.payExpiredTitle : l10n.payFailedTitle,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  Text(body, style: theme.textTheme.bodySmall),
+                  if (late) ...<Widget>[
+                    const SizedBox(height: SSpacing.sm),
+                    Text(
+                      l10n.payExpiredCheckBank,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: SSpacing.sm),
+                    SButton(
+                      label: l10n.supportTitle,
+                      variant: SButtonVariant.secondary,
+                      icon: Icons.support_agent_outlined,
+                      expand: false,
+                      onPressed: () => context.push(AppRoutes.customerSupport),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

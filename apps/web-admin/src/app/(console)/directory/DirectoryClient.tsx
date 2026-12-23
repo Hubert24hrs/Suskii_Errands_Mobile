@@ -55,7 +55,7 @@ async function listFor(tab: DirectoryTab, query: string): Promise<AnyEntity[]> {
 }
 
 function entityName(e: AnyEntity): string {
-  if ('name' in e) return e.name;
+  if ('name' in e) return e.name.trim() || dict.common.noName;
   const label = [e.make, e.model].filter(Boolean).join(' ');
   if (label) return label;
   return (dict.directory.vehicleTypes as Record<string, string>)[e.type ?? ''] ?? e.type ?? '—';

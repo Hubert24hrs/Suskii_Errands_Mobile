@@ -52,7 +52,10 @@ void main() {
 
   Future<Offer> providerThread() async {
     behavior.currentUserId = provider;
-    final mine = await MockProviderRepository(db, behavior).getMyOffers();
+    final mine = await MockProviderRepository(
+      db,
+      behavior,
+    ).watchMyOffers().first;
     final current = currentOffers(mine);
     expect(current, hasLength(1), reason: 'one card per thread');
     return current.single;
@@ -80,6 +83,24 @@ void main() {
       expect(live.isOwnPendingFor(UserMode.provider), isFalse);
     },
   );
+
+  test("a provider's open list follows the customer's counter", () async {
+    behavior.currentUserId = provider;
+    final seen = <List<Offer>>[];
+    final watching = MockProviderRepository(
+      db,
+      behavior,
+    ).watchMyOffers().listen(seen.add);
+    await pumpEventQueue();
+    expect(currentOffers(seen.last).single.id, 'offer-live');
+
+    final counter = await customerCounters(220000);
+    behavior.currentUserId = provider;
+    db.offerEvents.add(counter);
+    await pumpEventQueue();
+    expect(currentOffers(seen.last).single.id, counter.id);
+    await watching.cancel();
+  });
 
   test(
     'the provider accepts the counter and the job agrees at 2,200',

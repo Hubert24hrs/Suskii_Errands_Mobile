@@ -6,9 +6,9 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
-import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../shared/transaction_tile.dart';
 
 /// Wallet summary (server-computed balances) + transaction history.
 class EarningsPage extends ConsumerWidget {
@@ -123,29 +123,7 @@ class EarningsPage extends ConsumerWidget {
                 return Column(
                   children: <Widget>[
                     for (final WalletTransaction txn in data)
-                      Card(
-                        child: ListTile(
-                          leading: Icon(
-                            txn.amount.isNegative
-                                ? Icons.arrow_upward
-                                : Icons.arrow_downward,
-                            color: txn.amount.isNegative
-                                ? theme.colorScheme.error
-                                : theme.colorScheme.primary,
-                          ),
-                          title: Text(
-                            transactionLabel(l10n, txn.descriptionKey),
-                          ),
-                          subtitle: Text(
-                            MaterialLocalizations.of(context)
-                                .formatShortDate(txn.createdAt),
-                          ),
-                          trailing: Text(
-                            txn.amount.format(locale: locale),
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ),
-                      ),
+                      TransactionTile(transaction: txn),
                   ],
                 );
               },

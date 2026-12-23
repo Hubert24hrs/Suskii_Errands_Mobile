@@ -10,8 +10,6 @@ import { AppError, ErrorCodes } from './errors';
 export const SESSION_TTL_MS = 30 * 60_000;
 /** Sensitive mutations require reauth() within this window (5 minutes). */
 export const REAUTH_WINDOW_MS = 5 * 60_000;
-/** Document-view grants are short-lived (60 seconds). */
-export const DOCUMENT_VIEW_TTL_MS = 60_000;
 
 export interface MockBehavior {
   latencyMs: number;

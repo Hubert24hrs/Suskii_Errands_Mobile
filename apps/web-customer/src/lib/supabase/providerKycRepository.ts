@@ -80,7 +80,12 @@ export class SupabaseProviderKycRepository {
     const stepRows = (await this.gateway.rpc('get_my_kyc_profile', { p_mode: 'provider' })) as Row[];
     const profile = await this.gateway.selectSingle('provider_profiles', 'kind, vehicle_type', 'user_id', userId);
     const services = await this.gateway.selectList('provider_services', 'category_id');
-    const areas = await this.gateway.selectList('provider_service_areas', 'city_id');
+    // Oldest first, as the server takes them: jobs are looked for around the first one while a
+    // provider's position is unknown.
+    const areas = await this.gateway.selectList('provider_service_areas', 'city_id', {
+      orderBy: 'created_at',
+      ascending: true,
+    });
     await this.ensureKeyMappings(services.length > 0, areas.length > 0);
     const steps = stepRows.map(kycStepFromProfileRow).filter((step) => step.kind !== 'customer_facial');
     const submitted = stepRows[0]?.['submitted_for_review_at'];
@@ -101,19 +106,21 @@ export class SupabaseProviderKycRepository {
     };
   }
 
-  /** `kind` is server-set: a provider becomes a business by registering an organisation. */
+  /** `kind` and the business name are server-set: a provider becomes a business by registering one,
+   * and a name saved before a registration that is then refused would stay on their offers. */
   async saveOnboarding(input: ProviderOnboardingInput, _idempotencyKey: string): Promise<ProviderKycProfile> {
     const userId = await this.gateway.currentAuthUserId();
     if (!userId) throw new AppError(ErrorCodes.unauthenticated);
     await this.gateway.rpc('update_provider_services', { p_category_keys: input.serviceCategoryIds });
     await this.gateway.rpc('update_provider_service_areas', { p_city_codes: input.serviceAreaIds });
-    const businessName = input.businessName?.trim();
-    const changes: Row = {
-      ...(input.vehicleType ? { vehicle_type: input.vehicleType } : {}),
-      ...(businessName ? { business_name: businessName } : {}),
-    };
-    if (Object.keys(changes).length > 0) {
-      await this.gateway.updateRows('provider_profiles', changes, 'user_id', userId, 'user_id');
+    if (input.vehicleType) {
+      await this.gateway.updateRows(
+        'provider_profiles',
+        { vehicle_type: input.vehicleType },
+        'user_id',
+        userId,
+        'user_id',
+      );
     }
     return this.getKycProfile();
   }

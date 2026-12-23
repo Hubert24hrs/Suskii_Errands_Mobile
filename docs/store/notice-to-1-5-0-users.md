@@ -1,7 +1,8 @@
-# Notice to people using Suskii 1.5.0 (DRAFT, not approved, not sent)
+# Notice to people using Suskii 1.5.0 (words approved 2026-12-23, not sent)
 
 OD-80: in-app payment starts the day the new version is published, and current users are told the
-same day. This is the text. **The owner approves the words and the sending**; nothing here sends it.
+same day. This is the text. The owner approved the words on 23 December 2026 (OD-91) and sends it from the
+support mailbox; nothing here sends it.
 
 | | |
 |---|---|
@@ -22,7 +23,8 @@ same day. This is the text. **The owner approves the words and the sending**; no
 > 2. **Create your account again**, with your email or with Google. Your old account, errands and
 >    chats are not carried over, and your old password will not work.
 >
-> If you have an errand open in the old version, please finish it with your provider first.
+> If you have an errand open in the old version, please finish it with your provider first. We delete
+> your old account and its data 30 days from today.
 >
 > **What is different**
 >
@@ -46,5 +48,6 @@ after it:
 > The new version is not open in Rwanda yet. We will write to you when it is. If you have an errand
 > open, please finish it with your provider. Questions? Write to support@suskiierrand.com.
 
-**Open before it can be sent:** what happens to the data of the old accounts, and when it is deleted.
-Until the owner decides, the notice does not promise anything about it.
+**The old accounts' data** (OD-92): the old backend stays for 30 days after the new version is out, so that
+open errands and questions can be finished, and is then deleted. The 30 days run from the day this notice
+is sent. The deletion is a step of its own and is asked for again on the day.

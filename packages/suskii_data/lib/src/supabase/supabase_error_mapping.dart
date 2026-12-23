@@ -61,7 +61,16 @@ AppError _mapFunction(FunctionException e) {
   return const AppError(ErrorCodes.unknown);
 }
 
+/// What Supabase Auth says when the mail service refuses an email, for a new
+/// account, a password reset and a code alike ("Error sending confirmation
+/// email"). It comes as a plain 500 with no code of its own, which the
+/// library hands over as a lost connection.
+final RegExp _emailRefused = RegExp(r'Error sending [a-z ]*email');
+
 AppError _mapAuth(AuthException e) {
+  if (_emailRefused.hasMatch(e.message)) {
+    return const AppError(ErrorCodes.emailNotSent);
+  }
   if (e is AuthRetryableFetchException)
     return const AppError(ErrorCodes.network);
   final wire = _wireCode.stringMatch(e.message);
@@ -70,8 +79,9 @@ AppError _mapAuth(AuthException e) {
     'otp_expired' || 'otp_disabled' => const AppError(ErrorCodes.otpInvalid),
     'invalid_credentials' => const AppError(ErrorCodes.invalidCredentials),
     'email_not_confirmed' => const AppError(ErrorCodes.emailNotConfirmed),
-    'weak_password' ||
-    'same_password' => const AppError(ErrorCodes.weakPassword),
+    'weak_password' => const AppError(ErrorCodes.weakPassword),
+    'same_password' => const AppError(ErrorCodes.samePassword),
+    'insufficient_aal' => const AppError(ErrorCodes.secondFactorRequired),
     'over_sms_send_rate_limit' ||
     'over_email_send_rate_limit' ||
     'over_request_rate_limit' ||

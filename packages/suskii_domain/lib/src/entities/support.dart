@@ -21,6 +21,10 @@ abstract class SupportMessage with _$SupportMessage {
       _$SupportMessageFromJson(json);
 }
 
+/// The longest subject and message `open_ticket` takes.
+const int supportSubjectMax = 120;
+const int supportBodyMax = 4000;
+
 /// Help-center ticket (spec: added_features — AI first-line triage with
 /// human handoff).
 @freezed
@@ -31,6 +35,10 @@ abstract class SupportTicket with _$SupportTicket {
     required SupportTicketStatus status,
     required DateTime createdAt,
     required List<SupportMessage> messages,
+
+    /// The errand it is about, when it was opened from one. It lets support
+    /// read that errand's chat.
+    String? jobId,
   }) = _SupportTicket;
 
   factory SupportTicket.fromJson(Map<String, dynamic> json) =>

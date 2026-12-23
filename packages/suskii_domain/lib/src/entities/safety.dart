@@ -32,11 +32,35 @@ abstract class SosAlert with _$SosAlert {
       _$SosAlertFromJson(json);
 }
 
+/// Why the other person on an errand is reported, in the order the sheet
+/// lists them: danger first. The codes are the ones staff have words for, and
+/// their queue puts [underage] and [childSafety] before everything else.
+enum UserReportReason {
+  threatOrViolence('threat_or_violence'),
+  unsafeBehaviour('offline_safety'),
+  harassment('harassment'),
+  sexualContent('sexual_content'),
+  scamOrMoneyRequest('scam_or_money_request'),
+  fakeOrImpersonation('fake_or_impersonation'),
+  hate('hate'),
+  underage('underage'),
+  childSafety('child_safety'),
+  other('other');
+
+  const UserReportReason(this.wire);
+  final String wire;
+}
+
 /// Shareable, expiring live-tracking link for trusted contacts
 /// (spec: safety.live_trip_share).
 class TripShare {
-  const TripShare({required this.url, required this.expiresAt});
+  const TripShare({
+    required this.id,
+    required this.url,
+    required this.expiresAt,
+  });
 
+  final String id;
   final String url;
 
   /// Server timestamp — render countdowns against the server-clock offset.

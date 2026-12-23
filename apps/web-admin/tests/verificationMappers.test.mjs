@@ -5,8 +5,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  documentIsCurrent,
   mapStepDetails,
+  sentAgainSince,
   stepHasTypedDetails,
+  withRememberedDecisions,
   withSiblingDocuments,
 } from '../src/lib/supabase/verificationMappers.ts';
 
@@ -71,4 +74,68 @@ test('an ID number carries the same person\'s ID photo', () => {
   // Nobody else's photograph: this person's photo step is not in the queue.
   assert.deepEqual(out[2].uploadRefs, []);
   assert.deepEqual(out[3].uploadRefs, ['u3/front.jpg']);
+});
+
+test('a step sent again wins over the decision remembered for it', () => {
+  const rejected = { ...item('s2', 'u1', 'id_document_capture', ['u1/old.jpg']), status: 'rejected' };
+  const decided = new Map([['s2', rejected]]);
+  const again = {
+    ...item('s2', 'u1', 'id_document_capture', ['u1/new.jpg']),
+    submittedAt: new Date('2026-12-21T10:00:00Z'),
+  };
+  assert.deepEqual(withRememberedDecisions([again], decided), [again]);
+  // Let go of, so it cannot come back once somebody else has decided the new one.
+  assert.equal(decided.has('s2'), false);
+  assert.deepEqual(withRememberedDecisions([], decided), []);
+});
+
+test('a decision made in this tab still shows once the step has left the queue', () => {
+  const approved = { ...item('s2', 'u1', 'id_document_capture', ['u1/front.jpg']), status: 'approved' };
+  const decided = new Map([['s2', approved]]);
+  const waiting = item('s9', 'u9', 'government_id', []);
+  assert.deepEqual(withRememberedDecisions([waiting], decided), [waiting, approved]);
+  // A queue read that started before the decision still holds the row; the decision is kept.
+  const lateRead = item('s2', 'u1', 'id_document_capture', ['u1/front.jpg']);
+  assert.deepEqual(withRememberedDecisions([lateRead], decided), [lateRead]);
+  assert.equal(decided.get('s2'), approved);
+});
+
+test('an ID number keeps the photo after the photo has been decided', () => {
+  const approved = { ...item('s2', 'u1', 'id_document_capture', ['u1/front.jpg']), status: 'approved' };
+  const number = item('s1', 'u1', 'government_id', []);
+  const out = withSiblingDocuments(withRememberedDecisions([number], new Map([['s2', approved]])));
+  assert.deepEqual(out[0].uploadRefs, ['u1/front.jpg']);
+  // The server's own answer stands when it gives one.
+  const fromServer = item('s1', 'u1', 'government_id', ['u1/newest.jpg']);
+  const kept = withSiblingDocuments(withRememberedDecisions([fromServer], new Map([['s2', approved]])));
+  assert.deepEqual(kept[0].uploadRefs, ['u1/newest.jpg']);
+});
+
+test('an ID number keeps the photo the server put on its row', () => {
+  // kyc_review_queue sends the photo with the number, whatever was decided about the photo
+  // (supabase/migrations/20261222120330_id_photo_and_standing.sql).
+  const number = item('s1', 'u1', 'government_id', ['u1/front.jpg', 'u1/back.jpg']);
+  // The photo was decided on another day or by somebody else, so its row is not here.
+  assert.deepEqual(withSiblingDocuments(withRememberedDecisions([number], new Map())), [number]);
+  // Both wait: each lists the files once.
+  const photo = item('s2', 'u1', 'id_document_capture', ['u1/front.jpg', 'u1/back.jpg']);
+  assert.deepEqual(withSiblingDocuments([number, photo]), [number, photo]);
+});
+
+test('a decision is refused on something the officer has not seen', () => {
+  const seen = item('s1', 'u1', 'government_id', ['u1/front.jpg']);
+  assert.equal(sentAgainSince(seen, { ...seen }), false);
+  assert.equal(sentAgainSince(seen, { ...seen, submittedAt: new Date('2026-12-21T10:00:00Z') }), true);
+  // Only the photo was sent again: the number's own time does not move.
+  assert.equal(sentAgainSince(seen, { ...seen, uploadRefs: ['u1/new.jpg'] }), true);
+  // A document that is no longer listed is nothing new to look at.
+  assert.equal(sentAgainSince(seen, { ...seen, uploadRefs: [] }), false);
+});
+
+test('a link belongs to the document it opened, not to the one that replaced it', () => {
+  const now = item('s1', 'u1', 'government_id', ['u1/new.jpg']);
+  const opened = (over) => ({ itemId: 's1', file: new Blob(['x']), ...over });
+  assert.equal(documentIsCurrent(opened({ uploadRef: 'u1/new.jpg' }), now), true);
+  assert.equal(documentIsCurrent(opened({ uploadRef: 'u1/old.jpg' }), now), false);
+  assert.equal(documentIsCurrent(opened({ itemId: 's7', uploadRef: 'u1/new.jpg' }), now), false);
 });

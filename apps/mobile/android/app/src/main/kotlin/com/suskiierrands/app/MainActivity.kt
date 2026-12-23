@@ -1,6 +1,7 @@
 package com.suskiierrands.app
 
 import android.content.Context
+import android.content.Intent
 import android.telephony.TelephonyManager
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -38,6 +39,19 @@ class MainActivity : FlutterActivity() {
                             "timeZone" to java.util.TimeZone.getDefault().id,
                         ),
                     )
+                } else {
+                    result.notImplemented()
+                }
+            }
+        // Sharing a text (lib/app/share_text.dart): Android's own share sheet, so the person picks
+        // the app it goes to. Answers whether the sheet opened.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "suskii/share")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "text") {
+                    val send = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, call.arguments as? String)
+                    result.success(runCatching { startActivity(Intent.createChooser(send, null)) }.isSuccess)
                 } else {
                     result.notImplemented()
                 }

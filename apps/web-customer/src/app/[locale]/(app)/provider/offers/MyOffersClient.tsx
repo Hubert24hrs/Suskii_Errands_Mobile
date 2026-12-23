@@ -7,6 +7,7 @@ import { providerRepository } from '@/lib/repositories';
 import { currentOffers } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { ProviderPage, errorText, pageTitle } from '../_shared';
+import { useOfferErrands } from './OfferErrand';
 import { ProviderOfferCard } from './ProviderOfferCard';
 
 /**
@@ -15,15 +16,21 @@ import { ProviderOfferCard } from './ProviderOfferCard';
  */
 export function MyOffersClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider;
-  const offers = useQuery({ queryKey: ['provider', 'offers'], queryFn: () => providerRepository.getMyOffers() });
+  // Read again while the page is open: customers answer meanwhile.
+  const offers = useQuery({
+    queryKey: ['provider', 'offers'],
+    queryFn: () => providerRepository.getMyOffers(),
+    refetchInterval: 15_000,
+  });
   const current = offers.data ? currentOffers(offers.data) : [];
+  const errands = useOfferErrands({ refetchInterval: 30_000 }).data;
 
   return (
     <ProviderPage locale={locale} dict={dict}>
       <h1 className={pageTitle}>{t.offers.title}</h1>
       {offers.isPending ? (
         <StateBlock variant="loading" />
-      ) : offers.isError ? (
+      ) : offers.isLoadingError ? (
         <StateBlock
           variant="error"
           errorMessage={errorText(dict, offers.error)}
@@ -36,7 +43,12 @@ export function MyOffersClient({ locale, dict }: { locale: Locale; dict: Diction
         <ul className="flex flex-col gap-md" data-testid="my-offers">
           {current.map((offer) => (
             <li key={offer.id}>
-              <ProviderOfferCard offer={offer} dict={dict} />
+              <ProviderOfferCard
+                offer={offer}
+                dict={dict}
+                errand={errands?.find((e) => e.requestId === offer.requestId)}
+                jobHref={`/${locale}/provider/jobs/${offer.requestId}`}
+              />
             </li>
           ))}
         </ul>

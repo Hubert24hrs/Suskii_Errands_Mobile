@@ -1,10 +1,14 @@
 import errorPageEn from './errorPage.en';
 
+// Where Suskii is open, as this site says it (OD-90). The apps take their list from the server
+// (`countries.status`), so the day a country opens or closes this line changes with it (RB-08).
+const openIn = 'Nigeria and Rwanda';
+
 const en = {
   meta: {
-    title: 'Suskii : Errands & Meet | errands and services in Nigeria and Rwanda',
+    title: `Suskii : Errands & Meet | errands and services in ${openIn}`,
     description:
-      'Post an errand, get price offers from verified providers near you, agree a price and pay in the app. Suskii : Errands & Meet is open in Nigeria and Rwanda.',
+      `Post an errand, get price offers from verified providers near you, agree a price and pay in the app. Suskii : Errands & Meet is open in ${openIn}.`,
   },
   nav: {
     home: 'Home',
@@ -38,7 +42,7 @@ const en = {
   home: {
     heroTitle: 'Post an errand. Agree a price. Get it done.',
     heroSubtitle:
-      'Tell verified providers near you what you need. They send price offers, you pick one, and you pay in the app. Open in Nigeria and Rwanda.',
+      `Tell verified providers near you what you need. They send price offers, you pick one, and you pay in the app. Open in ${openIn}.`,
     heroPrimaryCta: 'Get the app',
     heroSecondaryCta: 'How it works',
     howTitle: 'How it works',
@@ -62,11 +66,11 @@ const en = {
     servicesCta: 'See the services',
     safetyTitle: 'Safety on your errand',
     safetyBody:
-      "Only verified providers can send you offers. Each job has a handover PIN and an SOS button for the customer. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
+      "Only verified providers can send you offers. Each job has a handover PIN, and an SOS button for you and for the provider. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
     safetyCta: 'How safety works',
     meetTitle: 'Suskii Meet',
     meetBody:
-      'The social side of Suskii, for adults aged 18 and over. See people near you, match, chat privately and find local events and meet-ups. Meet is opening in stages, so profiles, matching and chat may not be open to you yet.',
+      'The social side of Suskii, for adults aged 18 and over. See people near you, match, chat privately and find local events and meet-ups.',
     meetCta: 'About Suskii Meet',
     providerTitle: 'Earn as a provider',
     providerBody:
@@ -211,13 +215,13 @@ const en = {
   },
   providers: {
     title: 'Become a provider',
-    subtitle: 'Offer your services on Suskii in Nigeria or Rwanda, and send your own price on each job.',
+    subtitle: `Offer your services on Suskii in ${openIn}, and send your own price on each job.`,
     requirementsTitle: 'What you need',
     requirements: [
       'The Suskii app, which is on Google Play for Android phones',
       'To be 18 or older',
       "A valid ID card, such as a national ID card, a passport or a driver's licence: you type its number and send a photo of it. The kinds of ID accepted are set per country, and a Suskii Verification Officer reviews them by hand",
-      'A payout account to be paid into. In Nigeria the bank confirms the account and the name on it before it can receive money. In Rwanda only the format of the number is checked and the name cannot be confirmed, so check the number carefully',
+      'A payout account to be paid into. In Nigeria the name on the account is checked before it can receive money. In Rwanda only the format of the number is checked and the name cannot be confirmed, so check the number carefully',
     ],
     earningsTitle: 'How you are paid',
     earningsBody:
@@ -257,7 +261,7 @@ const en = {
       },
       {
         title: 'Live tracking, chat and calls',
-        body: "Once a provider is assigned you can chat with them and call them in the app. Calls are not recorded and share no phone numbers. You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating. The tracking screen is a simple drawing, not a street map.",
+        body: "Once a provider is assigned you can chat with them and call them in the app. Calls are not recorded and share no phone numbers. You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating, and the map shows the last place we know and how long ago that was.",
       },
       {
         title: 'Held payment and disputes',
@@ -265,7 +269,7 @@ const en = {
       },
       {
         title: 'SOS',
-        body: "Customers have an SOS button on the job screen and the tracking screen. It alerts Suskii's safety team. Suskii is not an emergency service, so if you are in danger, call the emergency services first.",
+        body: "The customer and the provider each have an SOS button on the job screen, and the customer also has one on the tracking screen. It alerts Suskii's safety team. Suskii is not an emergency service, so if you are in danger, call the emergency services first.",
       },
       {
         title: 'Ratings',
@@ -280,15 +284,15 @@ const en = {
     features: [
       {
         title: 'Adults only',
-        body: 'Meet is for people aged 18 and over. Before you can make a Meet profile, match or chat, you enter your date of birth, confirm you are 18 or older and accept the community guidelines. Meet-ups do not have this step.',
+        body: 'Meet is open to everyone aged 18 and over. Before you make a Meet profile, match, chat, host a meet-up or join one, you enter your date of birth, and by joining you agree to the Suskii Meet terms and community guidelines. You can look at meet-ups without this step.',
       },
       {
         title: 'In the Android app',
         body: 'Profiles, matching and chat are in the Suskii app for Android. The Suskii website has meet-ups and your Meet account controls.',
       },
       {
-        title: 'Opening in stages',
-        body: 'Meet is for Nigeria and Rwanda. It is being switched on in stages, so it may not be open to you yet.',
+        title: 'Photos are checked first',
+        body: 'Every photo is checked for nudity and violence before another member sees it. You can report or block anyone, and a person on our team looks at every report.',
       },
       {
         title: 'Free, with optional plans',
@@ -302,13 +306,13 @@ const en = {
     metaTitle: 'Invitation',
     title: 'Join Suskii',
     subtitle:
-      'Post an errand, get price offers from verified providers near you and agree a price. Suskii is open in Nigeria and Rwanda.',
+      `Post an errand, get price offers from verified providers near you and agree a price. Suskii is open in ${openIn}.`,
     rewardsNote:
-      'Referral rewards are not paid at the moment in Nigeria or Rwanda, so an invitation code earns nothing for now.',
+      'Referral rewards are not paid at the moment. A code only shows who invited you.',
     invitedTitle: 'You were invited to Suskii',
     codeLabel: 'Referral code',
     invitedBody:
-      'You do not need this code to join. The app does not ask for a referral code, and referral rewards are not paid at the moment.',
+      'You can join without this code. To use it, type it under "Referral code" on the page that asks for your mobile number when you sign up. If you have already signed up, you can still add it on the Invite friends page, until your first errand or job.',
     steps: [
       {
         title: 'Get the app',
@@ -316,7 +320,7 @@ const en = {
       },
       {
         title: 'Create an account',
-        body: 'Sign up with an email address and a password. We email you a 6-digit code to confirm the address. You can also sign up with Google.',
+        body: 'Sign up with an email address and a password. We email you a 6-digit code to confirm the address. You can also sign up with Google. Then we ask for your mobile number, and you can type a referral code on the same page.',
       },
       {
         title: 'Choose how you use Suskii',
@@ -330,7 +334,7 @@ const en = {
     items: [
       {
         q: 'Where is Suskii available?',
-        a: 'Suskii is open in Nigeria and Rwanda. The app is on Google Play for Android phones, and there is no iPhone app. You can also use Suskii in a web browser at app.suskiierrand.com.',
+        a: `Suskii is open in ${openIn}. The app is on Google Play for Android phones, and there is no iPhone app. You can also use Suskii in a web browser at app.suskiierrand.com.`,
       },
       {
         q: 'How is the price set?',
@@ -362,11 +366,11 @@ const en = {
       },
       {
         q: 'What is Suskii Meet?',
-        a: 'The social side of Suskii, for adults aged 18 and over. It is in the Android app and is being switched on in stages, so it may not be open to you yet.',
+        a: 'The social side of Suskii, for adults aged 18 and over. You can see people near you, match, chat privately and find local events and meet-ups. Profiles, matching and chat are in the Android app.',
       },
       {
         q: 'Do referral codes earn rewards?',
-        a: 'Not at the moment. Referral rewards are not paid in Nigeria or Rwanda for now.',
+        a: 'Not at the moment. Referral rewards are not paid for now. You can still type the code of the friend who invited you when you sign up. If you have already signed up, you can add it on the Invite friends page, until your first errand or job.',
       },
     ],
   },
@@ -399,6 +403,7 @@ const en = {
     },
     ibadan: { name: 'Ibadan', tagline: 'Suskii is open across Nigeria, Ibadan included.' },
     kano: { name: 'Kano', tagline: 'Suskii is open across Nigeria, Kano included.' },
+    kigali: { name: 'Kigali', tagline: 'Suskii is open across Rwanda, Kigali included.' },
   },
   notFound: {
     title: 'Page not found',
@@ -430,18 +435,19 @@ const en = {
       },
       {
         title: 'Changed your mind?',
-        body: 'Sign in again before the deletion date and choose Keep my account. Nothing is lost.',
+        body: 'Sign in again before the deletion date and choose Keep my account. Your account is as you left it, but the meet-ups you were hosting stay cancelled.',
       },
     ],
     whatHappensTitle: 'What is deleted, and what is kept',
     whatHappens: [
+      'When you ask for the deletion, the meet-ups you host that have not ended yet are cancelled at once, and the people going are told.',
       'After a 30-day grace period the name, phone number and email address on your account, your trusted contacts and your favourites are erased, and the account can no longer be signed in to.',
       'Records of jobs you took part in stay with those jobs for as long as the law and dispute rules require. That covers each request and its addresses, and the payments, refunds, payouts, messages, proofs and disputes. It also covers the ratings you gave and received, with any comments. A business request also keeps the on-site contact name and phone number given for it.',
       'Support tickets you created are kept, with their messages. So are the SOS alerts you raised, with any location sent with them.',
       'If you ever added a payout account, its details (the name on the account and the account or mobile money number) are kept, even for an account you removed.',
       'If you were a provider, your ID number, the documents you uploaded for verification (such as the photo of your ID) and your verification results are kept. So are the bio and business name on your provider profile. The privacy policy lists how long identity documents and payment records are kept.',
       'Deletion waits while you have an open request or job, an open dispute, or a balance left in your wallet or earnings. If one is still open when the 30 days end, your account is deleted once it is settled. The app does not tell you that the deletion is waiting, so email support@suskiierrand.com if you are not sure your account was deleted.',
-      'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
+      'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Your chats close. We keep a copy of them for 30 days, and then it is deleted for both of you.',
       'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',
     ],
     contact: 'No longer have access to your email or Google account? Email support@suskiierrand.com and we will verify it is you.',

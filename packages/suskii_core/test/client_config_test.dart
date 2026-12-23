@@ -99,4 +99,46 @@ void main() {
       );
     });
   });
+
+  group('referralCodeFrom', () {
+    test('takes a code however it was typed', () {
+      for (final typed in <String>[
+        'ADAK7M2Q',
+        'adak7m2q',
+        ' ada k7m 2q ',
+        'ADAK\u00a07M2Q\n',
+      ]) {
+        expect(referralCodeFrom(typed), 'ADAK7M2Q', reason: typed);
+      }
+    });
+
+    test('takes it out of a link, or a message with the link in it', () {
+      for (final typed in <String>[
+        referralShareLink('ADAK7M2Q'),
+        referralShareLink('ADAK7M2Q', origin: 'https://staging.example.com'),
+        'https://suskiierrand.com/fr/referrals?from=sms&code=adak7m2q#top',
+        'Join me on Suskii: ${referralShareLink('ADAK7M2Q')}. See you there',
+      ]) {
+        expect(referralCodeFrom(typed), 'ADAK7M2Q', reason: typed);
+      }
+    });
+
+    test('and nothing out of anything else', () {
+      for (final typed in <String>[
+        '',
+        '   ',
+        'ADAK7M2',
+        'ADAK7M2QX',
+        // Letters and digits no code has: I, O, 0 and 1.
+        'ADAK7M2I',
+        'ADAK7M20',
+        'ADA-7M2Q',
+        'my friend Ada',
+        'https://suskiierrand.com/en/referrals',
+        'https://suskiierrand.com/en/referrals?code=',
+      ]) {
+        expect(referralCodeFrom(typed), isNull, reason: typed);
+      }
+    });
+  });
 }

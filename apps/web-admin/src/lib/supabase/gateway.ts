@@ -175,6 +175,35 @@ export class SupabaseGateway {
     }
   }
 
+  /**
+   * The files themselves, in the order asked for, where no copy may stay on the computer: what an
+   * <img> loads from a signed link can end up in the browser's cache. null where the policy refuses
+   * the path or the file is gone.
+   */
+  async privateFiles(
+    bucket: string,
+    paths: string[],
+    ttlSeconds: number,
+  ): Promise<Array<Blob | null>> {
+    const signed = await this.signedUrls(bucket, paths, ttlSeconds);
+    return Promise.all(
+      paths.map((path) => {
+        const url = signed.get(path);
+        return url ? this.privateFileAt(url) : null;
+      }),
+    );
+  }
+
+  /** The same for one file whose link the server has signed (kyc-document-url). */
+  async privateFileAt(url: string): Promise<Blob | null> {
+    try {
+      const response = await fetch(url, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+      return response.ok ? await response.blob() : null;
+    } catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
   /** Calls an Edge Function with the signed-in user's token. */
   async invoke(name: string, body: Record<string, unknown>): Promise<Row> {
     try {

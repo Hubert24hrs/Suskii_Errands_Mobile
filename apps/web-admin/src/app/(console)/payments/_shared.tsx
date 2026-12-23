@@ -12,7 +12,6 @@ export type PaymentTab = keyof typeof dict.payments.tabs;
 
 export const TAB_KIND: Record<PaymentTab, PaymentAdminKind> = {
   holds: 'hold',
-  settlements: 'settlement',
   payouts: 'payout',
   withdrawals: 'withdrawal',
 };
@@ -107,28 +106,6 @@ export function amountLines(p: PaymentAdminView): { lines: AmountLine[]; note?: 
         lines,
         note: !isJob ? undefined : charged ? d.holdNote : d.holdNoteBeforeServiceCharge,
       };
-    }
-    case 'settlement': {
-      lines.push({ key: 'price', label: d.settlementPrice, value: a.total });
-      if (a.commission) {
-        lines.push({
-          key: 'commission',
-          label:
-            a.commissionBps === undefined
-              ? d.commission
-              : d.commissionAt.replace('{rate}', formatBps(a.commissionBps)),
-          value: a.commission,
-        });
-      }
-      if (a.providerEarnings) {
-        lines.push({
-          key: 'providerEarnings',
-          label: d.providerEarnings,
-          value: a.providerEarnings,
-          strong: true,
-        });
-      }
-      return { lines };
     }
     case 'payout': {
       lines.push({ key: 'sent', label: d.payoutAmount, value: a.total, strong: true });

@@ -35,21 +35,24 @@ class SupabaseBootstrapRepository implements BootstrapRepository {
   Future<AppBootstrap> _load(String? countryCode) async {
     var payload = await _fetch(countryCode);
     var packMap = payload['country_pack'] as Map<String, dynamic>?;
+    // Only the open ones are listed.
+    final countries = (payload['countries'] as List<dynamic>? ?? const [])
+        .cast<Map<String, dynamic>>();
+    String? closedCountry;
     if (packMap == null) {
-      // A first run has no profile and may have no choice yet: the country
-      // picker needs a bootstrap to list the countries, so fall back to the
-      // first open one rather than failing before the user can choose
-      // (audit 2026-09-27 Y.26). Only a country list with nothing open is an
-      // error.
-      final countries = (payload['countries'] as List<dynamic>? ?? const [])
-          .cast<Map<String, dynamic>>();
+      // A first run has no profile, and its phone may be in no country Suskii
+      // knows or in one that is not open: show the first open one rather than
+      // failing (audit 2026-09-27 Y.26), and say which was asked for. Only a
+      // country list with nothing open is an error.
+      final own = (payload['user'] as Map<String, dynamic>?)?['country_code'];
+      if (own == null) closedCountry = countryCode?.toUpperCase();
       final fallback = countries
           .where((c) => c['status'] == 'live')
           .followedBy(countries)
           .map((c) => c['code'] as String?)
           .whereType<String>()
           .firstOrNull;
-      if (fallback == null || fallback == countryCode) {
+      if (fallback == null || fallback == countryCode?.toUpperCase()) {
         throw const AppError(ErrorCodes.countryDisabled);
       }
       payload = await _fetch(fallback);
@@ -95,6 +98,11 @@ class SupabaseBootstrapRepository implements BootstrapRepository {
       accountDeletionScheduledFor: userMap?['deletion_scheduled_for'] == null
           ? null
           : SupabaseGateway.asTimestamp(userMap!['deletion_scheduled_for']),
+      closedCountry: closedCountry,
+      openCountries: countries
+          .map((c) => c['code'] as String?)
+          .whereType<String>()
+          .toList(growable: false),
       floatAutoApproveHours: positiveConfigInt(
         config['float_auto_approve_hours'],
         fallback: 24,

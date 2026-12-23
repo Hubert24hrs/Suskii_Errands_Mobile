@@ -31,49 +31,68 @@ interface ReadPointer {
 export class SupabaseChatRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
 
-  /** Emits the full message list (oldest first) immediately, then on every
-   * change. A job with no conversation yet emits an empty list and does not
-   * re-watch (same as the Dart impl). */
+  /** The open chats, told when this page sends to one of them. */
+  private readonly sent = new Set<(jobId: string) => void>();
+
+  /**
+   * Emits the full message list (oldest first) immediately, then on every
+   * change. The first message creates the conversation, so a chat opened
+   * before anybody wrote has none yet: it emits an empty list and goes on
+   * looking, as the app does (its fix of 2026-12-19). Pass `mayBegin: false`
+   * for a job whose chat can no longer begin, which is looked up once.
+   */
   watchMessages(
     jobId: string,
     onChange: (messages: ChatMessage[]) => void,
+    { mayBegin = true }: { mayBegin?: boolean } = {},
   ): Unsubscribe {
     let active = true;
-    let unsubscribe: Unsubscribe = () => undefined;
-    void (async () => {
-      const conversationId = await this.conversationId(jobId);
-      if (!active) return;
-      if (conversationId === null) {
-        onChange([]);
-        return;
-      }
-      const emit = async (rows: Row[]): Promise<void> => {
-        const read = await this.otherReadPointer(conversationId);
-        const messages = rows
-          .map((row) =>
-            chatMessageFromRow(row, { jobId, readAt: readAtFor(row, read) }),
-          )
-          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-        if (active) onChange(messages);
-      };
-      unsubscribe = this.gateway.watchRows(
-        'messages',
-        messageColumns,
-        (rows) => void emit(rows),
-        {
-          column: 'conversation_id',
-          value: conversationId,
-          filterColumn: 'conversation_id',
-          filterValue: conversationId,
-          topics: [`job:${jobId}`],
-          everyMs: 10_000,
+    let conversationId: string | null = null;
+    let last: string | undefined;
+    const stop = this.gateway.refreshes(
+      async () => {
+        conversationId ??= await this.conversationId(jobId);
+        const rows =
+          conversationId === null
+            ? []
+            : await this.gateway.selectList('messages', messageColumns, {
+                column: 'conversation_id',
+                value: conversationId,
+              });
+        const encoded = JSON.stringify(rows);
+        if (encoded !== last) {
+          const read =
+            conversationId === null ? undefined : await this.otherReadPointer(conversationId);
+          if (!active) return;
+          // Only now: a read that failed on the way here is made again at the next tick.
+          last = encoded;
+          onChange(
+            rows
+              .map((row) => chatMessageFromRow(row, { jobId, readAt: readAtFor(row, read) }))
+              .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
+          );
+        }
+        if (conversationId === null && !mayBegin) leave();
+      },
+      {
+        topics: [`job:${jobId}`],
+        everyMs: 10_000,
+        nudges: (again) => {
+          const onSent = (sentTo: string) => {
+            if (sentTo === jobId) again();
+          };
+          this.sent.add(onSent);
+          return () => {
+            this.sent.delete(onSent);
+          };
         },
-      );
-    })();
-    return () => {
+      },
+    );
+    const leave = () => {
       active = false;
-      unsubscribe();
+      stop();
     };
+    return leave;
   }
 
   async sendMessage(options: {
@@ -99,6 +118,7 @@ export class SupabaseChatRepository {
       p_lat: options.location?.latitude,
       p_lng: options.location?.longitude,
     });
+    for (const onSent of this.sent) onSent(options.jobId);
     const rows = await this.gateway.selectList('messages', messageColumns, {
       column: 'id',
       value: SupabaseGateway.asId(id),

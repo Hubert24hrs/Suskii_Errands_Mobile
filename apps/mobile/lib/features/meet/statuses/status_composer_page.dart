@@ -132,7 +132,7 @@ class _MeetStatusComposerPageState
                       child: TextField(
                         key: const ValueKey<String>('meet.status.text'),
                         controller: _text,
-                        maxLength: 280,
+                        maxLength: 200,
                         maxLines: null,
                         textAlign: TextAlign.center,
                         style: theme.textTheme.headlineSmall?.copyWith(
@@ -144,7 +144,9 @@ class _MeetStatusComposerPageState
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
                           filled: false,
-                          counterText: '',
+                          counterStyle: theme.textTheme.bodySmall?.copyWith(
+                            color: m.onPhoto,
+                          ),
                         ),
                       ),
                     ),

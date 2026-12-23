@@ -90,6 +90,29 @@ abstract class MeetConversation with _$MeetConversation {
       _$MeetConversationFromJson(json);
 }
 
+/// A row of `meet_ended_chats()`: a chat the member was in and can no longer
+/// open, with the other one's last message. A report from it names that
+/// message, as `meet_message`.
+@freezed
+abstract class MeetEndedChat with _$MeetEndedChat {
+  @JsonSerializable(fieldRename: FieldRename.snake)
+  const factory MeetEndedChat({
+    required String conversationId,
+    required String profileId,
+
+    /// Null once they have deleted their Meet profile.
+    String? firstName,
+    required DateTime endedAt,
+    required int messageId,
+
+    /// At most 80 characters; null for anything but words and an emoji.
+    String? preview,
+  }) = _MeetEndedChat;
+
+  factory MeetEndedChat.fromJson(Map<String, dynamic> json) =>
+      _$MeetEndedChatFromJson(json);
+}
+
 @freezed
 abstract class MeetReaction with _$MeetReaction {
   @JsonSerializable(fieldRename: FieldRename.snake)
@@ -127,6 +150,10 @@ abstract class MeetMessage with _$MeetMessage {
   /// The round a `game` message opens.
   String? get roundId => payload['round_id'] as String?;
 }
+
+/// How many messages one page of a chat holds. A page with fewer reaches back
+/// to the first one.
+const int kMeetMessagePage = 50;
 
 /// A page of messages, newest first, and how far the other person has read
 /// (null when they keep read receipts off).

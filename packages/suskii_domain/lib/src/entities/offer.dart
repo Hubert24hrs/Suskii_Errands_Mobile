@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import '../enums.dart';
+import '../geo_point.dart';
 import '../money.dart';
 
 part 'offer.freezed.dart';
@@ -13,6 +14,9 @@ abstract class Offer with _$Offer {
     required String requestId,
     required String providerId,
     required String providerName,
+
+    /// Their average rating. It says nothing while [providerRatingCount] is
+    /// 0: the server sends the platform's average from the first job on.
     required double providerRating,
     required TrustLevel providerTrustLevel,
     required Money amount,
@@ -43,9 +47,45 @@ abstract class Offer with _$Offer {
     /// The negotiation thread (one per provider per request). The customer's
     /// counter picks a thread: see [JobRequest.pickedThreadId].
     String? threadId,
+
+    /// Jobs this provider has finished on Suskii. Null when their card could
+    /// not be read, which is not the same as none.
+    int? providerJobsCompleted,
+
+    /// How many ratings [providerRating] is the average of; null as above.
+    int? providerRatingCount,
   }) = _Offer;
 
   factory Offer.fromJson(Map<String, dynamic> json) => _$OfferFromJson(json);
+}
+
+/// What one of a provider's own offers is about, as the feed showed it to
+/// them (`my_offer_requests`): the request itself stays closed to them until
+/// the customer has paid. Once the customer has chosen somebody else it is the
+/// service alone, and [status] is `closed`.
+@freezed
+abstract class OfferRequest with _$OfferRequest {
+  const factory OfferRequest({
+    required String threadId,
+    required String requestId,
+    required String categoryId,
+    required bool isCustomCategory,
+    required Urgency urgency,
+
+    /// Where the errand stands: agreed, waiting for the payment, cancelled.
+    required JobStatus status,
+    required bool hasDestination,
+    String? customCategoryLabel,
+
+    /// Null when staff took the words down, or the customer chose somebody
+    /// else.
+    String? description,
+
+    /// The pickup rounded to about a kilometre, as in the feed.
+    GeoPoint? area,
+    DateTime? scheduledAt,
+    Money? itemFloat,
+  }) = _OfferRequest;
 }
 
 /// Negotiation turn helpers over the server's offer model (see

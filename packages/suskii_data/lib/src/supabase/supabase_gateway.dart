@@ -141,6 +141,30 @@ class SupabaseGateway {
     }
   }
 
+  /// Rows in which any of [anyOf] holds [value], each row once. [value] goes
+  /// into the filter as it is, so it must be an id and never typed text.
+  Future<List<Map<String, dynamic>>> selectWhereAny(
+    String table,
+    String columns, {
+    required List<String> anyOf,
+    required String value,
+    required String orderBy,
+    bool ascending = true,
+    int? limit,
+  }) async {
+    try {
+      final query = _client
+          .from(table)
+          .select(columns)
+          .or(<String>[for (final c in anyOf) '$c.eq.$value'].join(','))
+          .order(orderBy, ascending: ascending);
+      final rows = await (limit == null ? query : query.limit(limit));
+      return List<Map<String, dynamic>>.from(rows as List<dynamic>);
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
   /// Row count with one equality filter and/or one null filter.
   Future<int> countRows(
     String table, {
@@ -261,6 +285,14 @@ class SupabaseGateway {
       read,
     ).where((rows) => rows != null).cast<List<Map<String, dynamic>>>();
   }
+
+  /// What [read] answers, at once and again on every tick of [refreshes]: for
+  /// a live read that needs more than [streamRows] can ask, such as an order.
+  Stream<T> streamRead<T>(
+    Future<T> Function() read, {
+    List<String> topics = const <String>[],
+    Duration every = const Duration(seconds: 15),
+  }) => _coalesced(refreshes(topics: topics, every: every), read);
 
   /// A tick at once, then on any broadcast on [topics], on each (re)join of
   /// one (what was missed while away), and every [every] regardless — a

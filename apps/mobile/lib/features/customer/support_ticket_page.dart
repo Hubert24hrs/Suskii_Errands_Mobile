@@ -24,20 +24,25 @@ class _SupportTicketPageState extends ConsumerState<SupportTicketPage> {
   final TextEditingController _controller = TextEditingController();
   bool _busy = false;
 
-  /// One key per reply intent (M3.14): kept on failure so a retried send
-  /// replays instead of duplicating the reply.
-  String? _sendKey;
+  /// One key per reply (M3.14): kept on failure so a retried send replays
+  /// instead of duplicating the reply. It has to follow the text: the server
+  /// does not compare the body, so an edited reply sent under the old key
+  /// would be dropped without a word.
+  final IntentKey _sendKey = IntentKey();
 
   Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
     setState(() => _busy = true);
     try {
-      _sendKey ??= newIdempotencyKey();
       await ref
           .read(supportRepositoryProvider)
-          .replyToTicket(widget.ticketId, text, idempotencyKey: _sendKey!);
-      _sendKey = null;
+          .replyToTicket(
+            widget.ticketId,
+            text,
+            idempotencyKey: _sendKey.of(text),
+          );
+      _sendKey.done();
       _controller.clear();
     } on Object catch (error) {
       if (mounted) {
@@ -103,10 +108,12 @@ class _SupportTicketPageState extends ConsumerState<SupportTicketPage> {
                         child: TextField(
                           controller: _controller,
                           textInputAction: TextInputAction.send,
+                          maxLength: supportBodyMax,
                           onSubmitted: (_) => _send(),
                           decoration: InputDecoration(
                             hintText: l10n.supportReplyHint,
                             border: InputBorder.none,
+                            counterText: '',
                           ),
                         ),
                       ),

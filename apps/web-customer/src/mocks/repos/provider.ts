@@ -8,7 +8,6 @@ import type { MockBehavior } from '../behavior';
 import type { MockDatabase } from '../fixtures';
 import {
   isTerminalJobStatus,
-  type AvailabilitySlot,
   type BusinessAccount,
   type RegisterBusinessInput,
   type BusinessRole,
@@ -24,21 +23,25 @@ import {
   type KycStepKind,
   type Money,
   type Offer,
+  type OfferRequest,
   type OrgInvitation,
   type OrgMember,
   type Organization,
   type PayoutAccountResult,
   type PinVerificationResult,
+  type PlaceRef,
   type Proof,
   type ProofKind,
   type ProviderHomeSummary,
   type ProviderInsights,
   type ProviderKycProfile,
   type ProviderOnboardingInput,
+  type UnpaidJob,
   type UploadBucket,
   type Vehicle,
 } from '../types';
-import { MockRepo, type Unsubscribe } from './base';
+import { doesJob } from '../../lib/jobPeople';
+import { MockRepo, isPaidFor, type Unsubscribe } from './base';
 
 /** Open for offers: what the provider feed lists. */
 const OPEN_FOR_OFFERS: ReadonlySet<JobStatus> = new Set([
@@ -46,9 +49,6 @@ const OPEN_FOR_OFFERS: ReadonlySet<JobStatus> = new Set([
   'offers_received',
   'negotiating',
 ]);
-
-/** The mock's known handover PIN, the same one the customer side reveals. */
-const MOCK_PIN = '428135';
 
 let idCounter = 0;
 function mockId(prefix: string): string {
@@ -70,6 +70,7 @@ interface MockBusinessRecord {
 }
 const businessRecords: Record<string, MockBusinessRecord> = {};
 const PHONE = /^\+?[0-9]{7,15}$/;
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 function maskTail(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -81,12 +82,43 @@ export class MockProviderRepository extends MockRepo {
     super(db, behavior);
   }
 
-  /** The real feed is country-scoped server-side; never the caller's own requests. */
+  /** What `provider_feed` tells before the payment: no customer, no address, and points rounded to
+   * two decimals, about a kilometre. */
+  private asFeedRow(request: JobRequest): JobRequest {
+    const about = ({ point }: PlaceRef): PlaceRef => ({
+      label: '',
+      point: point && {
+        latitude: Math.round(point.latitude * 100) / 100,
+        longitude: Math.round(point.longitude * 100) / 100,
+      },
+    });
+    return {
+      id: request.id,
+      customerId: '',
+      categoryId: request.categoryId,
+      isCustomCategory: request.isCustomCategory,
+      description: request.description,
+      mediaPaths: request.mediaPaths,
+      pickup: about(request.pickup),
+      destination: request.destination && about(request.destination),
+      urgency: request.urgency,
+      status: 'published',
+      createdAt: request.createdAt,
+      scheduledAt: request.scheduledAt,
+      currency: this.db.countryPacks[this.db.users[request.customerId]?.countryCode ?? '']?.currencyCode,
+      preferredPrice: request.preferredPrice,
+      itemFloat: request.itemFloat,
+    };
+  }
+
+  /** The real feed is country-scoped server-side; never the caller's own requests, nor one of
+   * somebody who blocked them or whom they blocked. */
   private inFeed(request: JobRequest): boolean {
     const me = this.currentUser;
     return (
       OPEN_FOR_OFFERS.has(request.status) &&
       request.customerId !== me.id &&
+      !this.isBlockedPair(request.customerId, me.id) &&
       this.db.users[request.customerId]?.countryCode === me.countryCode
     );
   }
@@ -110,7 +142,8 @@ export class MockProviderRepository extends MockRepo {
       onChange(
         Object.values(this.db.requests)
           .filter((r) => this.inFeed(r))
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .map((r) => this.asFeedRow(r)),
       );
     emit();
     return this.db.jobEvents.subscribe(emit);
@@ -125,30 +158,63 @@ export class MockProviderRepository extends MockRepo {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  private myActiveJobs(): JobRequest[] {
+  async getMyOfferRequests(): Promise<OfferRequest[]> {
+    const offers = await this.getMyOffers();
+    const me = this.currentUser.id;
+    return [...new Set(offers.map((o) => o.requestId))].flatMap((id) => {
+      const request = this.db.requests[id];
+      if (!request || this.isBlockedPair(request.customerId, me)) return [];
+      const row = {
+        threadId: `${id}:${me}`,
+        requestId: id,
+        categoryId: request.categoryId,
+        isCustomCategory: request.isCustomCategory,
+        urgency: request.urgency,
+      };
+      // Once the customer has chosen somebody else: the service, and closed.
+      if (!OPEN_FOR_OFFERS.has(request.status) && !doesJob(request, me)) {
+        return { ...row, status: 'closed' as const, hasDestination: false };
+      }
+      return {
+        ...row,
+        description: request.description,
+        status: request.status,
+        hasDestination: request.destination !== undefined,
+        area: this.asFeedRow(request).pickup.point,
+        scheduledAt: request.scheduledAt,
+        itemFloat: request.itemFloat,
+      };
+    });
+  }
+
+  private myJobs(): JobRequest[] {
     const me = this.currentUser.id;
     return Object.values(this.db.requests)
-      .filter((r) => r.providerId === me && !isTerminalJobStatus(r.status))
+      .filter((r) => doesJob(r, me))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  watchMyJobs(onChange: (jobs: JobRequest[]) => void): Unsubscribe {
-    const emit = () => onChange(this.myActiveJobs());
+  watchMyJobs(onChange: (jobs: JobRequest[], unpaid: UnpaidJob[]) => void): Unsubscribe {
+    const emit = () => {
+      const jobs = this.myJobs();
+      onChange(
+        jobs.filter((r) => isPaidFor(r) && !isTerminalJobStatus(r.status)),
+        jobs.flatMap((r) => (r.agreedPrice && !isPaidFor(r) ? { requestId: r.id, agreedPrice: r.agreedPrice } : [])),
+      );
+    };
     emit();
     return this.db.jobEvents.subscribe(emit);
   }
 
   async getMyJobsHistory(): Promise<JobRequest[]> {
     await this.gate();
-    const me = this.currentUser.id;
-    return Object.values(this.db.requests)
-      .filter((r) => r.providerId === me && isTerminalJobStatus(r.status))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return this.myJobs().filter((r) => isPaidFor(r) && isTerminalJobStatus(r.status));
   }
 
   /**
    * `get_job_earnings`: the provider's side of each job's money (the price,
-   * the commission and the net), for the jobs the caller is the provider of.
+   * the commission and the net), for the jobs the caller is the provider or
+   * the worker of.
    * Commission and net stay undefined until the payment starts, as on the
    * server. The customer's service charge is never part of it.
    */
@@ -159,7 +225,7 @@ export class MockProviderRepository extends MockRepo {
     const rows: JobEarnings[] = [];
     for (const id of new Set(jobIds)) {
       const job = this.db.requests[id];
-      if (!job?.agreedPrice || job.providerId !== me) continue;
+      if (!job?.agreedPrice || !doesJob(job, me)) continue;
       rows.push(this.db.jobEarnings[id] ?? { jobId: id, price: job.agreedPrice, tip: job.tip });
     }
     return rows;
@@ -187,6 +253,7 @@ export class MockProviderRepository extends MockRepo {
           throw new AppError(ErrorCodes.requestNotFound);
         }
         if (request.customerId === me.id) throw new AppError(ErrorCodes.selfDealingBlocked);
+        if (this.isBlockedPair(request.customerId, me.id)) throw new AppError(ErrorCodes.blocked);
         // A business provider bids only once its business is verified.
         const ownBusiness = Object.entries(businessRecords).find(
           ([orgId, record]) => record.isProvider && this.db.organizations[orgId]?.ownerId === me.id,
@@ -245,6 +312,17 @@ export class MockProviderRepository extends MockRepo {
   }
 }
 
+/** `set_job_status`: within 150 metres of the pickup, as the crow flies. */
+function atPickup(job: JobRequest, position: GeoPoint | undefined): boolean {
+  const pickup = job.pickup?.point;
+  if (!pickup || !position) return false;
+  const metresPerDegree = 111_320;
+  const north = (position.latitude - pickup.latitude) * metresPerDegree;
+  const east =
+    (position.longitude - pickup.longitude) * metresPerDegree * Math.cos((pickup.latitude * Math.PI) / 180);
+  return Math.hypot(north, east) <= 150;
+}
+
 /**
  * The provider's side of job execution: the state machine runs here the way
  * `set_job_status`, `verify_pin` and `submit_proof` run it server-side.
@@ -254,13 +332,12 @@ export class MockProviderJobRepository extends MockRepo {
     super(db, behavior);
   }
 
-  private pinAttempts: Record<string, number> = {};
   private deliveryPinVerified: Record<string, boolean> = {};
 
   private myJob(jobId: string): JobRequest {
     const job = this.db.requests[jobId];
     if (!job) throw new AppError(ErrorCodes.requestNotFound);
-    if (job.providerId !== this.currentUser.id) throw new AppError(ErrorCodes.permissionDenied);
+    if (!doesJob(job, this.currentUser.id)) throw new AppError(ErrorCodes.permissionDenied);
     return job;
   }
 
@@ -289,7 +366,7 @@ export class MockProviderJobRepository extends MockRepo {
           in_progress: 'completed_by_provider',
         };
         if (allowed[job.status] !== target) throw new AppError(ErrorCodes.illegalTransition);
-        if (target === 'arrived' && !options.location && !options.reasonCode) {
+        if (target === 'arrived' && !options.reasonCode && !atPickup(job, options.location)) {
           throw new AppError(ErrorCodes.notAtPickup);
         }
         if (target === 'completed_by_provider') {
@@ -333,19 +410,19 @@ export class MockProviderJobRepository extends MockRepo {
       if (kind === 'delivery' && job.status !== 'in_progress') {
         throw new AppError(ErrorCodes.illegalTransition);
       }
-      const key = `${jobId}:${kind}`;
-      const used = this.pinAttempts[key] ?? 0;
-      if (used >= 5) throw new AppError(ErrorCodes.pinAttemptsExceeded);
-      if (pin !== MOCK_PIN) {
-        this.pinAttempts[key] = used + 1;
-        return { verified: false, status: job.status, attemptsRemaining: 5 - used - 1 };
+      const held = this.handoverPin(jobId, kind);
+      if (held.wrongTries >= 5) throw new AppError(ErrorCodes.pinAttemptsExceeded);
+      if (pin !== held.pin) {
+        held.wrongTries += 1;
+        return { verified: false, status: job.status, attemptsRemaining: 5 - held.wrongTries };
       }
+      held.wrongTries = 0;
       if (kind === 'pickup') {
         const updated = this.save({ ...job, status: 'in_progress' });
-        return { verified: true, status: updated.status, attemptsRemaining: 5 - used };
+        return { verified: true, status: updated.status, attemptsRemaining: 5 };
       }
       this.deliveryPinVerified[jobId] = true;
-      return { verified: true, status: job.status, attemptsRemaining: 5 - used };
+      return { verified: true, status: job.status, attemptsRemaining: 5 };
     });
   }
 
@@ -382,7 +459,7 @@ export class MockProviderJobRepository extends MockRepo {
     await this.gate();
     const job = this.db.requests[jobId];
     const me = this.currentUser.id;
-    if (!job || (job.providerId !== me && job.customerId !== me)) {
+    if (!job || (!doesJob(job, me) && job.customerId !== me)) {
       throw new AppError(ErrorCodes.requestNotFound);
     }
     return [...(this.db.proofs[jobId] ?? [])];
@@ -460,14 +537,24 @@ export class MockProviderKycRepository extends MockRepo {
       if (input.serviceAreaIds.some((code) => !codes.has(code))) {
         throw new AppError(ErrorCodes.cityNotFound);
       }
+      const known = new Set(this.db.categories.map((c) => c.id));
+      if (input.serviceCategoryIds.some((id) => !known.has(id))) throw new AppError(ErrorCodes.categoryNotFound);
+      const saved = this.profile();
       const updated: ProviderKycProfile = {
-        ...this.profile(),
+        ...saved,
         serviceCategoryIds: [...input.serviceCategoryIds],
         serviceAreaIds: [...input.serviceAreaIds],
-        vehicleType: input.vehicleType,
       };
       this.db.kycProfiles[updated.userId] = updated;
-      return updated;
+      const me = this.currentUser;
+      if (me.providerVerification === 'unverified') {
+        this.db.users[me.id] = { ...me, providerStatus: 'pending_verification' };
+      }
+      // As the server: the services and areas are written by then, no vehicle leaves the old one,
+      // and an approved provider's is not theirs to change.
+      if (input.vehicleType === undefined || input.vehicleType === saved.vehicleType) return updated;
+      if (saved.overallStatus === 'verified') throw new AppError(ErrorCodes.invalidArgument);
+      return (this.db.kycProfiles[updated.userId] = { ...updated, vehicleType: input.vehicleType });
     });
   }
 
@@ -530,29 +617,6 @@ export class MockProviderToolsRepository extends MockRepo {
     super(db, behavior);
   }
 
-  async getAvailability(): Promise<AvailabilitySlot[]> {
-    await this.gate();
-    return [...(this.db.availability[this.currentUser.id] ?? [])];
-  }
-
-  async setAvailability(slots: AvailabilitySlot[], idempotencyKey: string): Promise<AvailabilitySlot[]> {
-    await this.gate();
-    return this.idempotent('setAvailability', idempotencyKey, JSON.stringify(slots), () => {
-      for (const slot of slots) {
-        const valid =
-          slot.dayOfWeek >= 1 &&
-          slot.dayOfWeek <= 7 &&
-          slot.startMinutes >= 0 &&
-          slot.endMinutes <= 1440 &&
-          slot.startMinutes < slot.endMinutes;
-        if (!valid) throw new AppError(ErrorCodes.invalidArgument);
-      }
-      const sorted = [...slots].sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinutes - b.startMinutes);
-      this.db.availability[this.currentUser.id] = sorted;
-      return sorted;
-    });
-  }
-
   async getEarningsGoal(): Promise<EarningsGoal | undefined> {
     await this.gate();
     return this.db.earningsGoals[this.currentUser.id];
@@ -591,6 +655,7 @@ export class MockProviderToolsRepository extends MockRepo {
       acceptanceRate: 0.82,
       completionRate: 0.97,
       avgRating: 4.8,
+      ratingCount: 41,
       fiveStarShare: 0.86,
       avgResponseTimeSeconds: 80,
       periodDays: 30,
@@ -614,7 +679,7 @@ export class MockOrganizationRepository extends MockRepo {
     const id = this.myOrgId();
     const org = id ? this.db.organizations[id] : undefined;
     if (!org) throw new AppError(ErrorCodes.permissionDenied);
-    return org;
+    return { ...org, myRole: this.myRole(org.id) ?? 'worker' };
   }
 
   private myRole(orgId: string): BusinessRole | undefined {
@@ -628,8 +693,7 @@ export class MockOrganizationRepository extends MockRepo {
 
   async getMyOrganization(): Promise<Organization | undefined> {
     await this.gate();
-    const id = this.myOrgId();
-    return id ? this.db.organizations[id] : undefined;
+    return this.myOrgId() ? this.requireOrg() : undefined;
   }
 
   async getMembers(): Promise<OrgMember[]> {
@@ -662,6 +726,7 @@ export class MockOrganizationRepository extends MockRepo {
         payoutAccountSet: false,
         memberCount: 1,
         activeVehicleCount: 0,
+        myRole: 'owner',
       };
       this.db.organizations[org.id] = org;
       this.db.orgMembers[org.id] = [
@@ -720,7 +785,7 @@ export class MockOrganizationRepository extends MockRepo {
         legalName.length > 160 ||
         number.length < 3 ||
         number.length > 40 ||
-        (input.contactEmail?.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.contactEmail.trim())) ||
+        (input.contactEmail?.trim() && !EMAIL.test(input.contactEmail.trim())) ||
         (input.contactPhone?.trim() && !PHONE.test(input.contactPhone.replace(/[\s-]/g, ''))) ||
         tooLong(input.addressLine, 200) ||
         tooLong(input.city, 80) ||
@@ -759,6 +824,7 @@ export class MockOrganizationRepository extends MockRepo {
         payoutAccountSet: false,
         memberCount: 1,
         activeVehicleCount: 0,
+        myRole: 'owner',
       };
       this.db.organizations[org.id] = org;
       this.db.orgMembers[org.id] = [
@@ -797,35 +863,44 @@ export class MockOrganizationRepository extends MockRepo {
       if (!invitation || !org) throw new AppError(ErrorCodes.invalidState);
       if (this.myOrgId()) throw new AppError(ErrorCodes.invalidState);
       this.db.orgInvitations[me.id] = invitations.filter((i) => i.organizationId !== organizationId);
-      (this.db.orgMembers[organizationId] ??= []).push({
+      const members = (this.db.orgMembers[organizationId] ?? []).filter((m) => m.userId !== `invite-${me.email}`);
+      members.push({
         userId: me.id,
         displayName: me.displayName,
         role: invitation.role,
         verificationStatus: me.providerVerification,
         jobsCompleted: this.db.providers[me.id]?.completedJobs ?? 0,
       });
-      const updated = { ...org, memberCount: org.memberCount + 1 };
-      this.db.organizations[organizationId] = updated;
-      return updated;
+      this.db.orgMembers[organizationId] = members;
+      this.db.organizations[organizationId] = { ...org, memberCount: members.length };
+      return this.requireOrg();
     });
   }
 
-  async inviteMember(options: { phoneE164: string; role: BusinessRole; idempotencyKey: string }): Promise<OrgMember> {
+  async inviteMember(options: { email: string; role: BusinessRole; idempotencyKey: string }): Promise<void> {
     await this.gate();
-    const { phoneE164, role, idempotencyKey } = options;
-    return this.idempotent(`invite:${phoneE164}`, idempotencyKey, role, () => {
+    const { role, idempotencyKey } = options;
+    const email = options.email.trim().toLowerCase();
+    return this.idempotent(`invite:${email}`, idempotencyKey, role, () => {
       const org = this.requireOrg();
-      this.requireManager(org.id);
-      if (!/^\+\d{8,15}$/.test(phoneE164)) throw new AppError(ErrorCodes.invalidArgument);
-      // A number without an account becomes a pending invitation, listed like any other.
-      const user = Object.values(this.db.users).find((u) => u.phoneE164 === phoneE164);
-      const member: OrgMember = {
-        userId: user?.id ?? `invite-${phoneE164}`,
-        displayName: user?.displayName ?? phoneE164,
-        role,
-        verificationStatus: user?.providerVerification ?? 'unverified',
-        jobsCompleted: 0,
-      };
+      if (org.myRole !== 'owner') throw new AppError(ErrorCodes.orgRoleRequired);
+      if (!EMAIL.test(email) || email === this.currentUser.email) throw new AppError(ErrorCodes.invalidArgument);
+      // Listed the same whether or not the address has an account.
+      const id = `invite-${email}`;
+      const others = this.db.orgMembers[org.id].filter((m) => m.userId !== id);
+      this.db.orgMembers[org.id] = [
+        ...others,
+        {
+          userId: id,
+          displayName: `${email[0]}***@${email.split('@')[1][0]}***.${email.split('.').pop()}`,
+          invited: true,
+          role,
+          verificationStatus: 'pending',
+          jobsCompleted: 0,
+        },
+      ];
+      this.db.organizations[org.id] = { ...this.db.organizations[org.id], memberCount: others.length + 1 };
+      const user = Object.values(this.db.users).find((u) => u.email === email);
       if (user) {
         (this.db.orgInvitations[user.id] ??= []).push({
           organizationId: org.id,
@@ -834,7 +909,6 @@ export class MockOrganizationRepository extends MockRepo {
           invitedAt: this.now(),
         });
       }
-      return member;
     });
   }
 
@@ -852,6 +926,7 @@ export class MockOrganizationRepository extends MockRepo {
   async getAssignableJobs(): Promise<JobRequest[]> {
     await this.gate();
     const org = this.requireOrg();
+    this.requireManager(org.id);
     return (this.db.orgAssignableJobs[org.id] ?? [])
       .map((id) => this.db.requests[id])
       .filter((job): job is JobRequest => job !== undefined);
@@ -871,7 +946,7 @@ export class MockOrganizationRepository extends MockRepo {
         throw new AppError(ErrorCodes.workerNotEligible);
       }
       this.db.orgAssignableJobs[org.id] = pending.filter((id) => id !== jobId);
-      const updated: JobRequest = { ...job, providerId: workerId, status: 'assigned' };
+      const updated: JobRequest = { ...job, workerId, status: 'assigned' };
       this.db.requests[jobId] = updated;
       this.db.jobEvents.emit(updated);
       return updated;

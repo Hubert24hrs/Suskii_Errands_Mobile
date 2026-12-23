@@ -9,6 +9,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import 'device_country.dart';
 import 'error_l10n.dart';
+import 'idempotency_keys.dart';
 import 'providers.dart';
 
 /// The country's name, for the countries the app can place somebody in.
@@ -23,6 +24,18 @@ String countryDisplayName(AppLocalizations l10n, String code) =>
       'CI' => l10n.countryCi,
       _ => code.toUpperCase(),
     };
+
+/// The signed-in account's country, for the calling code its numbers start
+/// with; the one the app is showing when the account has none.
+String accountCountryCode(WidgetRef ref) {
+  final boot = ref.read(bootstrapProvider).value;
+  final user = ref.read(authStateProvider).value?.user ?? boot?.user;
+  final own = user?.countryCode ?? '';
+  return (own.isNotEmpty
+          ? own
+          : boot?.countryPack.countryCode ?? fallbackCountryCode)
+      .toUpperCase();
+}
 
 /// Countries not to offer the signed-in account again, so a question it has
 /// answered, or a switch the server refused it, is not put on every return to
@@ -81,6 +94,8 @@ enum CountrySwitch {
 
 /// Asks somebody whose phone is now in [detected] whether Suskii should move
 /// with them, and moves the profile when they agree (`change_my_country`).
+/// Ask only about a country Suskii is open in: the server refuses any other,
+/// so the answer "yes" would end in an error.
 Future<CountrySwitch> offerCountrySwitch(
   BuildContext context,
   WidgetRef ref,
@@ -142,6 +157,74 @@ Future<CountrySwitch> offerCountrySwitch(
   return CountrySwitch.switched;
 }
 
+/// Gives an account that has no country the one the app is showing.
+///
+/// Google and Apple name no country, so a second call straight after the sign
+/// in sets it. When that one was lost nothing made it again, and without a
+/// country an errand cannot be posted and Meet cannot be joined (S8). Not
+/// before the person has said what they use Suskii for: until then that call
+/// may still be on its way. When this one is lost too, the next start or
+/// return to the app makes it again. Nothing is shown, because nobody chooses
+/// a country.
+class FirstCountryScope extends ConsumerStatefulWidget {
+  const FirstCountryScope({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<FirstCountryScope> createState() => _FirstCountryScopeState();
+}
+
+class _FirstCountryScopeState extends ConsumerState<FirstCountryScope> {
+  late final AppLifecycleListener _lifecycle;
+  bool _saving = false;
+  String? _savedFor;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_save()));
+    ref.listenManual(
+      bootstrapProvider,
+      (_, _) => unawaited(_save()),
+      fireImmediately: true,
+    );
+  }
+
+  Future<void> _save() async {
+    final boot = ref.read(bootstrapProvider).value;
+    final me = boot?.user;
+    if (boot == null || me == null || _saving || me.id == _savedFor) return;
+    if (me.countryCode.isNotEmpty || !me.roleSelected) return;
+    _saving = true;
+    // As at sign up: the country the server serves for this device.
+    final country = boot.countryPack.countryCode;
+    final keys = ref.read(idempotencyKeysProvider);
+    final intent = 'country.first:${me.id}:$country';
+    try {
+      await ref
+          .read(userRepositoryProvider)
+          .changeCountry(country, idempotencyKey: keys.forIntent(intent));
+      keys.done(intent);
+      _savedFor = me.id;
+      if (mounted) ref.invalidate(bootstrapProvider);
+    } on Object {
+      return;
+    } finally {
+      _saving = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// Watches for the phone arriving in another country the app serves: when
 /// the signed-in home first shows and whenever the app comes back to the
 /// foreground, the device's country (network, SIM, time zone) is compared
@@ -191,8 +274,11 @@ class _CountryFollowerState extends ConsumerState<CountryFollower>
 
   Future<void> _check() async {
     if (_checking) return;
-    final profileCountry = ref.read(bootstrapProvider).value?.user?.countryCode;
-    if (profileCountry == null || profileCountry.isEmpty) return;
+    final boot = ref.read(bootstrapProvider).value;
+    final profileCountry = boot?.user?.countryCode;
+    if (boot == null || profileCountry == null || profileCountry.isEmpty) {
+      return;
+    }
     _checking = true;
     try {
       final detected = await detectDeviceCountry();
@@ -202,6 +288,9 @@ class _CountryFollowerState extends ConsumerState<CountryFollower>
           ref.read(countrySwitchMemoryProvider).isHeld(detected)) {
         return;
       }
+      // Not remembered as answered, so it is offered once Suskii opens there.
+      final open = boot.openCountries;
+      if (open.isNotEmpty && !open.contains(detected)) return;
       await offerCountrySwitch(context, ref, detected);
     } finally {
       _checking = false;

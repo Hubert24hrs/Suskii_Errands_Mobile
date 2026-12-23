@@ -64,9 +64,12 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
   final Map<MeetTier, String> _selected = <MeetTier, String>{};
   bool _busy = false;
 
+  /// [buying] is the plan being bought, or null to restore what the store
+  /// holds. The tabs go on working while the store answers, so what is said
+  /// afterwards never goes by the open one.
   Future<void> _run(
     Future<StorePurchaseOutcome> Function() action, {
-    required bool restoring,
+    MeetTier? buying,
   }) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -77,7 +80,7 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
       await ref.read(meetBillingIdentityProvider).ensure();
       final outcome = await action();
       if (!mounted) return;
-      final message = await _settle(l10n, outcome, restoring: restoring);
+      final message = await _settle(l10n, outcome, buying);
       if (message != null && mounted) showMeetMessage(context, message);
     } on Object catch (error) {
       if (mounted) showMeetMessage(context, localizedError(l10n, error));
@@ -88,18 +91,21 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
 
   Future<String?> _settle(
     AppLocalizations l10n,
-    StorePurchaseOutcome outcome, {
-    required bool restoring,
-  }) async {
+    StorePurchaseOutcome outcome,
+    MeetTier? buying,
+  ) async {
+    final plan = buying == null ? null : MeetExLabels.tier(l10n, buying);
     switch (outcome) {
       case StorePurchaseCancelled():
         return null;
+      case StorePurchasePending() when plan != null:
+        return l10n.meetVipPending(plan);
       case StorePurchasePending():
-        return l10n.meetVipPending;
+        return l10n.meetVipRestoreDelayed;
       case StorePurchaseFailed(:final code):
-        return _storeError(l10n, code);
+        return _storeError(l10n, code, plan);
       case StorePurchased(:final entitled):
-        if (restoring && !entitled) return l10n.meetVipNothingToRestore;
+        if (plan == null && !entitled) return l10n.meetVipNothingToRestore;
         final repo = ref.read(meetSubscriptionRepositoryProvider);
         MeetEntitlements? now;
         try {
@@ -124,15 +130,15 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
           ..invalidate(meetLikesReceivedProvider)
           ..invalidate(meetVisitorsProvider)
           ..invalidate(meetNearbyProvider);
-        if (restoring) {
-          return (now?.topTier != null)
-              ? l10n.meetVipRestored
-              : l10n.meetVipSuccessDelayed;
+        if (buying == null || plan == null) {
+          final restored = now?.topTier;
+          return restored == null
+              ? l10n.meetVipRestoreDelayed
+              : l10n.meetVipRestored(MeetExLabels.tier(l10n, restored));
         }
-        if (now?.holds(_tier) ?? false) {
-          return l10n.meetPaywallWelcome(MeetExLabels.tier(l10n, _tier));
-        }
-        return l10n.meetVipSuccessDelayed;
+        return now?.holds(buying) ?? false
+            ? l10n.meetPaywallWelcome(plan)
+            : l10n.meetVipSuccessDelayed(plan);
     }
   }
 
@@ -158,13 +164,15 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
     );
   }
 
-  String _storeError(AppLocalizations l10n, String code) => switch (code) {
-    StoreErrorCodes.network => l10n.errNetwork,
-    StoreErrorCodes.notAllowed => l10n.meetVipErrNotAllowed,
-    StoreErrorCodes.alreadyOwned => l10n.meetVipErrAlreadyOwned,
-    StoreErrorCodes.unavailable => l10n.meetVipUnavailable,
-    _ => l10n.meetVipErrFailed,
-  };
+  String _storeError(AppLocalizations l10n, String code, String? plan) =>
+      switch (code) {
+        StoreErrorCodes.network => l10n.errNetwork,
+        StoreErrorCodes.notAllowed => l10n.meetVipErrNotAllowed,
+        StoreErrorCodes.alreadyOwned when plan != null =>
+          l10n.meetVipErrAlreadyOwned(plan),
+        StoreErrorCodes.unavailable => l10n.meetVipUnavailable,
+        _ => l10n.meetVipErrFailed,
+      };
 
   String _per(AppLocalizations l10n, String? period, String price) =>
       switch (period) {
@@ -398,10 +406,8 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
               loading: _busy,
               onPressed: _busy
                   ? null
-                  : () => _run(
-                      () => store.purchase(selected.id),
-                      restoring: false,
-                    ),
+                  : () =>
+                        _run(() => store.purchase(selected.id), buying: _tier),
             ),
             const SizedBox(height: SSpacing.sm),
             Text(
@@ -427,9 +433,7 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
               if (store.isAvailable)
                 TextButton(
                   key: const ValueKey<String>('meet.vip.restore'),
-                  onPressed: _busy
-                      ? null
-                      : () => _run(store.restore, restoring: true),
+                  onPressed: _busy ? null : () => _run(store.restore),
                   child: Text(l10n.meetVipRestore),
                 ),
               TextButton(

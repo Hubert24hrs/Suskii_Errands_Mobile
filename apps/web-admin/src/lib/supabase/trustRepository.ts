@@ -20,6 +20,7 @@ import type {
   RiskCaseKind,
   SosAlertAdmin,
   SosEmergencyNumber,
+  StoredFile,
   SupportTicketAdmin,
 } from '@/mocks/types';
 
@@ -29,6 +30,7 @@ import { SupabaseGateway, type Row } from './gateway';
 import { geoPointFromWire } from './geo';
 import { emergencyNumbersFromConfig, sosStatusFromWire } from './sosMappers';
 import { isOpenSos, sosActions } from '../sos';
+import { sortTickets, ticketStatusFromWire } from '../supportTickets';
 
 // ---------------------------------------------------------------------------
 // Disputes
@@ -76,8 +78,11 @@ const RESOLUTION_KEY: Record<DisputeResolutionAction, string> = {
 const DISPUTE_COLUMNS =
   'id, request_id, opened_by, reason_code, description, status, assigned_officer_id, sla_due_at, customer_evidence_due_at, provider_evidence_due_at, resolution_key, resolution_note, fault, refund_minor, resolved_at, created_at';
 
-/** Long enough to look through a case, short enough that a copied link soon stops working. */
-const SIGNED_URL_TTL_SECONDS = 600;
+/** The page reads the file at once and never shows the link. */
+const FILE_LINK_SECONDS = 60;
+
+const storedFile = (bucket: unknown, path: unknown): StoredFile | undefined =>
+  typeof bucket === 'string' && typeof path === 'string' ? { bucket, path } : undefined;
 
 const FAULTS: readonly DisputeFault[] = ['customer', 'provider', 'platform', 'none'];
 
@@ -185,59 +190,40 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
     return this.getDispute(disputeId);
   }
 
-  /** Both sides' evidence and staff's, each file signed from the bucket it lives in. */
+  /** Both sides' evidence and staff's, each file with the bucket it lives in. */
   async getEvidence(disputeId: string): Promise<DisputeEvidenceItem[]> {
     const rows = await this.gw.rpcRows('dispute_evidence_list', { p_dispute_id: disputeId });
-    const byBucket = new Map<string, string[]>();
-    for (const row of rows) {
-      const bucket = row['bucket'];
-      const path = row['storage_path'];
-      if (typeof bucket === 'string' && typeof path === 'string') {
-        byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), path]);
-      }
-    }
-    const signed = new Map<string, string | null>();
-    for (const [bucket, paths] of byBucket) {
-      const urls = await this.gw.signedUrls(bucket, paths, SIGNED_URL_TTL_SECONDS);
-      for (const [path, url] of urls) signed.set(`${bucket}/${path}`, url);
-    }
     return rows.map((row) => {
       const party = String(row['party']);
-      const bucket = row['bucket'];
-      const path = row['storage_path'];
       return {
         id: String(row['id']),
         party: party === 'customer' || party === 'provider' ? party : 'staff',
         kind: String(row['kind']),
         note: row['note'] == null ? undefined : String(row['note']),
         createdAt: SupabaseGateway.asTimestamp(row['created_at']),
-        url:
-          typeof bucket === 'string' && typeof path === 'string'
-            ? (signed.get(`${bucket}/${path}`) ?? undefined)
-            : undefined,
+        file: storedFile(row['bucket'], row['storage_path']),
       };
     });
   }
 
-  /** The provider's own photos from the job, signed for a short while. */
+  /** A file of the case, of which the browser keeps no copy. null where it may not be read or is gone. */
+  async openFile(file: StoredFile): Promise<Blob | null> {
+    const [opened] = await this.gw.privateFiles(file.bucket, [file.path], FILE_LINK_SECONDS);
+    return opened ?? null;
+  }
+
+  /** The provider's own photos from the job. */
   async getProofPhotos(jobId: string): Promise<DisputeProofPhoto[]> {
     const rows = await this.gw.selectList(
       'proofs',
       'id, kind, storage_path, device_captured_at',
       { column: 'request_id', value: jobId, orderBy: 'device_captured_at' },
     );
-    const paths = rows
-      .map((r) => r['storage_path'])
-      .filter((p): p is string => typeof p === 'string');
-    const signed = await this.gw.signedUrls('job-proofs', paths, SIGNED_URL_TTL_SECONDS);
     return rows.map((r) => ({
       id: String(r['id']),
       kind: String(r['kind']),
       capturedAt: timestampOrUndefined(r['device_captured_at']),
-      url:
-        typeof r['storage_path'] === 'string'
-          ? (signed.get(r['storage_path']) ?? undefined)
-          : undefined,
+      file: storedFile('job-proofs', r['storage_path']),
     }));
   }
 
@@ -347,7 +333,7 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
         openedAt: SupabaseGateway.asTimestamp(row['created_at']),
         openedById: row['opened_by'] ? String(row['opened_by']) : undefined,
         assignedToAdminId: row['assigned_officer_id'] ? String(row['assigned_officer_id']) : undefined,
-        // The gallery reads dispute_evidence_list, which signs each file (getEvidence).
+        // The gallery reads dispute_evidence_list (getEvidence).
         evidence: [],
         description: row['description'] == null ? undefined : String(row['description']),
         slaDueAt: timestampOrUndefined(row['sla_due_at']),
@@ -377,21 +363,31 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
 // Support
 // ---------------------------------------------------------------------------
 
+const TICKET_COLUMNS =
+  'id, user_id, request_id, category, status, priority, assignee_id, created_at, updated_at';
+const TICKET_LIMIT = 200;
+
 export class SupabaseSupportRepository extends SupabaseAdminRepo {
-  async listTickets(status?: SupportTicketAdmin['status']): Promise<SupportTicketAdmin[]> {
-    const rows = await this.gw.selectList(
-      'support_tickets',
-      'id, user_id, request_id, category, status, priority, assignee_id, created_at',
-      { orderBy: 'created_at', ascending: false, limit: 200 },
-    );
-    const tickets = await this.tickets(rows, []);
-    return tickets.filter((t) => !status || t.status === status);
+  async listTickets(): Promise<SupportTicketAdmin[]> {
+    const [waiting, recent] = await Promise.all([
+      // Read on its own, so a ticket waiting for us cannot fall off the end of the other list.
+      this.gw.rpcRows('ticket_queue', { p_limit: TICKET_LIMIT }),
+      this.gw.selectList('support_tickets', TICKET_COLUMNS, {
+        orderBy: 'updated_at',
+        ascending: false,
+        limit: TICKET_LIMIT,
+      }),
+    ]);
+    const rows = [
+      ...new Map([...waiting, ...recent].map((row) => [String(row['id']), row])).values(),
+    ].slice(0, TICKET_LIMIT);
+    return sortTickets(await this.tickets(rows, []));
   }
 
   async getTicket(ticketId: string): Promise<SupportTicketAdmin> {
     const row = await this.gw.selectSingle(
       'support_tickets',
-      'id, user_id, request_id, category, status, priority, assignee_id, created_at',
+      TICKET_COLUMNS,
       'id',
       ticketId,
     );
@@ -445,7 +441,6 @@ export class SupabaseSupportRepository extends SupabaseAdminRepo {
     const countryOf = new Map(profiles.map((p) => [String(p['user_id']), p['country_code']]));
     return rows.map((row) => {
       const userId = String(row['user_id']);
-      const raw = String(row['status']);
       const priority = Number(row['priority'] ?? 3);
       return {
         id: String(row['id']),
@@ -453,15 +448,12 @@ export class SupabaseSupportRepository extends SupabaseAdminRepo {
         userName: SupabaseAdminRepo.nameOf(names, userId),
         country: String(countryOf.get(userId) ?? ''),
         subject: String(row['category'] ?? '').replace(/_/g, ' '),
-        status:
-          raw === 'resolved' || raw === 'closed'
-            ? 'closed'
-            : row['assignee_id']
-              ? 'assigned'
-              : 'open',
+        jobId: row['request_id'] ? String(row['request_id']) : undefined,
+        status: ticketStatusFromWire(row['status']),
         priority: priority <= 2 ? 'high' : priority === 3 ? 'normal' : 'low',
         assignedToAdminId: row['assignee_id'] ? String(row['assignee_id']) : undefined,
         createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+        updatedAt: SupabaseGateway.asTimestamp(row['updated_at']),
         messages: messages
           .filter((m) => String(m['ticket_id']) === String(row['id']))
           .map((m) => ({

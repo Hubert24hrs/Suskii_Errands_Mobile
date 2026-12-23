@@ -12,15 +12,17 @@ import '../../../app/meet_providers.dart';
 import '../../../app/providers.dart';
 import '../../../app/router.dart';
 import '../common/meet_common.dart';
+import '../me/me_page.dart';
 import '../shell/meet_shell.dart';
+import 'ended_chats_sheet.dart';
 
 /// The child-safety inbox named on the CSAE standards page (design §8.11).
 const String kMeetChildSafetyEmail = 'childsafety@suskiierrand.com';
 
-/// The safety centre (design §8.4): tips, how reports work, a child-safety
-/// concern that needs nobody to be named, the local emergency numbers, and
-/// the guidelines. Works while suspended, which is when it is also the
-/// landing page.
+/// The safety centre (design §8.4): tips, how reports work, a report from a
+/// chat that has ended, a child-safety concern that needs nobody to be named,
+/// the local emergency numbers, and the guidelines. Works while suspended,
+/// which is when it is also the landing page.
 class MeetSafetyCentrePage extends ConsumerWidget {
   const MeetSafetyCentrePage({this.suspended = false, super.key});
 
@@ -36,6 +38,13 @@ class MeetSafetyCentrePage extends ConsumerWidget {
     final until = access?.suspension?.endsAt;
     final numbers =
         boot?.countryPack.emergencyNumbers ?? const <EmergencyNumber>[];
+    // Deleting the profile has its place in Me, which is closed to somebody
+    // suspended or not yet on the changed guidelines. They can do it here.
+    final canDelete =
+        access?.profile != null &&
+        meetLanding(access!) != AppRoutes.meetDiscover;
+    // Read before the delete dialog needs it, so its text does not grow.
+    if (canDelete) ref.watch(meetEntitlementsProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.meetSafetyCentre),
@@ -80,6 +89,14 @@ class MeetSafetyCentrePage extends ConsumerWidget {
           Text(l10n.meetHowReportsWork, style: theme.textTheme.titleMedium),
           const SizedBox(height: SSpacing.sm),
           Text(l10n.meetReportConfirm),
+          if (access?.profile != null)
+            ListTile(
+              key: const ValueKey<String>('meet.safety.endedChats'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.speaker_notes_off_outlined),
+              title: Text(l10n.meetEndedChatsReport),
+              onTap: () => showMeetEndedChats(context),
+            ),
           const SizedBox(height: SSpacing.lg),
           SButton(
             key: const ValueKey<String>('meet.safety.childSafety'),
@@ -126,6 +143,19 @@ class MeetSafetyCentrePage extends ConsumerWidget {
               leading: const Icon(Icons.block_rounded),
               title: Text(l10n.meetBlockedList),
               onTap: () => context.push(AppRoutes.meetMeBlocked),
+            ),
+          if (canDelete)
+            ListTile(
+              key: const ValueKey<String>('meet.safety.delete'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.delete_outline_rounded),
+              title: Text(l10n.meetDeleteProfile),
+              onTap: () async {
+                final deleted = await MeetMePage.delete(context, ref);
+                if (deleted && context.mounted) {
+                  showMeetMessage(context, l10n.meetProfileDeleted);
+                }
+              },
             ),
         ],
       ),

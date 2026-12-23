@@ -8,7 +8,7 @@
  * consent, distance in whole kilometres, the Online label) and Meet's paid plans through Google
  * Play and RevenueCat (ADR-0045); dispute evidence and its 180 days (ADR-0058, OD-76); retention
  * stated as built, with "no fixed period yet" where nothing deletes the data; and the rights and
- * regulators of Nigeria and Rwanda. Removed because nothing does them: trip sharing, emergency
+ * regulators of Nigeria and Rwanda. Removed because nothing does them: emergency
  * partners, alerts to trusted contacts, app integrity checks, a dispute hold on the location trail
  * and an identity vendor. Counsel still has to confirm, as before: the "show me", gender and
  * ethnicity basis (OD-38), the age check (OD-37), evidence kept when an authority asks (OD-42),
@@ -20,6 +20,12 @@
  * created before version 1.6.0 keeps the policy of 1 December 2026, the text the website showed
  * until this one (deployed 2026-12-01), readable at /en/legal/privacy/2026-12-01
  * (privacy-policy-2026-12-01.ts). English only, like the whole site. No dashes as punctuation.
+ *
+ * 23 December 2026, for version 1.6.0 and before Meet opens to everyone: the sentences the owner
+ * approved for it (OD-91, OD-93), and both dates are that day. Meet photos are checked by
+ * Google Cloud Vision before anybody else sees them (ADR-0065): the page names no place for that
+ * check, because Google's own promise about where it works covers another feature only. An under-18
+ * date closes the account for 30 days and no longer the phone (ADR-0064).
  */
 
 export type PolicyBlock =
@@ -30,10 +36,10 @@ export type PolicyBlock =
 export type PolicySection = { heading: string; blocks: PolicyBlock[] };
 
 /** The date this policy takes effect, the same day as the terms (OD-80). */
-export const PRIVACY_EFFECTIVE_DATE = '21 December 2026';
+export const PRIVACY_EFFECTIVE_DATE = '23 December 2026';
 
 /** The day this text went up on the website, shown as "Last updated". Set it when you deploy. */
-export const PRIVACY_PUBLISHED_DATE = '21 December 2026';
+export const PRIVACY_PUBLISHED_DATE = '23 December 2026';
 
 export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
   updated: PRIVACY_PUBLISHED_DATE,
@@ -111,16 +117,16 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['Messages and calls', 'Chat with the other person on a job: text, photos, a location you share, offers and automatic status messages. For in-app calls: who called whom, for which job, when the call rang, was answered and ended, how long it lasted, and figures on connection quality. Calls are never recorded, and our systems have no place to store a recording', 'When you chat or call'],
             ['Notifications and emails', 'The notifications we send you, kept in the notification list in the app, and emails about your account. A push notification on your lock screen shows only "Suskii : Errands & Meet" and a general line, never a name, an amount or a message', 'When something happens on your account'],
             ['Provider checks', "Your government identity document: its type and number (stored encrypted) and a photo of it, with a keyed fingerprint of the number so that one person can hold only one provider account. If you use a vehicle: its type, plate number (stored encrypted and shown masked) and the status and expiry of its documents. The verification officer's decisions and notes, reminders before a document expires, and the date your verification lapses if a document expires", 'When you set up as a provider, and while you are one'],
-            ['Business accounts', "The business's name, type, registration or tax number (stored encrypted), industry, address, contact email and phone number, and the people who work for it", 'When a business registers'],
+            ['Business accounts', "The business's name, type, registration or tax number (stored encrypted), industry, address, contact email and phone number, the people who work for it, and the email address of somebody the business invites, of which we keep only a scrambled and a masked form", 'When a business registers'],
             ['Payments', "The job price, the service charge, goods money, tips and promo discounts, the currency, the type of payment method, status, dates and references, refunds and chargebacks. You enter your card, bank or mobile money details on Flutterwave's page, and we never receive your full card number or card security code", 'When you pay or are refunded'],
             ['Payment notices', 'The notices Flutterwave sends us when a payment, refund or payout changes status. We keep only the type of notice, its references, status, amount, currency and fees', 'When a payment changes status'],
-            ['Payouts and wallet', "Providers' payout accounts: a bank or mobile money account number (stored encrypted and only ever shown masked), the bank or operator, and for Nigerian banks the account name the bank confirms. Money held for you and paid out, withdrawal requests, and the approvals our finance staff give for large withdrawals", 'When a provider adds a payout account, and when money moves'],
+            ['Payouts and wallet', "Providers' payout accounts: a bank or mobile money account number (stored encrypted and shown masked, except to the member of our finance staff who pays you or checks the account), the bank or operator, and for Nigerian banks the account name the bank confirms. Money held for you and paid out, withdrawal requests, and the approvals our finance staff give for large withdrawals", 'When a provider adds a payout account, and when money moves'],
             ['Promo codes and referrals', 'Promo codes you use and, if you use a referral code, the code and who referred whom. Referrals earn no money', 'When you use them'],
             ['Safety', 'SOS alerts: the time, one position, the job if there is one, and how our team handled the alert. Up to five trusted contacts: their names, phone numbers (stored encrypted) and relationship to you, which only you can see. Please tell people before you add them', 'When you use the safety features'],
             ['Disputes', 'What is claimed, the photos and statements each side adds as evidence, and the decision', 'If you open or answer a dispute'],
             ['Ratings, reports and blocks', 'Ratings and reviews you give and receive, providers you mark as favourites, people you block, and reports you make or that are made about you, with what our team decided', 'When you send them, or when someone reports you'],
             ['Suskii Meet', 'Your date of birth, Meet profile and the optional basics you add, photos, approximate area, whether you are online, likes, matches, chats, statuses, and any Meet plans or boosts you buy. See section 7', 'When you use Suskii Meet'],
-            ['Meet-ups', 'The meet-ups you host (title, description, topic, venue and its point on the map, times and capacity) and those you join. Other members see the host and the people going by their Suskii Meet name, or by their first name if they have no Meet profile', 'When you use meet-ups'],
+            ['Meet-ups', 'The meet-ups you host (title, description, topic, venue and its point on the map, times and capacity) and those you join. Other members see the host and the people going by their Suskii Meet name, or by their first name if they have no Meet profile. If you have not given Suskii Meet your date of birth, we ask for it before you host or join one (section 7)', 'When you use meet-ups'],
             ['Ask Suskii', 'If you use Ask Suskii: what you type and its replies, stored with phone numbers, email addresses and ID, card and account numbers replaced by placeholders; the draft request you build together; safety labels; which AI model answered, and technical figures such as length and timing. If you ask about your earlier requests, short summaries of up to five of them, with the same numbers removed', 'When you use Ask Suskii'],
             ['Support and data requests', 'Support tickets: the topic, your messages, any job you link, and notes our staff add. Your requests for a copy of your data or to delete your account', 'When you contact us or make a request'],
             ['Device and technical data', 'A device record: the platform (Android), a random identifier the app creates when it is installed (not a hardware identifier, and we keep only a scrambled form of it), the app version, the push notification token, and when the device was first and last seen. Crash and error reports, with your identity, the content of requests, screenshots and network activity removed. Technical records, such as IP addresses and the times of requests, kept by the companies that host Suskii', 'When you sign in, and as you use the app'],
@@ -137,7 +143,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: 'To pay a provider, we send Flutterwave the account number, the bank or operator code, the amount and the account name, through a relay server we run in Google Cloud. For Nigerian bank accounts we first ask Flutterwave to confirm the name on the account.',
+          text: 'To pay a provider, we send Flutterwave the account number, the bank or operator code, the amount and the account name, through a relay server we run in Google Cloud. When a payout cannot go through Flutterwave, a member of our finance staff sends it by bank transfer or mobile money, and the bank or operator that carries it receives the same details. For Nigerian bank accounts we first check the name on the account.',
         },
         {
           kind: 'p',
@@ -149,7 +155,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: "suskiierrand.com uses no analytics, advertising or tracking cookies. The web app at app.suskiierrand.com keeps your sign-in session, your display preferences and a short-lived note about a payment in progress in your browser's storage, and shows maps from Google Maps, which receives your IP address and the map area you are looking at. Both sites are delivered by Cloudflare, which handles your IP address and the pages you request in order to deliver and protect them.",
+          text: "suskiierrand.com uses no analytics, advertising or tracking cookies. The web app at app.suskiierrand.com keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment or a withdrawal in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab. It shows maps from Google Maps, which receives your IP address and the map area you are looking at. Both sites are delivered by Cloudflare, which handles your IP address and the pages you request in order to deliver and protect them.",
         },
       ],
     },
@@ -208,10 +214,11 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           kind: 'table',
           head: ['When', 'What we use', 'Who sees it', 'How long we keep it'],
           rows: [
-            ['You ask the app to fill in an address, for example your home or a pickup', "Your current position goes through our server to Google's address lookup, which returns an address for you to confirm or correct. We do not store the position", 'Only you, until you use the address', 'The address you save is kept with your saved places or your request'],
+            ['You ask the app to fill in an address, for example your home or a pickup', "Your current position, the place where you put the pin on the map, or the address you type goes through our server to Google's address lookup, which returns an address or its place on the map for you to confirm or correct. We do not store what you looked up", 'Only you, until you use the address', 'The address you save is kept with your saved places or your request'],
             ['You place a pickup or destination', 'The point, the address and your landmark notes', 'Before you pay: providers matched to your request see only an approximate point (to about 1 km) and the city. After you pay: the provider doing the job sees the exact point, address and notes', "With the job's records"],
             ['A provider is online', 'Their position, about every 45 seconds while the app is open, to find nearby requests and send job alerts', 'No other user', 'Replaced at every update. The last one is kept until the provider goes offline in the app'],
-            ['A provider is on a job', 'Their live position, at most every 5 seconds, with its accuracy, speed and direction, and whether the phone reports a simulated location', 'The customer, live during the job. Afterwards: the provider; the customer once the job is complete; a dispute officer only if a dispute names that job; our senior administrators', '90 days, deleted one calendar month at a time, so up to about 120 days'],
+            ['A provider is on a job', 'Their live position, at most every 5 seconds, with its accuracy, speed and direction, and whether the phone reports a simulated location', 'The customer, live during the job, and anyone the customer gives a trip link to. Afterwards: the provider; the customer once the job is complete; a dispute officer only if a dispute names that job; our senior administrators', '90 days, deleted one calendar month at a time, so up to about 120 days'],
+            ['You share your live trip', "The status of the errand, where it is going and the provider's position while they are on the way, have arrived or are working. No names, numbers or amounts", 'Anyone you give the trip link to', 'A link works for four hours at most, and stops when the job ends or when you stop sharing'],
             ['A provider takes a proof photo', 'The time and position the phone recorded', 'The customer on the job, and dispute officers', 'With the photo'],
             ['You press SOS', 'One position: where your phone is, or its last known position if that is no more than 5 minutes old. Only if you allow the app to use your location', 'Our safety team', 'With the SOS record'],
             ['You share a location in a job chat', 'Where your phone is when you share it', 'The other person on the job', 'With the chat'],
@@ -240,8 +247,8 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             'Price guidance. We show typical price ranges, worked out from completed jobs in your area, or from our own rules where there are too few jobs.',
             'Checks on content. Requests, chats and reviews are checked against rules. A message or request that breaks a blocking rule (for example a prohibited item) is not delivered or published, and the app tells you why. Others are delivered and sent to a person to look at.',
             'Suskii Meet contact filter. Meet messages that contain a phone number, an email address, a link, a social media handle, a bank account number or a request for money are not delivered. We record which rule was triggered, never the message. Three blocked messages in a day automatically stop you sending Meet messages and starting new Meet conversations for 24 hours, without a person deciding; five in a week open a case for a person to review.',
-            'Suskii Meet holds. If three different members in good standing report you within 30 days, or anyone reports you as under 18 or for a child safety reason, you are held automatically and at once, before a person has looked. While you are held, other members cannot find you, like you, match with you or chat with you, and nobody else can see your photos. The hold applies to the phone as well as the account, so a new account created on the same phone also starts held. It lasts until a moderator has reviewed every report behind it, and a person decides what happens next. We do not notify you when you are held, but you can ask us at any time whether a decision has been made about your account and have it reviewed.',
-            'Under-18 refusal. If the date of birth you give Suskii Meet shows you are under 18, Suskii Meet refuses you automatically, and the phone you used cannot be used to enter Suskii Meet for a year.',
+            'Suskii Meet holds. If three different members in good standing report you within 30 days, if anyone reports you as under 18 or for a child safety reason, or if your bio or one of your answers says that you are under 18, you are held automatically and at once, before a person has looked. While you are held, other members cannot find you, like you, match with you or chat with you, and nobody else can see your photos. The hold applies to the phone as well as the account, so a new account created on the same phone also starts held. It lasts until a moderator has reviewed everything behind it, and a person decides what happens next. We do not notify you when you are held, but you can ask us at any time whether a decision has been made about your account and have it reviewed.',
+            'Under-18 refusal. If the date of birth you give Suskii Meet shows you are under 18, Suskii Meet refuses your account automatically. The account can try again after 30 days. Other accounts on the same phone are not affected.',
             'Photo checks in Suskii Meet. See section 7.',
             'Fraud and misuse. Rules look for signs of fraud, such as several accounts on one phone, a phone reporting a simulated location, unusual numbers of jobs or cancellations, or the same two accounts repeatedly working together. A match raises a flag for a person to review. You will not see the flags themselves, because that would help people get around them, but you can ask us to explain and review any decision about your account.',
           ],
@@ -257,13 +264,13 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: 'Suskii Meet is the part of Suskii for meeting new people nearby, in Nigeria and Rwanda. It is for adults only, and you choose whether to use it. Nothing in this section is collected until you open Suskii Meet.',
+          text: 'Suskii Meet is the part of Suskii for meeting new people nearby, in Nigeria and Rwanda. It is for adults only, and you choose whether to use it. Nothing in this section is collected until you open Suskii Meet, or host or join a meet-up.',
         },
         {
           kind: 'table',
           head: ['What', 'Why', 'Who sees it'],
           rows: [
-            ['Your date of birth, asked once', 'To check you are 18 or older. Your age is worked out on our server', 'Others see your age, never the date. If you are under 18 we keep no date at all, only a scrambled record of the phone you used, so that it cannot enter Meet for a year'],
+            ['Your date of birth, asked once', 'To check you are 18 or older. Your age is worked out on our server', 'Others see your age, never the date. If it shows you are under 18 we do not keep the date, only a note that this account was refused and when, so that it can try again after 30 days'],
             ['Your Meet name (a first name, separate from your errands name), bio, prompts, interests and what you are looking for', 'Your profile', 'Other Meet members'],
             ['Basics you choose to add: height, children, smoking, drinking, work, education, star sign, languages and mood', 'Your profile', 'Other Meet members'],
             ['Ethnicity, optional, only if you agree to share sensitive details', 'Your profile', 'Other Meet members. Clear it at any time'],
@@ -289,7 +296,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: 'Photos. Photos are approved automatically. When you upload a photo, our systems check that it is a real image of a supported size, remove hidden data such as the place it was taken, and compare it with photos on other profiles to catch exact copies. No person looks at it before it appears. Anyone can report a photo, and we act on reports.',
+          text: 'Photos. Photos are checked before anyone else sees them. When you upload a photo, our systems check that it is a real image of a supported size, remove hidden data such as the place it was taken, compare it with photos on other profiles to catch exact copies, and send it to Google Cloud Vision, which looks for nudity and violence. Google processes the photo in memory, does not keep it and does not use it to train its systems. A photo that passes appears at once. If the check finds a possible problem, or cannot run, a member of our staff looks at the photo before anyone else sees it. Anyone can report a photo, and we act on reports.',
         },
         {
           kind: 'p',
@@ -301,7 +308,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: "The other person's copy. When you delete your Meet profile or your account, anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it. Then it is deleted for both of you. Your copy of your data contains what you sent and received, never anyone else's settings.",
+          text: "The other person's copy. When you delete your Meet profile or your account, your chats close for both of you. We keep a copy for 30 days, so that what was said can still be reported, and then delete it for both of you. Your copy of your data contains what you sent and received, never anyone else's settings.",
         },
         {
           kind: 'p',
@@ -334,7 +341,8 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           rows: [
             ['Providers matched to your request, before you pay', 'The service, description, photos (once you have picked a provider to negotiate with, only that provider, while the pick stands), urgency, city, an approximate pickup and destination (to about 1 km), the distance, the timing, the price you would like and any goods budget. Not your name or exact address'],
             ['The provider doing your errand, once you have paid', 'Your display name, the exact addresses and landmark notes, your access note while they are on the way, have arrived or are at work (we record each time they open it), and your messages and calls with them'],
-            ['The customer, if you are the provider', 'Your provider card (name, photo, trust level, verified badge, rating, jobs completed, vehicle type, business name and the date you joined), your live position during the job, and your messages and calls with them'],
+            ['The customer, if you are the provider', 'Your provider card (name, photo, trust level, verified badge, rating, jobs completed, vehicle type, business name and the date you joined), your live position during the job (anyone they give a trip link to sees it too), and your messages and calls with them'],
+            ['Anyone you give a trip link to', "The status of the errand, where it is going and the provider's position while they are on the way, have arrived or are working. No names, numbers or amounts. A link works for four hours at most, and stops when the job ends or when you stop sharing"],
             ['Suskii Meet members', 'Your Meet profile (Meet name, age, photos, bio, prompts, interests, the basics you add, your area name, a distance in whole kilometres and whether you are online), your statuses, and the messages you send them. See section 7'],
             ['People at a meet-up', 'Your Meet name, or your first name, if you host or join'],
             ['A business you work for or order for', 'The jobs, orders and vehicle assignments made through that business'],
@@ -352,11 +360,11 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           kind: 'table',
           head: ['Role', 'What they can see'],
           rows: [
-            ['Support agents', 'Your account and profile, your support tickets, the chat of a job your ticket names, SOS alerts in their countries, and the mobile number on your account while an SOS alert you raised is open. They can also find your account by the number you give them. Never your location history or trusted contacts'],
+            ['Support agents', 'Your account and profile, your support tickets, the chat of a job your ticket names, reports about an errand or a meet-up with what they are about, SOS alerts in their countries, and the mobile number on your account while an SOS alert you raised is open, or while a paid errand of yours has stopped moving or its payment is being disputed at the bank. They can also find your account by the number you give them. Never your location history or trusted contacts'],
             ['Verification officers', 'Provider and business documents in their countries, through links that expire within 5 minutes. Every view is logged first, and nobody can check their own documents'],
             ['Dispute officers', 'The records of a job under dispute, including its location trail and the evidence both sides added, when they had no part in the job'],
-            ['Finance officers', 'Payments, payouts and withdrawals'],
-            ['Meet moderators', 'Reported Meet content and the evidence copied with each report'],
+            ['Finance officers', 'Payments, payouts and withdrawals, and your full payout account number while they pay you by hand or check the account'],
+            ['Meet moderators', 'Reported Meet content and the evidence copied with each report, photos and texts that wait for a check, and verification selfies'],
             ['Country administrators', 'Verification, support and SOS work for their countries, and adding people and businesses there'],
             ['Super administrators', 'What is needed to run the whole platform'],
           ],
@@ -374,10 +382,11 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           head: ['Company', 'What it does for us', 'What it receives'],
           rows: [
             ['Supabase', 'Hosts our database, sign-in, file storage, real-time messaging and server functions', 'Everything described in this policy'],
-            ['Google Cloud', 'Runs the Ask Suskii model (Vertex AI), our payout relay and our backup jobs; keeps our backups and a protected backup copy of our encryption keys; checks that Suskii and the SOS alarm are working, with alerts that carry no personal data; and looks up addresses', 'Ask Suskii messages after numbers are removed, the request so far, and short descriptions of your recent requests when you ask about them; payout instructions; database backups; your position when you ask for an address'],
+            ['Google Cloud', 'Runs the Ask Suskii model (Vertex AI), our payout relay and our backup jobs; keeps our backups and a protected backup copy of our encryption keys; checks that Suskii and the SOS alarm are working, with alerts that carry no personal data; looks up addresses; and checks Suskii Meet photos for nudity and violence (Google Cloud Vision)', 'Ask Suskii messages after numbers are removed, the request so far, and short descriptions of your recent requests when you ask about them; payout instructions; database backups; the position or the address you look up; and the photos you upload to Suskii Meet, without their hidden data, your name or your account number'],
             ['Google Maps Platform', 'Shows maps in the app and the web app', 'Your IP address and the map area you view'],
             ['Firebase Cloud Messaging (Google)', 'Delivers push notifications', 'Your push token and a notification that names nothing: our name, a general line and internal reference numbers'],
             ['Flutterwave', 'Card, bank and mobile money payments, refunds, payouts and bank account name checks', "The amount, references and your email address (or one made from your Suskii account number), what you enter on its page, and providers' payout details"],
+            ['The bank or mobile money operator that carries a payout we send by hand', 'Pays the provider', "The provider's account number, bank or operator, account name and the amount"],
             ['Google Play', 'Distributes the app, and takes payment for Suskii Meet plans and boosts', "Google's own data about your download and purchases"],
             ['RevenueCat', 'Keeps track of Suskii Meet subscriptions and boosts', 'A random customer reference and the Meet plans and boosts you buy through Google Play, with technical details of the app and device. Never your name, email address or phone number'],
             ['LiveKit', 'Connects in-app calls', 'The sound of a call while it happens (never recorded), your Suskii account ID for the call, and your IP address'],
@@ -405,7 +414,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: "Our database, files and backups are stored in London, United Kingdom, in Supabase's eu-west-2 region and Google Cloud's europe-west2 region. Our server functions may first run in a data centre near you before your data reaches London. Our websites are served from Cloudflare's network, which answers each visitor from a data centre near them. Ask Suskii's requests go to Google's Vertex AI in London, or to Google's global service when London is unavailable, which may process them in another country. In-app calls pass through LiveKit's servers while they happen and are not stored. Some of the companies in section 8 are based in the United States and may access data from there.",
+          text: "Our database, files and backups are stored in London, United Kingdom, in Supabase's eu-west-2 region and Google Cloud's europe-west2 region. Our server functions may first run in a data centre near you before your data reaches London. Our websites are served from Cloudflare's network, which answers each visitor from a data centre near them. Ask Suskii's requests go to Google's Vertex AI in London, or to Google's global service when London is unavailable, which may process them in another country. Google may also process the check of your Suskii Meet photos in another country. In-app calls pass through LiveKit's servers while they happen and are not stored. Some of the companies in section 8 are based in the United States and may access data from there.",
         },
         {
           kind: 'p',
@@ -441,10 +450,11 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['Ask Suskii conversations, including the draft request', '1 year', 'The start of the conversation'],
             ['Ask Suskii usage counts, with no message text', '400 days', 'The message'],
             ['Suskii Meet chats', '30 days', 'The chat closing: an unmatch, a block, or either person deleting their Meet profile'],
-            ['Evidence copied with a Suskii Meet report', '90 days, or longer when the law or an authority requires it', 'The report being closed'],
+            ['Evidence copied with a Suskii Meet report, and the words of a bio or an answer that says its author is under 18', '90 days, or longer when the law or an authority requires it', 'The report or the review being closed'],
             ['Suskii Meet verification selfie', '30 days, or until an open under-18 or child safety report about you is closed, if that is later', 'The verification decision'],
             ['Suskii Meet safety records (blocked messages and warnings) and messaging pauses', '3 months', 'The event, or the end of the pause'],
-            ['A refused under-18 Suskii Meet sign-up: a scrambled record of the phone, never the date of birth', '1 year', 'The refusal'],
+            ['A note that Suskii Meet refused an account because of an under-18 date of birth, and when, never the date itself', 'Until the account gives a date of birth again, which it can do after 30 days. If it never does, no fixed period yet', 'The refusal'],
+            ['The phones of an account our staff found to belong to someone under 18: a scrambled record, never the date of birth', '1 year', "Our staff's decision"],
             ['Suskii Meet daily suggestions and daily question answers', '7 days', 'The day'],
             ['Suskii Meet profile visits, view counts, winks and pokes', '30 days', 'The day, or the visit'],
             ['Suskii Meet statuses', 'Until they expire or you remove them, then deleted a day later, unless a report about them is still open', 'The status ending'],
@@ -477,7 +487,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             'Staff tools need two-factor sign-in, and staff see only what their role and country need. What staff do is recorded in a log that cannot be edited or deleted.',
             'Push notifications never show a name, an amount or a message, and crash reports are stripped of your identity before they leave the app.',
             "On Android, screens that show your wallet, your payout accounts, or other people's Suskii Meet photos and messages block screenshots and screen recording.",
-            'We check that payment notices really come from Flutterwave before acting on them, and payouts are sent only from one fixed server.',
+            'We check that payment notices really come from Flutterwave before acting on them. Payouts through Flutterwave are sent only from one fixed server, and one we send by hand is recorded with who sent it.',
           ],
         },
       ],
@@ -557,9 +567,9 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           kind: 'list',
           ordered: true,
           items: [
-            'You are signed out on every device straight away.',
+            'You are signed out on every device straight away. The meet-ups you host that have not ended yet are cancelled at once and the people going are told. They stay cancelled if you keep your account.',
             'For 30 days you can change your mind by signing in again and choosing Keep my account.',
-            'After 30 days we erase your name, profile photo, email address, mobile number and other contact details, your password and Google sign-in, your sessions, trusted contacts, saved places and access notes, favourites, your Ask Suskii history, and the meet-ups you host (people going are told) and those you joined. Your Suskii Meet profile is erased as section 7 describes. The account can never be signed in to again.',
+            'After 30 days we erase your name, profile photo, email address, mobile number and other contact details, your password and Google sign-in, your sessions, trusted contacts, saved places and access notes, favourites, your Ask Suskii history, and the meet-ups you hosted and those you joined. Your Suskii Meet profile is erased as section 7 describes. The account can never be signed in to again.',
             'Some records stay, without your contact details, for the periods in section 10: records of jobs you took part in (requests, payments, refunds, payouts, messages, call records, proofs and ratings), provider verification records, your provider profile, your vehicles, your payout accounts (stored encrypted), the last position recorded while you were online as a provider, disputes and support tickets, referral records, device and consent records, and Suskii Meet safety records. Dispute evidence is erased 180 days after the dispute ends, even if your account is deleted sooner. The location trail of your jobs is deleted on its usual schedule.',
             'Copies in our backups disappear as the backups expire.',
           ],
@@ -575,7 +585,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: 'Suskii is for adults: you must be 18 or older to use it, as a customer, a provider or a Suskii Meet member. We do not knowingly collect personal data from anyone under 18; if we learn that we have, we delete the account. Suskii Meet asks for your date of birth and refuses anyone under 18.',
+          text: 'Suskii is for adults: you must be 18 or older to use it, as a customer, a provider or a Suskii Meet member. We do not knowingly collect personal data from anyone under 18. If our staff learn that an account belongs to someone under 18, we close it and delete its data. A date of birth typed into Suskii Meet that shows under 18 only closes Suskii Meet for that account for 30 days.',
         },
         {
           kind: 'p',

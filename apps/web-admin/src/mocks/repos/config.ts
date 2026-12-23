@@ -3,6 +3,7 @@
 // analytics series, the append-only audit log, and the read-only AI Admin
 // Assistant.
 
+import { approvalsLeft, reviewBar } from '../../lib/configReview';
 import { sleep } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type {
@@ -74,6 +75,9 @@ export class MockConfigRepository extends MockRepo {
           proposedByAdminId: admin.id,
           proposedAt: this.now(),
           status: 'proposed',
+          // private.config_change_levels: a rate takes two people, a flag one.
+          approvalsRequired: input.target === 'commission' ? 2 : 1,
+          approverIds: [],
         };
         this.db.configChanges[change.id] = change;
         this.audit('config.propose', `${input.target}/${input.targetKey}`, input.summary);
@@ -82,22 +86,24 @@ export class MockConfigRepository extends MockRepo {
     );
   }
 
-  /**
-   * Approve a proposed change. Must be a different admin than the proposer
-   * (same admin → ERR_INVALID_STATE). Applies the change on approval.
-   */
+  /** review_config_change's checks. */
+  private changeToDecide(changeId: string, adminId: string, approve: boolean): ConfigChange {
+    const change = this.db.configChanges[changeId];
+    if (!change) throw new AppError(ErrorCodes.unknown);
+    if (change.status !== 'proposed') throw new AppError(ErrorCodes.alreadyReviewed);
+    if (reviewBar(change, adminId, approve)) throw new AppError(ErrorCodes.permissionDenied);
+    return change;
+  }
+
+  /** Approves a proposed change, which applies with the last approval it needs. */
   async approveChange(changeId: string, idempotencyKey: string): Promise<ConfigChange> {
     await this.gate();
     const admin = this.requireSensitive('config.approve');
     return this.idempotent(`config.approve:${changeId}`, idempotencyKey, '', () => {
-      const change = this.db.configChanges[changeId];
-      if (!change) throw new AppError(ErrorCodes.unknown);
-      if (change.status !== 'proposed') throw new AppError(ErrorCodes.alreadyReviewed);
-      if (change.proposedByAdminId === admin.id) {
-        throw new AppError(ErrorCodes.invalidState, {
-          details: 'approver must differ from proposer',
-        });
-      }
+      const change = this.changeToDecide(changeId, admin.id, true);
+      const last = approvalsLeft(change) === 1;
+      change.approverIds = [...(change.approverIds ?? []), admin.id];
+      if (!last) return change;
       change.status = 'approved';
       change.decidedByAdminId = admin.id;
       change.decidedAt = this.now();
@@ -115,9 +121,7 @@ export class MockConfigRepository extends MockRepo {
     await this.gate();
     const admin = this.requireSensitive('config.approve');
     return this.idempotent(`config.reject:${changeId}`, idempotencyKey, reason, () => {
-      const change = this.db.configChanges[changeId];
-      if (!change) throw new AppError(ErrorCodes.unknown);
-      if (change.status !== 'proposed') throw new AppError(ErrorCodes.alreadyReviewed);
+      const change = this.changeToDecide(changeId, admin.id, false);
       change.status = 'rejected';
       change.decidedByAdminId = admin.id;
       change.decidedAt = this.now();

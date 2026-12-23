@@ -5,15 +5,17 @@
 //
 // Money is one row per country AND currency, so nothing here ever adds NGN to RWF.
 
+import {
+  heldPayoutId,
+  problemBar,
+  type PaymentProblemKind,
+  type ProblemPlace,
+} from '../../lib/paymentProblems';
 import { AppError } from '../errors';
-import type { Money } from '../types';
+import type { AdminUser, Money } from '../types';
 import { MockRepo } from './base';
 
-export type PaymentExceptionKind =
-  | 'late_capture'
-  | 'amount_mismatch'
-  | 'currency_mismatch'
-  | 'unknown_reference';
+export type PaymentExceptionKind = PaymentProblemKind;
 
 /**
  * One (country, currency) cell of admin_finance_summary. Amounts in minor units, each one the
@@ -64,6 +66,8 @@ export interface PaymentException {
   /** A kind this console does not know yet arrives as-is rather than being dropped. */
   kind: PaymentExceptionKind | (string & {});
   amount?: Money;
+  /** Missing on a resolved one, and when it could not be read. */
+  place?: ProblemPlace;
   detail: Record<string, unknown>;
   createdAt: Date;
   resolvedAt?: Date;
@@ -151,13 +155,68 @@ function seedExceptions(): PaymentException[] {
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
   return [
     {
+      id: '7',
+      gateway: 'flutterwave',
+      reference: 'payout:payout-demo-1',
+      kind: 'payout_held',
+      amount: m(495_000, 'NGN'),
+      place: { kind: 'yours', country: 'NG' },
+      detail: { payout_id: 'payout-demo-1', reason: 'gateway_insufficient_balance' },
+      createdAt: hoursAgo(1),
+    },
+    {
+      id: '6',
+      paymentId: 'pay-ng-0201',
+      gateway: 'flutterwave',
+      reference: 'SKE-PAY-5C81D0',
+      kind: 'chargeback_needs_review',
+      amount: m(860_000, 'NGN'),
+      place: { kind: 'yours', country: 'NG' },
+      detail: {
+        request_id: 'job-9',
+        payment_kind: 'job',
+        reason_key: 'ERR_CHARGEBACK_NEEDS_REVIEW',
+        why: 'the job carries goods money',
+        chargeback_reason: 'customer_disputed',
+      },
+      createdAt: hoursAgo(4),
+    },
+    {
+      id: '5',
+      paymentId: 'pay-ng-0198',
+      gateway: 'flutterwave',
+      reference: 'refund:rf-demo-2',
+      kind: 'refund_failed',
+      amount: m(275_000, 'NGN'),
+      place: { kind: 'yours', country: 'NG' },
+      detail: {
+        refund_id: 'rf-demo-2',
+        reason: 'gateway_not_enabled',
+        charge_id: '900102',
+        charge_reference: 'SKE-PAY-31E7A9',
+      },
+      createdAt: hoursAgo(8),
+    },
+    {
+      id: '4',
+      paymentId: 'pay-ng-0196',
+      gateway: 'flutterwave',
+      reference: 'SKE-PAY-88F2C3',
+      kind: 'late_capture',
+      amount: m(577_500, 'NGN'),
+      place: { kind: 'yours', country: 'NG' },
+      detail: { status: 'held', charge_id: '900099', recorded_charge_id: '900098' },
+      createdAt: hoursAgo(12),
+    },
+    {
       id: '3',
       paymentId: 'pay-ng-0193',
       gateway: 'flutterwave',
       reference: 'SKE-PAY-7F3A21',
       kind: 'late_capture',
       amount: m(1_250_000, 'NGN'),
-      detail: { expired_at: hoursAgo(30).toISOString() },
+      place: { kind: 'yours', country: 'NG' },
+      detail: { status: 'refunded' },
       createdAt: hoursAgo(26),
     },
     {
@@ -167,7 +226,8 @@ function seedExceptions(): PaymentException[] {
       reference: 'SKE-PAY-19BC04',
       kind: 'amount_mismatch',
       amount: m(9_000, 'RWF'),
-      detail: { expected_minor: 12_000 },
+      place: { kind: 'yours', country: 'RW' },
+      detail: { expected: 12_000 },
       createdAt: hoursAgo(50),
     },
     {
@@ -202,8 +262,22 @@ export class MockFinanceRepository extends MockRepo {
 
   async listPaymentExceptions(): Promise<PaymentException[]> {
     await this.gate();
-    this.requirePermission('payments.read');
-    return this.exceptions.map((e) => ({ ...e }));
+    const admin = this.requirePermission('payments.read');
+    return this.exceptions.map((e) => ({
+      ...e,
+      place: e.resolvedAt ? undefined : this.placeFor(admin, e),
+    }));
+  }
+
+  /** As row security shows it: what is outside this person's countries is not theirs. */
+  private placeFor(admin: AdminUser, { place }: PaymentException): ProblemPlace {
+    if (place?.kind !== 'yours') return { kind: 'nowhere' };
+    return this.inScope(admin, place.country ?? '') ? place : { kind: 'elsewhere' };
+  }
+
+  /** The server gives one answer for a problem that is gone and one outside the caller's countries. */
+  private barred(admin: AdminUser, row: PaymentException): boolean {
+    return problemBar(this.placeFor(admin, row), admin.countryScope ?? null) !== undefined;
   }
 
   async resolvePaymentException(exceptionId: string, resolution: string): Promise<boolean> {
@@ -214,11 +288,28 @@ export class MockFinanceRepository extends MockRepo {
       throw new AppError('ERR_INVALID_ARGUMENT');
     }
     const row = this.exceptions.find((e) => e.id === exceptionId && !e.resolvedAt);
-    if (!row) throw new AppError('ERR_PAYMENT_NOT_FOUND');
+    if (!row || this.barred(admin, row)) throw new AppError('ERR_PAYMENT_NOT_FOUND');
     row.resolvedAt = this.now();
     row.resolvedBy = admin.name;
     row.resolution = note;
     this.audit('payment_exception.resolved', `payment_exception/${exceptionId}`, note);
     return true;
+  }
+
+  async releasePayout(payoutId: string, note: string, idempotencyKey: string): Promise<void> {
+    await this.gate();
+    const admin = this.requireSensitive('payments.approve');
+    await this.idempotent('finance.releasePayout', idempotencyKey, payoutId, () => {
+      if (note.length < RESOLUTION_MIN || note.length > RESOLUTION_MAX) {
+        throw new AppError('ERR_INVALID_ARGUMENT');
+      }
+      const row = this.exceptions.find((e) => heldPayoutId(e.kind, e.detail) === payoutId);
+      if (!row || this.barred(admin, row)) throw new AppError('ERR_PAYOUT_NOT_FOUND');
+      if (row.resolvedAt) throw new AppError('ERR_ILLEGAL_TRANSITION');
+      row.resolvedAt = this.now();
+      row.resolvedBy = admin.name;
+      row.resolution = note;
+      this.audit('payout.released', `payouts/${payoutId}`, note);
+    });
   }
 }

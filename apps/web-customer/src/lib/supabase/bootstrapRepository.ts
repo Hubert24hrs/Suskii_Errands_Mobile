@@ -1,14 +1,16 @@
 // BootstrapRepository over Supabase: the cold-start payload from the
-// `get_bootstrap` RPC (anon-callable, so the pre-login country picker works)
+// `get_bootstrap` RPC (anon-callable, so a visitor's pages open)
 // plus the unread-notification count, and live notifications from the
 // `notifications` table (RLS scopes rows to the signed-in user). Mirrors
 // packages/suskii_data/lib/src/supabase/supabase_bootstrap_repository.dart.
 
+import { visitorCountry } from '@/lib/deviceCountry';
 import { syncServerClock } from '@/lib/serverClock';
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { AppBootstrap, AppNotification } from '@/mocks/types';
 import type { Unsubscribe } from '@/mocks/repos/base';
 
+import { bootstrapWithCountry } from './bootstrapCountry';
 import { SupabaseGateway, type Row } from './gateway';
 import {
   appNotificationFromRow,
@@ -34,13 +36,15 @@ export class SupabaseBootstrapRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
 
   async getBootstrap(): Promise<AppBootstrap> {
-    const payload = (await this.gateway.rpc('get_bootstrap')) as Row;
+    const start = await bootstrapWithCountry(
+      async (countryCode) =>
+        (await this.gateway.rpc('get_bootstrap', { p_country_code: countryCode })) as Row,
+      visitorCountry(),
+    );
+    if (start === null) throw new AppError(ErrorCodes.countryDisabled);
+    const { payload, closedCountry } = start;
     const config = (payload['remote_config'] as Row | null) ?? {};
-    const packMap = payload['country_pack'] as Row | null;
-    if (packMap == null) {
-      // No beta/live country for the caller's profile or hint.
-      throw new AppError(ErrorCodes.countryDisabled);
-    }
+    const packMap = payload['country_pack'] as Row;
     const cities = await this.gateway.selectList('cities', 'code, name', {
       column: 'country_code',
       value: packMap['code'] as string,
@@ -56,13 +60,16 @@ export class SupabaseBootstrapRepository {
         cities.map((row) => row['name'] as string),
         serviceAreasFromRows(cities),
       ),
+      openCountries: ((payload['countries'] as Row[] | null) ?? []).map((c) => c['code'] as string),
+      closedCountry,
       featureFlags: boolRecord(payload['feature_flags']),
       voiceLanguages: boolRecord(config['voice_languages']),
       minSupportedAppVersion:
         (payload['min_supported_app_version'] as string | null) ?? '0.0.0',
-      unreadNotifications: await this.gateway.countRows('notifications', {
-        isNullColumn: 'read_at',
-      }),
+      // A visitor has no notifications, and the server refuses them the question.
+      unreadNotifications: (await this.gateway.currentAuthUserId())
+        ? await this.gateway.countRows('notifications', { isNullColumn: 'read_at' })
+        : 0,
       floatAutoApproveHours:
         typeof config['float_auto_approve_hours'] === 'number'
           ? config['float_auto_approve_hours']

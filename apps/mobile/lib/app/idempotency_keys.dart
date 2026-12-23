@@ -7,9 +7,10 @@ import 'package:suskii_core/suskii_core.dart';
 /// reach it: keys belong to a session, and a second person on the same handset
 /// must not inherit a key that would replay the first person's action.
 ///
-/// Use it where a screen cannot hold the key itself — a `ConsumerWidget`, or an
-/// action fired from a dialog. A screen with State should keep a `String?`
-/// field instead, which is what `WithdrawSheet` does.
+/// Use it where a screen cannot hold the key itself — a `ConsumerWidget`, an
+/// action fired from a dialog, or a sheet that may be opened again for the same
+/// thing, as `WithdrawSheet` is. A screen with State that stays should keep an
+/// [IntentKey] field instead.
 ///
 /// ```dart
 /// final keys = ref.read(idempotencyKeysProvider);

@@ -233,6 +233,102 @@ void main() {
     );
   });
 
+  for (final (String name, ThemeData theme) in <(String, ThemeData)>[
+    ('dark', SAppTheme.dark()),
+    ('light', SAppTheme.light()),
+  ]) {
+    testWidgets('the words in place of the message box can be read, $name', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: SQuickReplyBar(
+              hintText: 'Say hi',
+              sendLabel: 'Send',
+              onSend: (_) {},
+              enabled: false,
+              disabledText: 'This chat has ended.',
+            ),
+          ),
+        ),
+      );
+      final words = find.text('This chat has ended.');
+      final box = tester.widget<Container>(
+        find.ancestor(of: words, matching: find.byType(Container)).first,
+      );
+      expect(
+        contrast(
+          tester.widget<Text>(words).style!.color!,
+          (box.decoration! as BoxDecoration).color!,
+        ),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+
+    testWidgets('small print in Meet can be read, $name', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: ListView(
+              children: const <Widget>[
+                SChatTile(
+                  photoPath: 'p/1.jpg',
+                  name: 'Kofi',
+                  preview: 'Say hi within 24 hours',
+                  timeLabel: '14:20',
+                ),
+                SChatBubble(mine: true, text: 'Hello', seenLabel: 'Seen'),
+                SGameCard(
+                  title: 'This or that',
+                  prompt: 'Tea or coffee?',
+                  statusLine: 'Waiting for Kofi',
+                ),
+                SSafetyTipCard(title: 'Stay safe', body: 'Never send money.'),
+                Row(
+                  children: <Widget>[
+                    SVisibleToggle(
+                      visible: false,
+                      visibleLabel: 'Visible',
+                      hiddenLabel: 'Hidden',
+                    ),
+                  ],
+                ),
+                STicketCard(
+                  day: '24',
+                  month: 'Dec',
+                  title: 'Book club',
+                  when: 'Thu, 10:00 AM',
+                  where: 'Victoria Island',
+                  goingLabel: '6 going',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final m = tester.element(find.byType(STicketCard)).meetColors;
+      for (final (String words, Color under) in <(String, Color)>[
+        ('Say hi within 24 hours', m.background),
+        ('14:20', m.background),
+        ('Seen', m.background),
+        ('Waiting for Kofi', m.surface),
+        ('Never send money.', m.surface),
+        ('Hidden', m.bubbleTheirs),
+        ('Thu, 10:00 AM', m.surface),
+        ('Victoria Island', m.surface),
+      ]) {
+        expect(
+          contrast(tester.widget<Text>(find.text(words)).style!.color!, under),
+          greaterThanOrEqualTo(4.5),
+          reason: words,
+        );
+      }
+    });
+  }
+
   test('every text-status background carries white text at AA', () {
     for (final pair in MeetColors.dark.statusBackgrounds) {
       for (final stop in pair) {

@@ -4,15 +4,21 @@
 // Pick a point by moving the map under a fixed pin; blurred "providers near
 // you" areas are drawn as circles, never providers (ADR-0022). Without a Maps
 // key it shows a location card instead: "use my location" still sets the
-// point, which is what matching needs. Mirrors apps/mobile/lib/app/maps.dart.
+// point, which is what matching needs. With `showSearch` a box above it finds a
+// typed address and puts the pin there, so a pin needs no location permission
+// and no Maps key. Mirrors apps/mobile/lib/app/maps.dart.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { googleMapsApiKey, loadGoogleMaps } from '@/lib/maps';
-import { lastKnownIfGranted, lookUpMyAddress } from '@/lib/addressLookup';
-import { bootstrapRepository, placesRepository } from '@/lib/repositories';
-import type { GeoPoint, NearbyArea } from '@/mocks/types';
+import { POSITION_LIMIT_MS, browserPosition, lastKnownIfGranted } from '@/lib/addressLookup';
+import { MAX_ADDRESS_SEARCH, MIN_ADDRESS_SEARCH, addressSearchText } from '@/lib/addressSearch';
+import { FALLBACK_COUNTRY } from '@/lib/deviceCountry';
+import { ADDRESS_LIMIT_MS, PinAddressLookup, metresBetween } from '@/lib/pinAddressLookup';
+import { AppError, ErrorCodes, bootstrapRepository, isAppError, placesRepository } from '@/lib/repositories';
+import type { FoundAddress, GeoPoint, NearbyArea } from '@/mocks/types';
+import { useIsVisitor } from './Session';
 
 /**
  * Where the map opens when nothing better is known (no point, no saved home,
@@ -47,31 +53,41 @@ export function pinCountsAsChosen(chosen: boolean, startCentre: GeoPoint, target
   return chosen || metresBetween(startCentre, target) > toleranceMetres;
 }
 
-/** How long the map must rest before the pin's address is looked up. */
-export const ADDRESS_DEBOUNCE_MS = 1200;
-/** Smaller moves keep the address the pin already has. */
-export const ADDRESS_MIN_MOVE_METRES = 25;
+/**
+ * As near as this, the pin keeps an address that was searched for while it is moved to the right
+ * door: looking that spot up would put a neighbour's number over the one the customer typed.
+ */
+const FOUND_ADDRESS_METRES = 150;
 
-/** Metres between two points; equirectangular, exact enough for tens of metres. */
-export function metresBetween(a: GeoPoint, b: GeoPoint): number {
-  const rad = Math.PI / 180;
-  const x = (b.longitude - a.longitude) * rad * Math.cos(((a.latitude + b.latitude) / 2) * rad);
-  const y = (b.latitude - a.latitude) * rad;
-  return 6_371_000 * Math.sqrt(x * x + y * y);
-}
+const NO_AREAS: NearbyArea[] = [];
 
 export function PickupMap({
   dict,
+  words = dict.map.pickup,
   point,
-  areas,
+  areas = NO_AREAS,
   onChange,
   onAddress,
+  onFound,
+  onWaiting,
+  onNoAddress,
+  showSearch = false,
+  offerMyLocation = true,
   startFromLastKnown = false,
 }: {
   dict: Dictionary;
+  /** What the pin stands for, when that is not the pickup. */
+  words?: { set: string; needed: string; hint: string; notSet: string };
   point?: GeoPoint;
-  areas: NearbyArea[];
+  areas?: NearbyArea[];
   onChange: (point: GeoPoint) => void;
+  /**
+   * Whether to show the address search. It asks only when the customer presses search: half an
+   * address can match another place, and every ask spends their hourly allowance.
+   */
+  showSearch?: boolean;
+  /** Whether "Use my location" is there. Not for a place everybody can see. */
+  offerMyLocation?: boolean;
   /**
    * With no point, start from the browser's position when location is already
    * allowed (never prompts), and report it as the pin. Callers set it once they
@@ -85,6 +101,19 @@ export function PickupMap({
    * decides whether to use it; a typed address is never overwritten.
    */
   onAddress?: (label: string) => void;
+  /** The address a search found. Without it, the address goes to `onAddress` like any other. */
+  onFound?: (label: string) => void;
+  /**
+   * Whether the pin's address, a place searched for or the browser's position is on its way, for a
+   * page that sends the pin and its address together: until then what it has is about the spot before.
+   * An address or a search takes ten seconds at most, a position twenty.
+   */
+  onWaiting?: (waiting: boolean) => void;
+  /**
+   * The pin is set and no address was found there; `left` when the pin is not where its last one
+   * was, which is then not its address any more. Only with `onAddress`.
+   */
+  onNoAddress?: (left: boolean) => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
@@ -95,10 +124,31 @@ export function PickupMap({
   onChangeRef.current = onChange;
   const onAddressRef = useRef(onAddress);
   onAddressRef.current = onAddress;
-  // Where the address shown was last looked up (or given from outside).
-  const addressedAt = useRef<GeoPoint | undefined>(point);
-  const addressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const addressRequest = useRef(0);
+  const onWaitingRef = useRef(onWaiting);
+  onWaitingRef.current = onWaiting;
+  const onNoAddressRef = useRef(onNoAddress);
+  onNoAddressRef.current = onNoAddress;
+  const [finding, setFinding] = useState(false);
+  const waitingFor = useRef({ address: false, search: false, position: false });
+  const waitFor = (what: 'address' | 'search' | 'position', on: boolean) => {
+    waitingFor.current[what] = on;
+    onWaitingRef.current?.(Object.values(waitingFor.current).includes(true));
+  };
+  const [address] = useState(
+    () =>
+      new PinAddressLookup({
+        lookUp: (p) => placesRepository.reverseGeocode(p, document.documentElement.lang || undefined),
+        onAddress: (label) => onAddressRef.current?.(label),
+        onNothing: (left) => onNoAddressRef.current?.(left),
+        onWaiting: (waiting) => {
+          setFinding(waiting);
+          waitFor('address', waiting);
+        },
+      }),
+  );
+  // The point this map reported last. Any other was given from outside, and comes with its own
+  // address.
+  const reported = useRef<GeoPoint | undefined>(undefined);
   // Whether the pin is somewhere somebody chose: a point given from outside,
   // the browser's position, or the customer dragging the map. Until then the
   // map sits on the default centre and reports nothing.
@@ -111,41 +161,61 @@ export function PickupMap({
   const touched = useRef(false);
   const triedLastKnown = useRef(false);
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
+  const isVisitor = useIsVisitor();
+  const searchId = useId();
+  const [searchText, setSearchText] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchNote, setSearchNote] = useState<{ text: string; failed: boolean }>();
+  // The search or location the pin is waiting for. An answer to any other comes too late: the
+  // customer has placed the pin another way since.
+  const placing = useRef(0);
 
-  const lookUpAddress = async (p: GeoPoint) => {
-    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-    const request = ++addressRequest.current;
-    addressedAt.current = p;
-    let label: string | null = null;
-    try {
-      label = await placesRepository.reverseGeocode(p, document.documentElement.lang || undefined);
-    } catch {
-      // No geocoder, the allowance spent or no network: the customer types.
-    }
-    if (request !== addressRequest.current) return;
-    if (label) onAddressRef.current?.(label);
+  const setSearchOn = (on: boolean) => {
+    setSearching(on);
+    waitFor('search', on);
+  };
+
+  /** Each way of placing the pin takes over from the one before it. */
+  const takeOver = () => {
+    setSearchOn(false);
+    setSearchNote(undefined);
+    setLocating(false);
+    waitFor('position', false);
+    setFailed(false);
+    return ++placing.current;
+  };
+
+  const report = (p: GeoPoint) => {
+    chosen.current = true;
+    reported.current = p;
+    onChangeRef.current(p);
+  };
+
+  /** Puts the pin where a search or the browser says. */
+  const place = (p: GeoPoint) => {
+    report(p);
+    map.current?.panTo({ lat: p.latitude, lng: p.longitude });
+    map.current?.setZoom(16);
   };
 
   const pinSettled = (p: GeoPoint) => {
     const start = startCentre.current;
     if (start && !pinCountsAsChosen(touched.current || startIsPin.current, start, p)) return;
-    chosen.current = true;
-    onChangeRef.current(p);
-    if (!onAddressRef.current) return;
-    const last = addressedAt.current;
-    if (last && metresBetween(last, p) < ADDRESS_MIN_MOVE_METRES) return;
-    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-    addressTimer.current = setTimeout(() => void lookUpAddress(p), ADDRESS_DEBOUNCE_MS);
+    report(p);
+    if (onAddressRef.current) address.settled(p);
   };
   const pinSettledRef = useRef(pinSettled);
   pinSettledRef.current = pinSettled;
 
   useEffect(
     () => () => {
-      if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-      addressRequest.current++;
+      placing.current++;
+      waitingFor.current = { address: false, search: false, position: false };
+      address.mark(undefined);
+      // A page that closes this map in the middle of a search would wait for good.
+      onWaitingRef.current?.(false);
     },
-    [],
+    [address],
   );
   const [locating, setLocating] = useState(false);
   const [failed, setFailed] = useState<'denied' | 'off' | 'unavailable' | false>(false);
@@ -175,6 +245,7 @@ export function PickupMap({
         m.addListener('dragstart', () => {
           chosen.current = true;
           touched.current = true;
+          takeOver();
         });
         m.addListener('idle', () => {
           const c = m.getCenter();
@@ -210,16 +281,15 @@ export function PickupMap({
   }, [areas]);
 
   useEffect(() => {
-    if (point) chosen.current = true;
+    if (!point) return;
+    chosen.current = true;
     const m = map.current;
-    if (!m || !point) return;
-    const c = m.getCenter();
+    const c = m?.getCenter();
     if (c && Math.abs(c.lat() - point.latitude) < 1e-5 && Math.abs(c.lng() - point.longitude) < 1e-5) return;
-    // A point given from outside comes with its own address.
-    addressedAt.current = point;
-    m.panTo({ lat: point.latitude, lng: point.longitude });
-    m.setZoom(16);
-  }, [point]);
+    if (point !== reported.current) address.mark(point);
+    m?.panTo({ lat: point.latitude, lng: point.longitude });
+    m?.setZoom(16);
+  }, [point, address]);
 
   // The browser's position, once, when nothing better is set and location is
   // already allowed. Never prompts.
@@ -229,11 +299,8 @@ export function PickupMap({
     let cancelled = false;
     void lastKnownIfGranted().then((p) => {
       if (cancelled || !p || pointRef.current !== undefined || chosen.current) return;
-      chosen.current = true;
-      onChangeRef.current(p);
-      map.current?.panTo({ lat: p.latitude, lng: p.longitude });
-      map.current?.setZoom(16);
-      if (onAddressRef.current) void lookUpAddress(p);
+      place(p);
+      if (onAddressRef.current) void address.now(p);
     });
     return () => {
       cancelled = true;
@@ -244,26 +311,122 @@ export function PickupMap({
   }, [startFromLastKnown, point]);
 
   async function useMyLocation() {
+    const run = takeOver();
     setLocating(true);
-    setFailed(false);
-    const lookup = await lookUpMyAddress(document.documentElement.lang || undefined);
+    waitFor('position', true);
+    // A browser's question that nobody answers never ends. A late answer still sets the pin.
+    const limit = setTimeout(() => {
+      if (run === placing.current) waitFor('position', false);
+    }, POSITION_LIMIT_MS);
+    const { point: p, denied, off } = await browserPosition();
+    clearTimeout(limit);
+    if (run !== placing.current) return;
     setLocating(false);
-    const p = lookup.point;
-    if (!p) {
-      setFailed(lookup.denied ? 'denied' : lookup.off ? 'off' : 'unavailable');
-      return;
+    if (p) {
+      place(p);
+      if (onAddressRef.current) void address.now(p);
+    } else {
+      setFailed(denied ? 'denied' : off ? 'off' : 'unavailable');
     }
-    addressedAt.current = p;
-    addressRequest.current++;
-    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-    chosen.current = true;
-    onChange(p);
-    if (lookup.label) onAddress?.(lookup.label);
-    map.current?.panTo({ lat: p.latitude, lng: p.longitude });
-    map.current?.setZoom(16);
+    // Its address, on its way by now, is waited for next.
+    waitFor('position', false);
   }
 
-  const locate = (
+  /** Finds the typed address and puts the pin there. When it finds nothing, or cannot look, it says
+   * so and the pin stays where it is. */
+  async function search() {
+    if (searching) return;
+    const run = takeOver();
+    const text = addressSearchText(searchText);
+    if (text.length < MIN_ADDRESS_SEARCH || isVisitor) {
+      setSearchNote({ text: isVisitor ? dict.map.searchSignIn : dict.map.searchTooShort, failed: true });
+      return;
+    }
+    setSearchOn(true);
+    let found: FoundAddress | null = null;
+    let problem = dict.map.searchNothing;
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    try {
+      found = await Promise.race([
+        placesRepository.searchAddress(text, {
+          countryCode: bootstrap.data?.countryPack.countryCode ?? FALLBACK_COUNTRY,
+          language: document.documentElement.lang || undefined,
+        }),
+        new Promise<never>((_, reject) => {
+          limit = setTimeout(() => reject(new AppError(ErrorCodes.network)), ADDRESS_LIMIT_MS);
+        }),
+      ]);
+    } catch (error) {
+      problem = isAppError(error, ErrorCodes.network)
+        ? dict.errors.ERR_NETWORK
+        : isAppError(error, ErrorCodes.rateLimited)
+          ? dict.map.searchTooMany
+          : dict.map.searchUnavailable;
+    }
+    clearTimeout(limit);
+    if (run !== placing.current) return;
+    setSearchOn(false);
+    if (!found) {
+      setSearchNote({ text: problem, failed: true });
+      return;
+    }
+    const { label } = found;
+    setSearchNote({ text: dict.map.searchFound.replace('{address}', () => label), failed: false });
+    address.mark(found.point, FOUND_ADDRESS_METRES);
+    place(found.point);
+    (onFound ?? onAddressRef.current)?.(label);
+  }
+
+  const searchBox = showSearch ? (
+    <div className="flex flex-col gap-xs">
+      <label htmlFor={searchId} className="text-label-large text-ink-primary dark:text-ink-dark-primary">
+        {dict.map.searchLabel}
+      </label>
+      <div className="flex gap-sm">
+        <input
+          id={searchId}
+          data-testid="map-search"
+          type="search"
+          enterKeyHint="search"
+          maxLength={MAX_ADDRESS_SEARCH}
+          placeholder={dict.map.searchHint}
+          value={searchText}
+          onChange={(e) => {
+            setSearchText(e.target.value);
+            setSearchNote(undefined);
+          }}
+          onKeyDown={(e) => {
+            // The map can sit inside a form, which this must not send.
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void search();
+          }}
+          className="min-w-0 flex-1 rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary"
+        />
+        <button
+          type="button"
+          data-testid="map-search-go"
+          disabled={searching}
+          onClick={() => void search()}
+          className="rounded-md border border-outline px-md py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+        >
+          {searching ? dict.map.searching : dict.map.searchGo}
+        </button>
+      </div>
+      {/* Read out as it changes: nothing else tells somebody who cannot see the map move. */}
+      <p
+        role="status"
+        data-testid="map-search-note"
+        className={`text-body-small ${
+          searchNote?.failed ? 'text-error dark:text-error-dark' : 'text-ink-secondary dark:text-ink-dark-secondary'
+        }`}
+      >
+        {searchNote?.text}
+      </p>
+    </div>
+  ) : null;
+
+  const locate = offerMyLocation ? (
     <button
       type="button"
       onClick={() => void useMyLocation()}
@@ -271,9 +434,19 @@ export function PickupMap({
       data-testid="map-use-my-location"
       className="w-fit rounded-md border border-outline px-md py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
     >
-      {dict.map.useMyLocation}
+      {locating ? dict.map.locating : dict.map.useMyLocation}
     </button>
-  );
+  ) : null;
+
+  const locationProblem = failed ? (
+    <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
+      {failed === 'denied'
+        ? dict.map.locationDenied
+        : failed === 'off'
+          ? dict.map.locationOff
+          : dict.map.locationFailed}
+    </p>
+  ) : null;
 
   if (!googleMapsApiKey || mapError) {
     return (
@@ -282,25 +455,19 @@ export function PickupMap({
         className="flex flex-col gap-sm rounded-md border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised"
       >
         <p className="text-title-small text-ink-primary dark:text-ink-dark-primary">
-          {point ? `📍 ${dict.map.pickupSet}` : dict.map.pickupNeeded}
+          {point ? `📍 ${words.set}` : words.needed}
         </p>
         <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{dict.map.unavailable}</p>
+        {searchBox}
         {locate}
-        {failed ? (
-          <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
-            {failed === 'denied'
-            ? dict.address.denied
-            : failed === 'off'
-              ? dict.map.locationOff
-              : dict.map.locationFailed}
-          </p>
-        ) : null}
+        {locationProblem}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-sm">
+      {searchBox}
       <div className="relative h-64 overflow-hidden rounded-md border border-outline dark:border-outline-dark">
         <div ref={el} className="h-full w-full" data-testid="map-google" />
         {/* The pin stays in the middle; the map moves under it. */}
@@ -312,22 +479,16 @@ export function PickupMap({
         </span>
       </div>
       {point ? (
-        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{dict.map.pickupHint}</p>
+        <p data-testid="map-hint" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {finding ? dict.map.findingAddress : words.hint}
+        </p>
       ) : (
         <p data-testid="map-pin-not-set" className="text-body-small text-brand-primary">
-          {dict.map.pinNotSet}
+          {words.notSet}
         </p>
       )}
       {locate}
-      {failed ? (
-        <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
-          {failed === 'denied'
-            ? dict.address.denied
-            : failed === 'off'
-              ? dict.map.locationOff
-              : dict.map.locationFailed}
-        </p>
-      ) : null}
+      {locationProblem}
     </div>
   );
 }

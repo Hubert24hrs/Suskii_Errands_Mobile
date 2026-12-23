@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useDialog } from './useDialog';
 
 export function Drawer({
   open,
@@ -17,17 +18,7 @@ export function Drawer({
   wide?: boolean;
   children: ReactNode;
 }) {
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    panelRef.current?.focus();
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  const panelRef = useDialog(open, onClose);
 
   if (!open) return null;
 

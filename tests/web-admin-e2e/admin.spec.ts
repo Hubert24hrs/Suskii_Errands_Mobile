@@ -116,7 +116,7 @@ test('a customer account cannot get into the console at all', async ({ page }) =
   await expect(page.getByText('You do not have permission for this action.')).toBeVisible();
 });
 
-test('a verification officer opens the document through a 60-second link and approves the step', async ({ browser }) => {
+test('a verification officer looks at the document itself and approves the step under it', async ({ browser }) => {
   const s = seed();
   const page = await as(browser, 'verifier');
   await page.goto('/verification');
@@ -126,16 +126,15 @@ test('a verification officer opens the document through a 60-second link and app
   const drawer = page.getByRole('dialog', { name: s.kycCustomer.name });
   await drawer.getByRole('button', { name: 'View document' }).click();
   await stepUpIfAsked(page, 'verifier');
-  const link = drawer.getByText(/\/storage\/v1\/object\/sign\/kyc-docs\//);
-  await expect(link).toBeVisible();
-  // The link is a real signed URL for the uploaded file, and it works.
-  const url = (await link.textContent())!.trim();
-  const response = await page.request.get(url);
-  expect(response.status()).toBe(200);
-  expect(response.headers()['content-type']).toContain('image/png');
-  await drawer.getByRole('button', { name: 'Close' }).click();
+  // The uploaded file itself, out of the private bucket, and no address anybody could pass on.
+  const picture = drawer.getByTestId('verification-document').locator('img');
+  await expect(picture).toBeVisible();
+  await expect(picture).toHaveAttribute('src', /^blob:/);
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  await expect(drawer).not.toContainText('/storage/v1/');
 
-  await row.getByRole('button', { name: 'Approve' }).click();
+  await drawer.getByRole('button', { name: 'Approve' }).click();
+  await expect(drawer).toHaveCount(0);
   await expect(page.getByRole('row', { name: new RegExp(`${s.kycCustomer.name}.*Approved`) })).toBeVisible();
   // The customer's own view of the step: verified, by a person, through decide_kyc_step.
   const { data: user } = await service.auth.admin.getUserById(s.kycCustomer.id);

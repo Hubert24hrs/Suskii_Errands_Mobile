@@ -1,6 +1,6 @@
-// A verified provider who has not yet onboarded, and a customer whose plumbing request is
-// already published beside the provider in Lagos. Only what no client may do is done as
-// the service role: creating accounts and the verification verdict.
+// A new provider who has not set anything up, and a customer whose plumbing request is already
+// published beside the provider in Lagos. Only what no client may do is done as the service
+// role: creating accounts and the verification verdict.
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { writeFileSync } from 'node:fs';
@@ -67,12 +67,16 @@ export async function createUser(
   return id;
 }
 
-/** A provider the KYC vendor has already verified, not yet onboarded. */
+/** What staff do in the console once they have read the documents. */
+export async function approveProvider(id: string): Promise<void> {
+  await must('verify', client(SERVICE_KEY).from('profiles')
+    .update({ provider_verification: 'verified' }).eq('user_id', id));
+}
+
+/** A provider who has set nothing up and sent no documents. */
 export async function createProvider(email: string, name: string): Promise<string> {
-  const service = client(SERVICE_KEY);
   const id = await createUser(email, name, 'provider');
-  await must('verify', service.from('profiles').update({ provider_verification: 'verified' }).eq('user_id', id));
-  await must('provider', service.from('provider_profiles').insert({ user_id: id }));
+  await must('provider', client(SERVICE_KEY).from('provider_profiles').insert({ user_id: id }));
   return id;
 }
 

@@ -96,12 +96,7 @@ Future<TestApp> _signedIn(
   double textScale = 1,
   bool provider = false,
 }) async {
-  final app = await TestApp.pump(
-    tester,
-    themeMode: mode,
-    textScale: textScale,
-    prefs: const <String, Object>{'welcome_seen': true},
-  );
+  final app = await TestApp.pump(tester, themeMode: mode, textScale: textScale);
   await signInThroughUi(tester);
   if (provider) {
     await app.run(
@@ -165,7 +160,6 @@ void main() {
           tester,
           themeMode: mode,
           textScale: scale,
-          prefs: const <String, Object>{'welcome_seen': true},
         );
         final me = app.behavior.currentUserId;
         app.database.users[me] = app.database.users[me]!.copyWith(
@@ -187,7 +181,6 @@ void main() {
           tester,
           themeMode: mode,
           textScale: scale,
-          prefs: const <String, Object>{'welcome_seen': true},
         );
         final me = app.behavior.currentUserId;
         app.database.users[me] = app.database.users[me]!.copyWith(

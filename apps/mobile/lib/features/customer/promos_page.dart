@@ -9,6 +9,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/labels.dart';
 import '../../app/providers.dart';
 
 /// Promo campaigns (M5). Validity and discount math are server decisions —
@@ -25,7 +26,7 @@ class _PromosPageState extends ConsumerState<PromosPage> {
   bool _busy = false;
 
   /// One key per redeem intent: kept on failure so a retried apply replays.
-  String? _redeemKey;
+  final IntentKey _redeemKey = IntentKey();
 
   String _titleFor(AppLocalizations l10n, Promo promo) =>
       switch (promo.titleKey) {
@@ -46,11 +47,10 @@ class _PromosPageState extends ConsumerState<PromosPage> {
     if (code.isEmpty) return;
     setState(() => _busy = true);
     try {
-      _redeemKey ??= newIdempotencyKey();
       await ref
           .read(promoRepositoryProvider)
-          .redeemPromo(code, idempotencyKey: _redeemKey!);
-      _redeemKey = null;
+          .redeemPromo(code, idempotencyKey: _redeemKey.of(code));
+      _redeemKey.done();
       _code.clear();
       ref.invalidate(promosProvider);
       if (mounted) {
@@ -215,10 +215,7 @@ class _PromoCard extends StatelessWidget {
             ],
             const SizedBox(height: SSpacing.xs),
             Text(
-              l10n.promoExpiresAt(
-                MaterialLocalizations.of(context)
-                    .formatShortDate(promo.expiresAt),
-              ),
+              l10n.promoExpiresAt(localDate(context, promo.expiresAt)),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

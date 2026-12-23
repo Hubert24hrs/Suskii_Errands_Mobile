@@ -20,6 +20,7 @@ import type {
   VerificationStatus,
 } from '@/mocks/types';
 
+import { memberStatus } from '../directoryActions';
 import { SupabaseAdminRepo } from './base';
 import { SupabaseGateway, type Row } from './gateway';
 
@@ -31,7 +32,6 @@ type DirectoryEntity =
   | ManagedVehicle;
 
 const MIN_SEARCH = 4;
-const DAY_MS = 86_400_000;
 
 function suspensionOf(row: Row | null | undefined): SuspensionRecord | undefined {
   const until = SupabaseGateway.asOptionalTimestamp(row?.['suspended_until']);
@@ -197,15 +197,14 @@ export class SupabaseDirectoryRepository extends SupabaseAdminRepo {
     id: string,
     reason: string,
     idempotencyKey: string,
-    days = 30,
+    until: Date,
   ): Promise<DirectoryEntity> {
-    const until = new Date(Date.now() + days * DAY_MS).toISOString();
     if (kind === 'provider' || kind === 'worker') {
       await this.gw.rpc('suspend_provider', {
         p_idempotency_key: idempotencyKey,
         p_user_id: id,
         p_reason_key: reason,
-        p_until: until,
+        p_until: until.toISOString(),
       });
       return kind === 'provider' ? this.getProvider(id) : this.getWorker(id);
     }
@@ -214,7 +213,7 @@ export class SupabaseDirectoryRepository extends SupabaseAdminRepo {
         p_idempotency_key: idempotencyKey,
         p_organization_id: id,
         p_reason_key: reason,
-        p_until: until,
+        p_until: until.toISOString(),
       });
       return this.getBusiness(id);
     }
@@ -243,6 +242,21 @@ export class SupabaseDirectoryRepository extends SupabaseAdminRepo {
       return this.getBusiness(id);
     }
     throw new AppError(ErrorCodes.featureUnavailable);
+  }
+
+  /** Ends every sign-in a person has, and answers with how many there were. */
+  async signOutEverywhere(
+    userId: string,
+    reasonKey: string,
+    idempotencyKey: string,
+  ): Promise<number> {
+    return Number(
+      await this.gw.rpc('admin_revoke_user_sessions', {
+        p_idempotency_key: idempotencyKey,
+        p_user_id: userId,
+        p_reason_key: reasonKey,
+      }),
+    );
   }
 
   private async search(filter?: DirectoryFilter): Promise<Row[]> {
@@ -310,8 +324,9 @@ export class SupabaseDirectoryRepository extends SupabaseAdminRepo {
         name: SupabaseAdminRepo.nameOf(names, id),
         businessId: String(m['organization_id']),
         role: String(m['role']),
-        status: m['status'] === 'active' ? statusOf(suspension) : 'suspended',
+        status: memberStatus(m['status'], suspension !== undefined),
         verificationStatus: (verification.get(id) as VerificationStatus | undefined) ?? 'unverified',
+        isProvider: providers.has(id),
         suspension,
       };
     });

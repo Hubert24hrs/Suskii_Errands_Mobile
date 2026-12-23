@@ -12,6 +12,18 @@ export interface GeoPoint {
   longitude: number;
 }
 
+/** Where a typed address is, and what the map calls it (`placesRepository.searchAddress`). */
+export interface FoundAddress {
+  label: string;
+  point: GeoPoint;
+}
+
+/** Where the provider of a running job was last seen, and when, on this device's clock. */
+export interface LivePosition {
+  point: GeoPoint;
+  at: Date;
+}
+
 /** The customer's home address (`my_home_place`), the default pickup. */
 export interface HomePlace {
   id: string;
@@ -333,6 +345,8 @@ export interface JobRequest {
   createdAt: Date;
   destination?: PlaceRef;
   scheduledAt?: Date;
+  /** On a row of the feed: what an offer is made in, also when the errand has no amounts yet. */
+  currency?: string;
   preferredPrice?: Money;
   itemFloat?: Money;
   declaredValue?: Money;
@@ -342,6 +356,9 @@ export interface JobRequest {
    * what the customer pays is the payment's own snapshot (ADR-0040). */
   tip?: Money;
   providerId?: string;
+  /** Who does the work: the worker a business gave the job to, the provider again for anybody
+   * else, and nobody before the payment. */
+  workerId?: string;
   expiresAt?: Date;
   /** The offer thread the customer picked by countering it (2026-12-10).
    * While set, every other provider's bid is on hold. */
@@ -448,6 +465,10 @@ export interface Offer {
   providerId: string;
   providerName: string;
   providerRating: number;
+  /** Undefined when their card could not be read, which is not the same as none. */
+  providerRatingCount?: number;
+  /** Jobs that customers confirmed. Undefined when their card could not be read. */
+  providerJobsCompleted?: number;
   providerTrustLevel: TrustLevel;
   amount: Money;
   status: OfferStatus;
@@ -470,6 +491,32 @@ export interface Offer {
   expiresAt?: Date;
   /** The negotiation thread (one per provider per request). */
   threadId?: string;
+}
+
+/** What one of a provider's own offers is about, as the feed showed it to them
+ * (`my_offer_requests`). The request itself is closed to them until the customer has paid. */
+export interface OfferRequest {
+  threadId: string;
+  requestId: string;
+  categoryId: string;
+  isCustomCategory: boolean;
+  customCategoryLabel?: string;
+  /** Undefined when staff took the words down. */
+  description?: string;
+  urgency: Urgency;
+  /** Where the errand stands: agreed, waiting for the payment, cancelled. */
+  status: JobStatus;
+  hasDestination: boolean;
+  /** The pickup, rounded to about a kilometre. */
+  area?: GeoPoint;
+  scheduledAt?: Date;
+  itemFloat?: Money;
+}
+
+/** A job the customer has not paid for: its provider may read what was agreed, not the errand. */
+export interface UnpaidJob {
+  requestId: string;
+  agreedPrice: Money;
 }
 
 export type OfferSide = 'customer' | 'provider';
@@ -637,7 +684,7 @@ export type PayoutRail = 'bank' | 'mobile_money';
 /** What the gateway's name enquiry said (`payout_accounts.name_check`).
  * `not_available` is the honest answer where the gateway has no enquiry for
  * the rail (Rwanda): the account is usable, but nobody confirmed the name. */
-export type PayoutNameCheck = 'matched' | 'not_available' | 'failed';
+export type PayoutNameCheck = 'matched' | 'not_available' | 'failed' | 'staff';
 
 /** The state a screen shows for an account, derived from the server's
  * `verified_at` and `name_check` (never decided by the client). */
@@ -704,6 +751,8 @@ export interface WalletTransaction {
   referenceId?: string;
   /** Localization key for the human-readable description. */
   descriptionKey?: string;
+  /** Why staff refused a withdrawal: a key, never their words. */
+  rejectionReasonKey?: string;
 }
 
 export interface ReferralSummary {
@@ -714,6 +763,8 @@ export interface ReferralSummary {
   earnedTotal: Money;
   holding: Money;
   available: Money;
+  /** Somebody invited this person: they cannot add another code. */
+  hasReferrer: boolean;
 }
 
 /**
@@ -824,6 +875,8 @@ export interface SupportMessage {
 export interface SupportTicket {
   id: string;
   subject: string;
+  /** The errand it is about, when it was opened from one. */
+  jobId?: string;
   status: SupportTicketStatus;
   createdAt: Date;
   messages: SupportMessage[];
@@ -890,8 +943,19 @@ export interface SosAlert {
 
 /** Shareable, expiring live-tracking link for trusted contacts. */
 export interface TripShare {
+  id: string;
   url: string;
   /** Server timestamp — render countdowns against the clock offset. */
+  expiresAt: Date;
+}
+
+/** What a trip link shows whoever holds it: no names, no address in words, nothing once the errand ends. */
+export interface SharedTrip {
+  status: JobStatus;
+  /** The provider's last position on this errand, while they are on the way or at work. */
+  provider?: GeoPoint;
+  providerAt?: Date;
+  destination?: GeoPoint;
   expiresAt: Date;
 }
 
@@ -1022,6 +1086,11 @@ export interface ActiveJobBanner {
 /** Everything the app shell needs on cold start. */
 export interface AppBootstrap {
   countryPack: CountryPack;
+  /** Where Suskii is open, by country code. */
+  openCountries: string[];
+  /** Where this visitor is, when Suskii is not open there: `countryPack` is then the first open
+   * country's. Never set for an account that has a country. */
+  closedCountry?: string;
   featureFlags: Record<string, boolean>;
   /**
    * Per-language voice-concierge availability (OD-17). Absent/false means
@@ -1182,6 +1251,54 @@ export interface MeetupAttendee {
   joinedAt: string;
 }
 
+/** `report_meetup`'s reasons, in the order the sheet lists them: child safety and money first. */
+export const MEETUP_REPORT_REASONS = [
+  'underage',
+  'child_safety',
+  'asking_for_gifts',
+  'scam_or_money_request',
+  'sexual_content',
+  'harassment',
+  'fake_or_impersonation',
+  'contact_sharing',
+  'hate',
+  'threat_or_violence',
+  'spam',
+  'offline_safety',
+  'other',
+] as const;
+export type MeetupReportReason = (typeof MEETUP_REPORT_REASONS)[number];
+
+/** Why the other person on an errand is reported, in the order the sheet lists them: danger first.
+ * The codes are the ones staff have words for. Mirrors `UserReportReason` in packages/suskii_domain. */
+export const ERRAND_REPORT_REASONS = [
+  'threat_or_violence',
+  'offline_safety',
+  'harassment',
+  'sexual_content',
+  'scam_or_money_request',
+  'fake_or_impersonation',
+  'hate',
+  'underage',
+  'child_safety',
+  'other',
+] as const;
+export type ErrandReportReason = (typeof ERRAND_REPORT_REASONS)[number];
+
+export interface UserReport {
+  userId: string;
+  requestId: string;
+  reason: ErrandReportReason;
+  details?: string;
+}
+
+export interface MeetupReport {
+  reason: MeetupReportReason;
+  details?: string;
+  /** Blocks the host too, and gives up the reporter's places at everything they host. */
+  block: boolean;
+}
+
 export interface MeetupDraft {
   title: string;
   description: string;
@@ -1274,7 +1391,6 @@ export interface ProviderOnboardingInput {
   serviceCategoryIds: string[];
   serviceAreaIds: string[];
   vehicleType?: VehicleType;
-  businessName?: string;
 }
 
 /** Step input, typed per kind (the mobile `submitStep(kind, Object input)`). */
@@ -1307,13 +1423,6 @@ export interface PayoutAccountResult {
   nameMatch: boolean;
 }
 
-/** Minutes since local midnight; dayOfWeek 1 = Monday … 7 = Sunday. */
-export interface AvailabilitySlot {
-  dayOfWeek: number;
-  startMinutes: number;
-  endMinutes: number;
-}
-
 export type GoalPeriod = 'weekly' | 'monthly';
 
 export interface EarningsGoal {
@@ -1334,6 +1443,8 @@ export interface ProviderInsights {
   acceptanceRate: number;
   completionRate: number;
   avgRating: number;
+  /** Zero makes the two beside it numbers about nothing. */
+  ratingCount: number;
   fiveStarShare: number;
   avgResponseTimeSeconds: number;
   periodDays: number;
@@ -1349,6 +1460,7 @@ export interface Organization {
   payoutAccountSet: boolean;
   memberCount: number;
   activeVehicleCount: number;
+  myRole: BusinessRole;
 }
 
 export interface OrgInvitation {
@@ -1424,7 +1536,6 @@ export interface RequestBusinessDetailsInput {
   costCenter?: string;
   onsiteContactName?: string;
   onsiteContactPhone?: string;
-  invoiceRequired?: boolean;
 }
 
 /** What a request page shows about the business it was placed for. */
@@ -1435,12 +1546,14 @@ export interface RequestBusinessDetails {
   costCenter: string | null;
   onsiteContactName: string | null;
   onsiteContactPhone: string | null;
-  invoiceRequired: boolean;
 }
 
 export interface OrgMember {
+  /** For an invitation that nobody has accepted yet, the invitation's own id. */
   userId: string;
+  /** For an invitation, the address it went to, masked. */
   displayName: string;
+  invited?: boolean;
   role: BusinessRole;
   verificationStatus: VerificationStatus;
   jobsCompleted: number;
@@ -1473,10 +1586,17 @@ export interface MeetProfileSummary {
   verified: boolean;
 }
 
+/** The Meet terms and community guidelines somebody agrees to when they give their date of birth. */
+export interface MeetGuidelines {
+  requiredVersion: number;
+  url?: string;
+}
+
 export interface MeetState {
   /** Meet v5 on for this account; false means today's meet-ups page. */
   v5: boolean;
   eligibility?: MeetEligibility;
+  guidelines?: MeetGuidelines;
   profile?: MeetProfileSummary;
   suspended: boolean;
 }
@@ -1491,6 +1611,12 @@ export interface MeetMyProfile {
   profile?: MeetProfileSummary & { firstName?: string };
   approvedPhotos: number;
   privacy: MeetPrivacy;
+}
+
+/** The part of `my_meet_entitlements` the website uses. Plans are bought and managed in the app. */
+export interface MeetEntitlements {
+  /** The plan a store goes on charging for: `play_store` or `app_store`. */
+  renewing?: { store?: string };
 }
 
 export interface MeetBlockedProfile {

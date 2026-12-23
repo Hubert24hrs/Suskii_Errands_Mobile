@@ -4,6 +4,7 @@
 // series: values are normalized into a fixed viewBox, with min/max value
 // and first/last date captions rendered as data (no chart lib).
 
+import { dict } from '@/lib/i18n';
 import type { AnalyticsPoint } from '@/mocks/types';
 
 const WIDTH = 600;
@@ -11,7 +12,16 @@ const HEIGHT = 200;
 const PAD_X = 8;
 const PAD_Y = 12;
 
-export function LineChart({ points, label }: { points: AnalyticsPoint[]; label: string }) {
+export function LineChart({
+  points,
+  label,
+  format,
+}: {
+  points: AnalyticsPoint[];
+  label: string;
+  /** A value as words, with its unit. */
+  format: (value: number) => string;
+}) {
   if (points.length === 0) return null;
 
   const values = points.map((p) => p.value);
@@ -27,9 +37,6 @@ export function LineChart({ points, label }: { points: AnalyticsPoint[]; label: 
 
   const linePath = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const areaPath = `${linePath} L${coords[coords.length - 1][0].toFixed(1)},${HEIGHT - PAD_Y} L${coords[0][0].toFixed(1)},${HEIGHT - PAD_Y} Z`;
-
-  const formatValue = (v: number) =>
-    new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(v);
 
   return (
     <figure className="flex flex-col gap-sm" aria-label={label}>
@@ -53,7 +60,7 @@ export function LineChart({ points, label }: { points: AnalyticsPoint[]; label: 
       <figcaption className="flex flex-wrap justify-between gap-md text-body-small text-ink-secondary dark:text-ink-dark-secondary">
         <span>{points[0].date}</span>
         <span>
-          {formatValue(min)} – {formatValue(max)}
+          {dict.analytics.range.replace('{min}', format(min)).replace('{max}', format(max))}
         </span>
         <span>{points[points.length - 1].date}</span>
       </figcaption>

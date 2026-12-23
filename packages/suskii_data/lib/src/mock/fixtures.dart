@@ -50,12 +50,20 @@ class MockDatabase {
   late final Map<String, ProviderProfile> providers;
   late final List<ServiceCategory> categories;
   late final Map<String, CountryPack> countryPacks;
+
+  /// Where Suskii is open (`countries.status` beta or live), in the order the
+  /// server lists them. Take one out to close it.
+  final List<String> openCountries = <String>['NG', 'RW'];
   late final Map<String, JobRequest> requests;
   late final Map<String, List<Offer>> offers;
   late final Map<String, List<ChatMessage>> chats;
   late final Map<String, WalletSummary> wallets;
   late final Map<String, List<WalletTransaction>> walletTransactions;
   late final Map<String, ReferralSummary> referrals;
+
+  /// Who invited whom: the new person's id to the friend's
+  /// (`claim_referral_code`).
+  final Map<String, String> referredBy = <String, String>{};
   late final List<AppNotification> notifications;
 
   /// Payout accounts by user id (archived ones included: they are history),
@@ -96,6 +104,27 @@ class MockDatabase {
       sosEvents.add(closed);
     }
   }
+
+  /// Who has blocked whom (`public.blocks`), as (blocker, blocked).
+  final Set<(String, String)> blocks = <(String, String)>{};
+
+  /// As `private.is_blocked_pair`: a block counts in both directions.
+  bool areBlocked(String? a, String? b) =>
+      a != null &&
+      b != null &&
+      (blocks.contains((a, b)) || blocks.contains((b, a)));
+
+  /// What people on an errand reported to staff (`public.reports`).
+  final List<
+    ({
+      String reporterId,
+      String userId,
+      String requestId,
+      UserReportReason reason,
+      String? details,
+    })
+  >
+  userReports = [];
 
   /// Disputes by job id (at most one per job). Stored as the case itself;
   /// the repository derives each side's view (role, own evidence, the
@@ -172,6 +201,28 @@ class MockDatabase {
   late final Map<String, Meetup> meetups;
   late final Map<String, String> meetupHosts;
   late final Map<String, Map<String, DateTime>> meetupAttendees;
+
+  /// Meet-ups staff took down: cancelled, and seen only by the people going,
+  /// without the description or the host's name.
+  final Set<String> meetupsTakenDown = <String>{};
+
+  /// Hosts blocked from a meet-up report: (who blocked, the host).
+  final Set<(String, String)> meetupHostBlocks = <(String, String)>{};
+
+  /// Meet-up reports, newest last: who, about which, why, and when.
+  final List<
+    ({String by, String meetupId, String reason, String? details, DateTime at})
+  >
+  meetupReports =
+      <
+        ({
+          String by,
+          String meetupId,
+          String reason,
+          String? details,
+          DateTime at,
+        })
+      >[];
 
   /// Invitations waiting for a user: userId → invitations.
   late final Map<String, List<OrgInvitation>> orgInvitations;
@@ -564,7 +615,7 @@ class MockDatabase {
         customerVerification: VerificationStatus.verified,
         providerVerification: VerificationStatus.verified,
         trustLevel: TrustLevel.trusted,
-        referralCode: 'ADA-7K2',
+        referralCode: 'ADAK7M2Q',
         createdAt: now.subtract(const Duration(days: 120)),
       ),
       'user-chidi': AppUser(
@@ -1639,8 +1690,8 @@ class MockDatabase {
 
     referrals = <String, ReferralSummary>{
       'user-ada': const ReferralSummary(
-        code: 'ADA-7K2',
-        shareLink: 'https://suskiierrand.com/en/referrals?code=ADA-7K2',
+        code: 'ADAK7M2Q',
+        shareLink: 'https://suskiierrand.com/en/referrals?code=ADAK7M2Q',
         invitedCount: 14,
         activeReferrals: 5,
         earnedTotal: Money(1245000, 'NGN'),

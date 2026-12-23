@@ -19,6 +19,7 @@ export type AdminAction =
   | 'promos.read'
   | 'disputes.read'
   | 'support.read'
+  | 'reports.read'
   | 'sos.read'
   | 'risk.read'
   | 'config.read'
@@ -30,18 +31,23 @@ export type AdminAction =
   | 'aiUsage.read'
   | 'aiUsage.people'
   | 'meetVerification.read'
+  | 'meetSafety.read'
   | 'onboarding.read'
   // Mutations
   | 'directory.suspend'
+  | 'directory.signOut'
   | 'verification.claim'
   | 'verification.review'
   | 'verification.view_document'
   | 'payments.approve'
   | 'jobs.stalled'
+  | 'jobs.contact'
   | 'referrals.manage'
   | 'promos.manage'
   | 'disputes.resolve'
+  | 'reports.act'
   | 'support.manage'
+  | 'support.assign'
   | 'sos.manage'
   | 'sos.contact'
   | 'risk.review'
@@ -53,6 +59,8 @@ export type AdminAction =
   | 'aiUsage.controls'
   | 'meetVerification.view'
   | 'meetVerification.review'
+  | 'meetSafety.act'
+  | 'meetSafety.approve'
   | 'onboarding.create';
 
 const ALL: AdminRole[] = [
@@ -73,6 +81,7 @@ const ALL: AdminRole[] = [
 const COUNTRY_ADMIN: AdminRole = 'country_admin';
 
 const MEET_VERIFIERS: AdminRole[] = ['super_admin', 'verification_officer', 'meet_moderator'];
+const MEET_MODERATORS: AdminRole[] = ['super_admin', 'meet_moderator'];
 
 /**
  * The role × action matrix. super_admin is explicitly listed everywhere.
@@ -92,6 +101,8 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   'promos.read': ['super_admin', 'finance_officer', 'support_agent', COUNTRY_ADMIN],
   'disputes.read': ['super_admin', 'dispute_officer'],
   'support.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  // user_report_queue, moderation_queue, moderation_case_detail
+  'reports.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'sos.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'risk.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'config.read': ['super_admin', 'finance_officer'],
@@ -108,6 +119,8 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
 
   // suspend_provider / suspend_organization
   'directory.suspend': ['super_admin'],
+  // admin_revoke_user_sessions
+  'directory.signOut': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'verification.claim': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
   'verification.review': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
   'verification.view_document': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
@@ -115,12 +128,20 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   // staff_stalled_jobs, staff_check_stalled_job and staff_open_dispute (ADR-0056). A country
   // admin passes as a support agent there (private.has_admin_role), inside its countries.
   'jobs.stalled': ['super_admin', COUNTRY_ADMIN, 'support_agent', 'dispute_officer'],
+  // staff_job_contact: the two numbers of a stuck paid job. A dispute officer decides on the
+  // case and calls nobody.
+  'jobs.contact': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   // A referral campaign is a config change finance may propose.
   'referrals.manage': ['super_admin', 'finance_officer'],
   // A promo is a config change only a super admin proposes (RLS matrix §6, four eyes).
   'promos.manage': ['super_admin'],
   'disputes.resolve': ['super_admin', 'dispute_officer'],
+  // resolve_user_report, decide_moderation_case
+  'reports.act': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'support.manage': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  // update_ticket takes only these two as the assignee, so a country admin answers but cannot
+  // put a ticket in their own name.
+  'support.assign': ['super_admin', 'support_agent'],
   'sos.manage': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   // sos_contact_phone: the raiser's number on an open alert in the caller's countries.
   'sos.contact': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
@@ -140,6 +161,15 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   'meetVerification.read': MEET_VERIFIERS,
   'meetVerification.view': MEET_VERIFIERS,
   'meetVerification.review': MEET_VERIFIERS,
+
+  // Meet reports. Reading them, their pictures and the person, and taking one
+  // (admin_meet_report_queue, _report_detail, _user_summary, _take_report).
+  'meetSafety.read': MEET_MODERATORS,
+  // Deciding one (admin_meet_resolve_report, _decide_case, _suspend, _lift_suspension): needs a
+  // fresh code.
+  'meetSafety.act': MEET_MODERATORS,
+  // What only a super admin does (admin_meet_approve_ban, _correct_birth_date): a fresh code too.
+  'meetSafety.approve': ['super_admin'],
 
   // admin_onboardings_list and the admin-onboard Edge Function (20261210170100).
   'onboarding.read': ['super_admin', COUNTRY_ADMIN],

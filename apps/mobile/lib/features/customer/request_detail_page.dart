@@ -15,12 +15,17 @@ import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 import '../shared/dispute_widgets.dart';
 import '../shared/goods_money.dart';
+import '../shared/job_help_button.dart';
 import '../shared/photo_viewer.dart';
+import '../shared/report_or_block.dart';
+import '../shared/request_photos.dart';
 import 'goods_money_section.dart';
 import 'offers_board.dart';
 import 'open_dispute_sheet.dart';
 import 'rating_sheet.dart';
+import 'requests_page.dart';
 import 'sos_sheet.dart';
+import 'trip_share_box.dart';
 
 /// Request detail: status timeline, fields summary, publish (drafts),
 /// cancel with a localized reason key, and the live offers board.
@@ -36,7 +41,7 @@ class RequestDetailPage extends ConsumerStatefulWidget {
 class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
   bool _busy = false;
   String? _publishKey;
-  String? _cancelKey;
+  final IntentKey _cancelKey = IntentKey();
   String? _confirmKey;
 
   static const List<JobStatus> _milestones = <JobStatus>[
@@ -54,31 +59,20 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     'other',
   ];
 
+  /// As `cancel_request`. Not while a payment is open, because it may still
+  /// be paid: the page says when the job can be cancelled again.
   static const Set<JobStatus> _cancellable = <JobStatus>{
     JobStatus.draft,
     JobStatus.published,
     JobStatus.offersReceived,
     JobStatus.negotiating,
     JobStatus.agreed,
-    JobStatus.paymentPending,
   };
 
   static const Set<JobStatus> _showsOffers = <JobStatus>{
     JobStatus.published,
     JobStatus.offersReceived,
     JobStatus.negotiating,
-  };
-
-  /// States where the parties are in contact: chat/call/track/SOS (M4).
-  static const Set<JobStatus> _contactStates = <JobStatus>{
-    JobStatus.agreed,
-    JobStatus.paymentPending,
-    JobStatus.paidHeld,
-    JobStatus.assigned,
-    JobStatus.enRoute,
-    JobStatus.arrived,
-    JobStatus.inProgress,
-    JobStatus.completedByProvider,
   };
 
   /// States where a live tracking view makes sense.
@@ -88,6 +82,21 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     JobStatus.arrived,
     JobStatus.inProgress,
   };
+
+  /// The PINs that can still be asked for, as `reveal_job_pin`: from assigned
+  /// to in progress. The pickup PIN is spent once it has started the work.
+  static List<HandoverPinKind> _openPins(JobRequest request) {
+    final before = switch (request.status) {
+      JobStatus.assigned || JobStatus.enRoute || JobStatus.arrived => true,
+      _ => false,
+    };
+    return <HandoverPinKind>[
+      if (before) HandoverPinKind.pickup,
+      if (request.destination != null &&
+          (before || request.status == JobStatus.inProgress))
+        HandoverPinKind.delivery,
+    ];
+  }
 
   // The server takes a rating in all four (`submit_rating`).
   static const Set<JobStatus> _rateableStates = <JobStatus>{
@@ -229,10 +238,13 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     );
     if (reason == null || !mounted) return;
     await _run(() async {
-      _cancelKey ??= newIdempotencyKey();
       await ref
           .read(requestRepositoryProvider)
-          .cancelRequest(widget.jobId, reason, idempotencyKey: _cancelKey!);
+          .cancelRequest(
+            widget.jobId,
+            reason,
+            idempotencyKey: _cancelKey.of(reason),
+          );
     });
   }
 
@@ -240,6 +252,15 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final job = ref.watch(requestDetailProvider(widget.jobId));
+    // The lists behind this page are read once, so a step seen here (a post,
+    // a payment, a cancellation) has to reach them before the customer goes
+    // back to them.
+    ref.listen(requestDetailProvider(widget.jobId), (previous, next) {
+      if (next.value?.status == previous?.value?.status) return;
+      ref
+        ..invalidate(activeJobsProvider)
+        ..invalidate(customerRequestHistoryProvider);
+    });
     return Scaffold(
       appBar: AppBar(title: Text(l10n.detailTitle)),
       body: SafeArea(
@@ -266,10 +287,20 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     final theme = Theme.of(context);
     final reached = _milestoneReached(request.status);
     final terminal = request.status.isTerminal;
+    final contact = request.contactIsOpen(ref.watch(serverClockProvider).now());
+    final me = ref.watch(sessionUserIdProvider);
+    final sos = sosStates.contains(request.status) && mayRaiseSos(request, me);
+    final pins = _openPins(request);
+    final other = request.otherSideOf(me);
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
-        Row(
+        // On two lines where large text leaves no room for one.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: SSpacing.sm,
+          runSpacing: SSpacing.xs,
           children: <Widget>[
             SStatusChip(
               status: request.status,
@@ -285,7 +316,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
                 _ => customerJobStatusLabel(l10n, request.status),
               },
             ),
-            const Spacer(),
             Text(
               serviceNameById(
                 l10n,
@@ -315,6 +345,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         const SizedBox(height: SSpacing.lg),
         ..._businessRows(l10n),
         _row(l10n.detailDescriptionLabel, request.description),
+        RequestPhotos(paths: request.mediaPaths),
         _row(l10n.detailPickupLabel, request.pickup.label),
         if (request.pickup.landmarkNote != null)
           _row(l10n.createLandmarkLabel, request.pickup.landmarkNote!),
@@ -324,8 +355,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         if (request.scheduledAt != null)
           _row(
             l10n.detailScheduledLabel,
-            MaterialLocalizations.of(context)
-                .formatMediumDate(request.scheduledAt!),
+            localDateTime(context, request.scheduledAt!),
           ),
         if (request.preferredPrice != null)
           _row(l10n.detailPriceLabel, request.preferredPrice!.format()),
@@ -335,6 +365,14 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           _row(l10n.detailItemFloatLabel, request.itemFloat!.format()),
         if (request.declaredValue != null)
           _row(l10n.detailDeclaredValueLabel, request.declaredValue!.format()),
+        if (request.status == JobStatus.refunded)
+          Padding(
+            padding: const EdgeInsets.only(top: SSpacing.md),
+            child: Text(
+              '${l10n.statusRefunded}. ${l10n.refundTimes}',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
         const SizedBox(height: SSpacing.lg),
         if (request.status == JobStatus.draft)
           SButton(
@@ -360,69 +398,73 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
             ),
           ),
         ],
-        if (_contactStates.contains(request.status)) ...<Widget>[
+        if (contact || sos) ...<Widget>[
           const SizedBox(height: SSpacing.md),
           Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
-              Expanded(
-                child: SButton(
-                  label: l10n.detailChat,
-                  variant: SButtonVariant.secondary,
-                  icon: Icons.chat_bubble_outline,
-                  onPressed: () => unawaited(
-                    context.push(
-                      AppRoutes.customerRequestChatPath(widget.jobId),
+              if (contact) ...<Widget>[
+                Expanded(
+                  child: SButton(
+                    label: l10n.detailChat,
+                    variant: SButtonVariant.secondary,
+                    icon: Icons.chat_bubble_outline,
+                    onPressed: () => unawaited(
+                      context.push(
+                        AppRoutes.customerRequestChatPath(widget.jobId),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: SSpacing.sm),
-              Expanded(
-                child: SButton(
-                  label: l10n.detailCall,
-                  variant: SButtonVariant.secondary,
-                  icon: Icons.call_outlined,
-                  onPressed: () => unawaited(
-                    context.pushInApp(
-                      AppRoutes.customerRequestCallPath(widget.jobId),
+                if (!hasBlockedOther(ref, other)) ...<Widget>[
+                  const SizedBox(width: SSpacing.sm),
+                  Expanded(
+                    child: SButton(
+                      label: l10n.detailCall,
+                      variant: SButtonVariant.secondary,
+                      icon: Icons.call_outlined,
+                      onPressed: () => unawaited(
+                        context.pushInApp(
+                          AppRoutes.customerRequestCallPath(widget.jobId),
+                        ),
+                      ),
                     ),
                   ),
+                ],
+              ],
+              if (sos) ...<Widget>[
+                const SizedBox(width: SSpacing.sm),
+                IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.error,
+                    foregroundColor: theme.colorScheme.onError,
+                  ),
+                  tooltip: l10n.sosButton,
+                  onPressed: () => showSosSheet(
+                    context,
+                    widget.jobId,
+                    canShareTrip: tripShareStates.contains(request.status),
+                  ),
+                  icon: const Icon(Icons.sos_outlined),
                 ),
-              ),
-              const SizedBox(width: SSpacing.sm),
-              Expanded(
-                child: SButton(
-                  label: l10n.detailTrack,
-                  variant: SButtonVariant.secondary,
-                  icon: Icons.place_outlined,
-                  onPressed: _trackableStates.contains(request.status)
-                      ? () => unawaited(
-                          context.push(
-                            AppRoutes.customerRequestTrackPath(widget.jobId),
-                          ),
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(width: SSpacing.sm),
-              IconButton.filled(
-                style: IconButton.styleFrom(
-                  backgroundColor: theme.colorScheme.error,
-                  foregroundColor: theme.colorScheme.onError,
-                ),
-                tooltip: l10n.sosButton,
-                onPressed: () => showSosSheet(context, widget.jobId),
-                icon: const Icon(Icons.sos_outlined),
-              ),
+              ],
             ],
           ),
+          if (_trackableStates.contains(request.status)) ...<Widget>[
+            const SizedBox(height: SSpacing.sm),
+            SButton(
+              label: l10n.detailTrack,
+              variant: SButtonVariant.secondary,
+              icon: Icons.place_outlined,
+              onPressed: () => unawaited(
+                context.push(AppRoutes.customerRequestTrackPath(widget.jobId)),
+              ),
+            ),
+          ],
         ],
-        if (_contactStates.contains(request.status)) ...<Widget>[
+        if (pins.isNotEmpty) ...<Widget>[
           const SizedBox(height: SSpacing.md),
-          _HandoverPinCard(
-            jobId: widget.jobId,
-            hasDestination: request.destination != null,
-          ),
+          _HandoverPinCard(jobId: widget.jobId, kinds: pins),
         ],
         if (_proofStates.contains(request.status)) ...<Widget>[
           const SizedBox(height: SSpacing.md),
@@ -465,14 +507,19 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
             variant: SButtonVariant.danger,
             onPressed: _busy ? null : _cancel,
           ),
+        ] else if (request.status == JobStatus.paymentPending) ...<Widget>[
+          const SizedBox(height: SSpacing.lg),
+          Text(l10n.payOpenNoCancel, style: theme.textTheme.bodySmall),
         ],
+        if (request.status != JobStatus.draft) JobHelpButton(request: request),
+        if (other != null) ReportOrBlockSection(job: request, other: other),
       ],
     );
   }
 
-  /// Which business the request was placed for, and its PO, cost centre,
-  /// on-site contact and invoice flag (2026-12-10: the page showed none of
-  /// it, so a business could not tell which order was which).
+  /// Which business the request was placed for, and its PO, cost centre and
+  /// on-site contact (2026-12-10: the page showed none of it, so a business
+  /// could not tell which order was which).
   List<Widget> _businessRows(AppLocalizations l10n) {
     final details = ref
         .watch(requestBusinessDetailsProvider(widget.jobId))
@@ -491,8 +538,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
       if (text(details.costCenter) != null)
         _row(l10n.detailCostCenterLabel, details.costCenter!.trim()),
       if (contact.isNotEmpty) _row(l10n.detailOnsiteContactLabel, contact),
-      if (details.invoiceRequired)
-        _row(l10n.detailInvoiceLabel, l10n.detailInvoiceRequested),
     ];
   }
 
@@ -611,48 +656,50 @@ class _DisputeSection extends ConsumerWidget {
 /// server hands them out on demand via `reveal_job_pin`, so the card reveals
 /// on tap instead of rendering a stored value. Jobs with a destination have
 /// both a pickup and a delivery PIN.
+///
+/// Each reveal issues a new PIN and ends the last one, so the card says that
+/// before the tap and asks for one kind at a time: a single button for both
+/// killed the delivery PIN already sent to the person at the door (C19). A
+/// new PIN is also the only way on once the provider has used up the tries
+/// (V15).
 class _HandoverPinCard extends ConsumerStatefulWidget {
-  const _HandoverPinCard({required this.jobId, required this.hasDestination});
+  const _HandoverPinCard({required this.jobId, required this.kinds});
 
   final String jobId;
-  final bool hasDestination;
+  final List<HandoverPinKind> kinds;
 
   @override
   ConsumerState<_HandoverPinCard> createState() => _HandoverPinCardState();
 }
 
 class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
-  bool _busy = false;
-  String? _pickupPin;
-  String? _deliveryPin;
+  HandoverPinKind? _asking;
+  final Map<HandoverPinKind, String> _pins = <HandoverPinKind, String>{};
 
-  Future<void> _reveal() async {
-    setState(() => _busy = true);
+  /// Asked for, and no answer came.
+  final Set<HandoverPinKind> _mayBeOld = <HandoverPinKind>{};
+
+  Future<void> _reveal(HandoverPinKind kind) async {
+    // The server replaces the PIN before it answers, so the one on screen is
+    // over even when the answer is lost.
+    setState(() {
+      _asking = kind;
+      _pins.remove(kind);
+      _mayBeOld.remove(kind);
+    });
     try {
-      final repo = ref.read(jobProgressRepositoryProvider);
-      final pickup = await repo.revealHandoverPin(
-        widget.jobId,
-        kind: HandoverPinKind.pickup,
-      );
-      String? delivery;
-      if (widget.hasDestination) {
-        delivery = await repo.revealHandoverPin(
-          widget.jobId,
-          kind: HandoverPinKind.delivery,
-        );
-      }
-      if (!mounted) return;
-      setState(() {
-        _pickupPin = pickup;
-        _deliveryPin = delivery;
-      });
+      final pin = await ref
+          .read(jobProgressRepositoryProvider)
+          .revealHandoverPin(widget.jobId, kind: kind);
+      if (mounted) setState(() => _pins[kind] = pin);
     } on Object catch (error) {
       if (mounted) {
+        setState(() => _mayBeOld.add(kind));
         final l10n = AppLocalizations.of(context);
         showSToast(context, localizedError(l10n, error), isError: true);
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _asking = null);
     }
   }
 
@@ -661,7 +708,9 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
     final card = _card(context);
     // Once a PIN is on screen it stays out of screenshots, screen recordings
     // and the recent-apps preview for as long as it is.
-    return _pickupPin == null ? card : SecureScreen(child: card);
+    return widget.kinds.any(_pins.containsKey)
+        ? SecureScreen(child: card)
+        : card;
   }
 
   Widget _card(BuildContext context) {
@@ -678,25 +727,12 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
               style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: SSpacing.xs),
-            if (_pickupPin == null) ...<Widget>[
-              Text(
-                l10n.detailHandoverPinBody,
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: SSpacing.sm),
-              SButton(
-                label: l10n.detailRevealPin,
-                variant: SButtonVariant.secondary,
-                icon: Icons.pin_outlined,
-                loading: _busy,
-                onPressed: _busy ? null : _reveal,
-              ),
-            ] else ...<Widget>[
-              _pinRow(l10n.detailPickupLabel, _pickupPin!, theme),
-              if (_deliveryPin != null) ...<Widget>[
-                const SizedBox(height: SSpacing.xs),
-                _pinRow(l10n.detailDestinationLabel, _deliveryPin!, theme),
-              ],
+            Text(l10n.detailHandoverPinBody, style: theme.textTheme.bodySmall),
+            const SizedBox(height: SSpacing.xs),
+            Text(l10n.detailPinChanges, style: theme.textTheme.bodySmall),
+            for (final kind in widget.kinds) ...<Widget>[
+              const SizedBox(height: SSpacing.md),
+              _pin(l10n, theme, kind),
             ],
           ],
         ),
@@ -704,17 +740,20 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
     );
   }
 
-  Widget _pinRow(String label, String pin, ThemeData theme) {
-    return Row(
+  Widget _pin(AppLocalizations l10n, ThemeData theme, HandoverPinKind kind) {
+    final pin = _pins[kind];
+    return Column(
+      key: ValueKey<String>('handover-pin-${kind.name}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SizedBox(
-          width: 120,
-          child: Text(label, style: theme.textTheme.bodySmall),
-        ),
-        Expanded(
+        Text(switch (kind) {
+          HandoverPinKind.pickup => l10n.detailPickupPin,
+          HandoverPinKind.delivery => l10n.detailDeliveryPin,
+        }, style: theme.textTheme.labelLarge),
+        if (pin != null)
           // Six digits on one line however narrow the phone or large its
           // font: a wrapped PIN reads as two numbers.
-          child: FittedBox(
+          FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
             child: Text(
@@ -724,6 +763,15 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
               style: theme.textTheme.displaySmall?.copyWith(letterSpacing: 8),
             ),
           ),
+        const SizedBox(height: SSpacing.xs),
+        if (_mayBeOld.contains(kind))
+          SInlineError(message: l10n.detailPinMayBeOld),
+        SButton(
+          label: pin == null ? l10n.detailRevealPin : l10n.detailNewPin,
+          variant: SButtonVariant.secondary,
+          icon: pin == null ? Icons.pin_outlined : Icons.refresh,
+          loading: _asking == kind,
+          onPressed: _asking == null ? () => _reveal(kind) : null,
         ),
       ],
     );
@@ -803,11 +851,7 @@ class _ProofTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final material = MaterialLocalizations.of(context);
-    final local = proof.createdAt.toLocal();
-    final received =
-        '${material.formatMediumDate(local)}, '
-        '${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+    final received = localDateTime(context, proof.createdAt);
     final kind = _kind(l10n);
     final bytes = ref.watch(proofPhotoProvider(proof.storagePath));
     final loaded = bytes.value;
@@ -844,6 +888,13 @@ class _ProofTile extends ConsumerWidget {
     } else {
       picture = placeholder;
     }
+    final open = loaded == null
+        ? null
+        : () => showPhotoViewer(
+            context,
+            loaded,
+            caption: '$kind · ${l10n.detailProofReceived(received)}',
+          );
     return SizedBox(
       width: _size,
       child: Column(
@@ -852,16 +903,11 @@ class _ProofTile extends ConsumerWidget {
           Semantics(
             button: loaded != null,
             label: l10n.detailProofOpen(kind, received),
+            onTap: open,
             excludeSemantics: true,
             child: InkWell(
               borderRadius: BorderRadius.circular(SRadius.sm),
-              onTap: loaded == null
-                  ? null
-                  : () => showPhotoViewer(
-                      context,
-                      loaded,
-                      caption: '$kind · ${l10n.detailProofReceived(received)}',
-                    ),
+              onTap: open,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(SRadius.sm),
                 child: SizedBox.square(dimension: _size, child: picture),

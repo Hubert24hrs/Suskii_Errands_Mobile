@@ -59,8 +59,14 @@ abstract class ProviderInsights with _$ProviderInsights {
   const factory ProviderInsights({
     required double acceptanceRate,
     required double completionRate,
+
+    /// It says nothing while [ratingCount] is 0: the server sends the
+    /// platform's average from the first job on.
     required double avgRating,
+    required int ratingCount,
     required double fiveStarShare,
+
+    /// 0 while there is nothing to measure.
     required int avgResponseTimeSeconds,
     required int periodDays,
   }) = _ProviderInsights;

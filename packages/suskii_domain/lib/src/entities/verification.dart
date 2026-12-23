@@ -79,90 +79,75 @@ abstract class PayoutAccountResult with _$PayoutAccountResult {
 /// [uploadRef]s from signed-url uploads and are never read back by clients.
 /// ---------------------------------------------------------------------------
 
-class PoliceClearanceInput {
-  const PoliceClearanceInput({
-    required this.certificateNumber,
-    required this.issueDate,
-    required this.expiryDate,
-    required this.uploadRef,
-  });
+/// They compare by value, so the same answers keep their idempotency key. No
+/// generated toString: an ID or an account number must not reach a log line.
+const Freezed _stepInput = Freezed(copyWith: false, toStringOverride: false);
 
-  final String certificateNumber;
-  final DateTime issueDate;
-  final DateTime expiryDate;
-  final String uploadRef;
+@_stepInput
+abstract class PoliceClearanceInput with _$PoliceClearanceInput {
+  const factory PoliceClearanceInput({
+    required String certificateNumber,
+    required DateTime issueDate,
+    required DateTime expiryDate,
+    required String uploadRef,
+  }) = _PoliceClearanceInput;
 }
 
 /// Government-ID lookup (`idType` is a kind the country pack offers, under
 /// its name there: `nin`, `national_id`, `ghana_card`) and ID document
 /// capture (add [uploadRef]).
-class IdDocumentInput {
-  const IdDocumentInput({
-    required this.idType,
-    required this.idNumber,
-    this.uploadRef,
-  });
-
-  final String idType;
-  final String idNumber;
-  final String? uploadRef;
+@_stepInput
+abstract class IdDocumentInput with _$IdDocumentInput {
+  const factory IdDocumentInput({
+    required String idType,
+    required String idNumber,
+    String? uploadRef,
+  }) = _IdDocumentInput;
 }
 
-class AddressInput {
-  const AddressInput({
-    required this.line1,
-    required this.city,
-    required this.state,
-    this.line2,
-    this.landmarkNote,
-  });
-
-  final String line1;
-  final String? line2;
-  final String city;
-  final String state;
-  final String? landmarkNote;
+@_stepInput
+abstract class AddressInput with _$AddressInput {
+  const factory AddressInput({
+    required String line1,
+    required String city,
+    required String state,
+    String? line2,
+    String? landmarkNote,
+  }) = _AddressInput;
 }
 
-class GuarantorInput {
-  const GuarantorInput({
-    required this.fullName,
-    required this.phoneE164,
-    required this.relationship,
-  });
-
-  final String fullName;
-  final String phoneE164;
-  final String relationship;
+@_stepInput
+abstract class GuarantorInput with _$GuarantorInput {
+  const factory GuarantorInput({
+    required String fullName,
+    required String phoneE164,
+    required String relationship,
+  }) = _GuarantorInput;
 }
 
-class PayoutAccountInput {
-  const PayoutAccountInput({
-    required this.bankCode,
-    required this.accountNumber,
-  });
-
-  final String bankCode;
-  final String accountNumber;
+@_stepInput
+abstract class PayoutAccountInput with _$PayoutAccountInput {
+  const factory PayoutAccountInput({
+    required String bankCode,
+    required String accountNumber,
+  }) = _PayoutAccountInput;
 }
 
-class VehicleDocumentsInput {
-  const VehicleDocumentsInput({
-    required this.licenceUploadRef,
-    required this.registrationUploadRef,
-    this.insuranceUploadRef,
-  });
-
-  final String licenceUploadRef;
-  final String registrationUploadRef;
-  final String? insuranceUploadRef;
+@_stepInput
+abstract class VehicleDocumentsInput with _$VehicleDocumentsInput {
+  const factory VehicleDocumentsInput({
+    required String licenceUploadRef,
+    required String registrationUploadRef,
+    String? insuranceUploadRef,
+  }) = _VehicleDocumentsInput;
 }
 
-class CredentialsInput {
-  const CredentialsInput({required this.description, required this.uploadRefs});
-
-  final String description;
-  final List<String> uploadRefs;
+@_stepInput
+abstract class CredentialsInput with _$CredentialsInput {
+  const factory CredentialsInput({
+    required String description,
+    required List<String> uploadRefs,
+  }) = _CredentialsInput;
 }
 
 class ProviderOnboardingInput {

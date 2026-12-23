@@ -15,10 +15,25 @@ import 'provider_offer_card.dart';
 class MyOffersPage extends ConsumerWidget {
   const MyOffersPage({super.key});
 
+  /// Changes when an offer is added or answered: that moves the errand on
+  /// too, so what is known about it is read again.
+  static String? _answers(List<Offer>? offers) =>
+      offers?.map((o) => '${o.id} ${o.status.name}').join(',');
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final offers = ref.watch(myOffersProvider);
+    // The offers show without it when it cannot be read.
+    final about =
+        ref.watch(myOfferRequestsProvider).value ??
+        const <String, OfferRequest>{};
+    ref.listen<String?>(myOffersProvider.select((o) => _answers(o.value)), (
+      before,
+      now,
+    ) {
+      if (before != null) ref.invalidate(myOfferRequestsProvider);
+    });
     return Scaffold(
       appBar: AppBar(title: Text(l10n.myOffersTitle)),
       body: SafeArea(
@@ -37,26 +52,41 @@ class MyOffersPage extends ConsumerWidget {
           ),
           data: (List<Offer> data) {
             final current = currentOffers(data);
-            if (current.isEmpty) {
-              return SEmptyState(
-                icon: Icons.handshake_outlined,
-                title: l10n.myOffersEmpty,
-              );
-            }
             return RefreshIndicator(
               onRefresh: () async {
-                ref.invalidate(myOffersProvider);
+                ref
+                  ..invalidate(myOffersProvider)
+                  ..invalidate(myOfferRequestsProvider);
                 await ref.read(myOffersProvider.future);
               },
-              child: ListView.builder(
-                padding: const EdgeInsets.all(SSpacing.lg),
-                itemCount: current.length,
-                itemBuilder: (BuildContext context, int index) =>
-                    ProviderOfferCard(
-                      key: ValueKey<String>(current[index].id),
-                      offer: current[index],
+              child: current.isEmpty
+                  ? ListView(
+                      children: <Widget>[
+                        const SizedBox(height: SSpacing.xxxl),
+                        SEmptyState(
+                          icon: Icons.handshake_outlined,
+                          title: l10n.myOffersEmpty,
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(SSpacing.lg),
+                      itemCount: current.length,
+                      // A newer offer moves the cards down. Without this each
+                      // starts anew, and a counter being typed is lost.
+                      findChildIndexCallback: (Key key) {
+                        final at = current.indexWhere(
+                          (o) => ValueKey<String>(o.id) == key,
+                        );
+                        return at < 0 ? null : at;
+                      },
+                      itemBuilder: (BuildContext context, int index) =>
+                          ProviderOfferCard(
+                            key: ValueKey<String>(current[index].id),
+                            offer: current[index],
+                            about: about[current[index].requestId],
+                          ),
                     ),
-              ),
             );
           },
         ),

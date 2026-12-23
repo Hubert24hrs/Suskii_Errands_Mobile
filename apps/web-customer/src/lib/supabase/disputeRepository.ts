@@ -55,18 +55,15 @@ export class SupabaseDisputeRepository {
         if (active) onChange(undefined);
         return;
       }
-      try {
-        const dispute = await this.getDispute(SupabaseGateway.asId(latest['id']));
-        if (active) onChange(dispute);
-      } catch {
-        // The next tick asks again; a failed read leaves what is shown.
-      }
+      // A failed read leaves what is shown, and the next tick asks again.
+      const dispute = await this.getDispute(SupabaseGateway.asId(latest['id']));
+      if (active) onChange(dispute);
     };
     const unsubscribe = this.gateway.watchRows(
       'disputes',
       // updated_at moves when an officer asks this side a question, which changes nothing else.
       'id, created_at, status, updated_at',
-      (rows) => void emit(rows),
+      emit,
       {
         column: 'request_id',
         value: jobId,

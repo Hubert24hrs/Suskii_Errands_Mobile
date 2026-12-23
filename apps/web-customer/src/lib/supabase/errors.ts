@@ -34,6 +34,31 @@ function isStorageRefusal(e: SupabaseErrorLike): boolean {
 }
 
 /**
+ * The request never got an answer. Each Supabase library reports that in its own shape, and only
+ * the browser's own fetch throws the TypeError itself.
+ */
+function isLostConnection(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  const e = (error ?? {}) as {
+    name?: unknown;
+    status?: unknown;
+    message?: unknown;
+    originalError?: unknown;
+  };
+  switch (e.name) {
+    // auth-js uses this class for a 5xx answer too, with the status the server gave.
+    case 'AuthRetryableFetchError':
+      return e.status === 0;
+    case 'FunctionsFetchError':
+      return true;
+    case 'StorageUnknownError':
+      return e.originalError instanceof TypeError;
+  }
+  // postgrest-js returns a plain object whose message starts with the thrown error's name.
+  return typeof e.message === 'string' && e.message.startsWith('TypeError: ');
+}
+
+/**
  * What a bucket policy's refusal maps to: ERR_PERMISSION_DENIED to a caller that only needs that.
  * Storage never says which rule refused, so a caller that knows the bucket's rules asks the server.
  */
@@ -53,6 +78,9 @@ export function mapSupabaseError(error: unknown): AppError {
       details: typeof e.details === 'string' ? e.details : undefined,
     });
   }
+  // Supabase Auth, for a new account, a password reset and a code alike, when the mail service refuses
+  // an email: a plain 500 with no code of its own, which auth-js hands over as a failed fetch.
+  if (/Error sending [a-z ]*email/.test(message)) return new AppError(ErrorCodes.emailNotSent);
   switch (typeof e.code === 'string' ? e.code : '') {
     // Insufficient privilege (RLS/grant denial) — no wire code was raised.
     case '42501':
@@ -62,16 +90,21 @@ export function mapSupabaseError(error: unknown): AppError {
     case 'PGRST302':
     case 'PGRST303':
       return new AppError(ErrorCodes.unauthenticated);
+    // Supabase Auth's codes, as contracts/v1/error-codes/auth-mapping.json has them.
     case 'otp_expired':
     case 'otp_disabled':
+    case 'mfa_verification_failed':
       return new AppError(ErrorCodes.otpInvalid);
     case 'invalid_credentials':
       return new AppError(ErrorCodes.invalidCredentials);
     case 'email_not_confirmed':
       return new AppError(ErrorCodes.emailNotConfirmed);
+    case 'insufficient_aal':
+      return new AppError(ErrorCodes.secondFactorRequired);
     case 'weak_password':
-    case 'same_password':
       return new AppError(ErrorCodes.weakPassword);
+    case 'same_password':
+      return new AppError(ErrorCodes.samePassword);
     case 'over_sms_send_rate_limit':
     case 'over_email_send_rate_limit':
     case 'over_request_rate_limit':
@@ -81,12 +114,21 @@ export function mapSupabaseError(error: unknown): AppError {
     case 'session_not_found':
     case 'session_expired':
       return new AppError(ErrorCodes.unauthenticated);
+    case 'user_banned':
+    case 'mfa_verification_rejected':
+      return new AppError(ErrorCodes.permissionDenied);
+    case 'signup_disabled':
+    case 'phone_provider_disabled':
+      return new AppError(ErrorCodes.featureUnavailable);
+    case 'hook_timeout':
+    case 'hook_timeout_after_retry':
+    case 'sms_send_failed':
+      return new AppError(ErrorCodes.network);
     // Cloudflare Turnstile, when the project has captcha protection on.
     case 'captcha_failed':
       return new AppError(ErrorCodes.captchaFailed);
   }
   if (isStorageRefusal(e)) return new StorageRefusedError();
-  // Failed fetches surface as TypeError in browsers.
-  if (error instanceof TypeError) return new AppError(ErrorCodes.network);
+  if (isLostConnection(error)) return new AppError(ErrorCodes.network);
   return new AppError(ErrorCodes.unknown);
 }

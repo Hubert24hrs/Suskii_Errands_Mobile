@@ -5,15 +5,12 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-import '../../../app/device_location.dart';
 import '../../../app/providers.dart';
 import '../../../app/router.dart';
 import '../common/meet_common.dart';
+import '../common/meetups_near.dart';
 import '../meet_labels.dart';
-
-final _eventsNearProvider = FutureProvider.autoDispose<GeoPoint?>(
-  (ref) async => (await ref.watch(deviceLocationProvider).current()).point,
-);
+import '../meet_page.dart';
 
 /// Today's meet-ups, moved into Meet's Nearby tab as ticket cards (design
 /// §6.3 item 11). Same data, same join and host flows as the 1.4.0 page,
@@ -64,17 +61,17 @@ class _Upcoming extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final near = ref.watch(_eventsNearProvider);
-    if (near.isLoading) return const _Loading();
-    final list = ref.watch(nearbyMeetupsProvider(near.value));
     return _List(
-      value: list,
+      value: ref.watch(meetupsAroundProvider),
+      header: const MeetupsNearLine(
+        padding: EdgeInsets.only(bottom: SSpacing.md),
+      ),
       empty: SEmptyState(
         icon: Icons.groups_outlined,
         title: l10n.meetEmptyTitle,
         message: l10n.meetEmptyBody,
       ),
-      onRetry: () => ref.invalidate(nearbyMeetupsProvider(near.value)),
+      onRetry: () => ref.invalidate(nearbyMeetupsProvider),
     );
   }
 }
@@ -87,6 +84,8 @@ class _Mine extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     return _List(
       value: ref.watch(myMeetupsProvider),
+      // Which says what each one is to them, and what became of it.
+      card: (m) => MeetupCard(meetup: m),
       empty: SEmptyState(
         icon: Icons.event_available_outlined,
         title: l10n.meetMineEmpty,
@@ -111,9 +110,17 @@ class _List extends StatelessWidget {
     required this.value,
     required this.empty,
     required this.onRetry,
+    this.header,
+    this.card,
   });
 
   final AsyncValue<List<Meetup>> value;
+
+  /// Draws one meet-up; a ticket when not given.
+  final Widget Function(Meetup meetup)? card;
+
+  /// Above the meet-ups, when there are any.
+  final Widget? header;
   final Widget empty;
   final VoidCallback onRetry;
 
@@ -132,12 +139,14 @@ class _List extends StatelessWidget {
       children: <Widget>[
         if (meetups.isEmpty)
           empty
-        else
+        else ...<Widget>[
+          ?header,
           for (final m in meetups)
             Padding(
               padding: const EdgeInsets.only(bottom: SSpacing.lg),
-              child: MeetTicket(meetup: m),
+              child: card?.call(m) ?? MeetTicket(meetup: m),
             ),
+        ],
       ],
     ),
   );
@@ -167,6 +176,9 @@ class MeetTicket extends StatelessWidget {
       hostInitial: m.hostFirstName.isEmpty ? null : m.hostFirstName[0],
       coverColors: colors[m.topic.index % colors.length],
       onTap: () => context.push(AppRoutes.meetDetailPath(m.id)),
+      menu: m.isHost
+          ? null
+          : MeetupMenu(meetup: m, color: context.meetColors.onBubbleTheirs),
     );
   }
 }

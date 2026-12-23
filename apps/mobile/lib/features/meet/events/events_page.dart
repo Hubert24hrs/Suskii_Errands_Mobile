@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,29 +8,15 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-import '../../../app/device_location.dart';
 import '../../../app/feature_switches.dart';
 import '../../../app/meet_providers.dart';
 import '../../../app/providers.dart';
 import '../../../app/router.dart';
 import '../common/meet_common.dart';
+import '../common/meetups_near.dart';
 import '../meet_labels.dart';
+import '../meet_page.dart';
 import 'events_tab.dart';
-
-final _eventsPointProvider = FutureProvider.autoDispose<GeoPoint?>((ref) async {
-  try {
-    return (await ref.watch(deviceLocationProvider).current()).point;
-  } on Object {
-    return null;
-  }
-});
-
-final _eventsListProvider = FutureProvider.autoDispose<List<Meetup>>((
-  ref,
-) async {
-  final near = await ref.watch(_eventsPointProvider.future);
-  return ref.watch(nearbyMeetupsProvider(near).future);
-});
 
 String _countryName(AppLocalizations l10n, String? code) =>
     switch (code?.toUpperCase()) {
@@ -43,9 +30,10 @@ String _countryName(AppLocalizations l10n, String? code) =>
       _ => code ?? '',
     };
 
-/// Events (Meet redesign): what is on in the person's city. Topic chips
-/// narrow the list; "Trending" is the meet-ups most people are going to;
-/// "Near you" is the rest by day. While the `referrals` switch is on, an
+/// Events (Meet redesign): the person's own meet-ups, then what is on in
+/// their city. Topic chips narrow the list; "Trending" is the meet-ups most
+/// people are going to; "Near you" (or "Upcoming", while nobody knows where
+/// that is) is all of them by day. While the `referrals` switch is on, an
 /// "Invite your friends" card shares the person's referral link. A floating
 /// Map button shows them all on a map. "+ Host" creates one.
 class MeetEventsPage extends ConsumerStatefulWidget {
@@ -65,7 +53,8 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
     final m = context.meetColors;
     final city = ref.watch(meetMyProfileProvider).value?.profile?.area?.label;
     final country = _countryName(l10n, ref.watch(selectedCountryProvider));
-    final value = ref.watch(_eventsListProvider);
+    final value = ref.watch(meetupsAroundProvider);
+    final areNear = ref.watch(meetupsAreNearProvider) ?? false;
     final referralsOn =
         ref.watch(bootstrapProvider).value?.referralsOn ?? false;
     return Scaffold(
@@ -91,7 +80,10 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
         label: Text(l10n.meetExploreMap),
       ),
       body: RefreshIndicator(
-        onRefresh: () async => ref.invalidate(_eventsListProvider),
+        onRefresh: () {
+          ref.invalidate(myMeetupsProvider);
+          return refreshMeetupsAround(ref);
+        },
         child: ListView(
           padding: const EdgeInsets.only(bottom: 96),
           children: <Widget>[
@@ -110,6 +102,7 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
                 ),
               ),
             ),
+            const _MyMeetups(),
             const SizedBox(height: SSpacing.md),
             SizedBox(
               height: 40,
@@ -143,9 +136,20 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
                 ],
               ),
             ),
+            if (value.value?.isNotEmpty ?? false)
+              const MeetupsNearLine(
+                padding: EdgeInsets.fromLTRB(
+                  SSpacing.gutter,
+                  SSpacing.md,
+                  SSpacing.gutter,
+                  0,
+                ),
+              ),
             MeetAsync<List<Meetup>>(
               value: value,
-              onRetry: () => ref.invalidate(_eventsListProvider),
+              onRetry: () => ref
+                ..invalidate(myMeetupsProvider)
+                ..invalidate(nearbyMeetupsProvider),
               loading: const Column(
                 children: <Widget>[
                   SSkeletonListTile(),
@@ -211,7 +215,11 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
                       ),
                     ),
                     if (referralsOn) const _InviteCard(),
-                    _Heading(l10n.meetEventsNearYou),
+                    _Heading(
+                      areNear
+                          ? l10n.meetEventsNearYou
+                          : l10n.meetEventsUpcoming,
+                    ),
                     for (final MapEntry(key: day, value: events)
                         in byDay.entries) ...<Widget>[
                       Padding(
@@ -248,6 +256,70 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The meet-ups the person hosts or goes to: the next one first, what is
+/// over last, and past the second only when they ask. Nothing at all for
+/// somebody with none.
+class _MyMeetups extends ConsumerStatefulWidget {
+  const _MyMeetups();
+
+  @override
+  ConsumerState<_MyMeetups> createState() => _MyMeetupsState();
+}
+
+class _MyMeetupsState extends ConsumerState<_MyMeetups> {
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final value = ref.watch(myMeetupsProvider);
+    // Without a connection the list below says so, for both.
+    final failed =
+        !value.hasValue &&
+        value.hasError &&
+        !ref.watch(meetupsAroundProvider).hasError;
+    if (!failed && (value.value?.isEmpty ?? true)) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      key: const ValueKey<String>('meet.events.mine'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _Heading(l10n.meetTabMine),
+        MeetAsync<List<Meetup>>(
+          value: value,
+          onRetry: () => ref.invalidate(myMeetupsProvider),
+          data: (mine) {
+            final now = clock.now();
+            final list = <Meetup>[
+              ...mine.where((e) => e.endsAt.isAfter(now)).toList()
+                ..sort((a, b) => a.startsAt.compareTo(b.startsAt)),
+              ...mine.where((e) => !e.endsAt.isAfter(now)).toList()
+                ..sort((a, b) => b.startsAt.compareTo(a.startsAt)),
+            ];
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: SSpacing.gutter),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  for (final e in _all ? list : list.take(2))
+                    MeetupCard(meetup: e),
+                  if (!_all && list.length > 2)
+                    TextButton(
+                      key: const ValueKey<String>('meet.events.mine.all'),
+                      onPressed: () => setState(() => _all = true),
+                      child: Text(l10n.meetExploreSeeAll),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -343,14 +415,14 @@ class MeetEventsMapPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final value = ref.watch(_eventsListProvider);
+    final value = ref.watch(meetupsAroundProvider);
     final hasMaps = ref.watch(appConfigProvider).hasMaps;
     return Scaffold(
       backgroundColor: context.meetColors.background,
       appBar: AppBar(title: Text(l10n.meetEventsMapTitle)),
       body: MeetAsync<List<Meetup>>(
         value: value,
-        onRetry: () => ref.invalidate(_eventsListProvider),
+        onRetry: () => ref.invalidate(nearbyMeetupsProvider),
         data: (list) {
           if (list.isEmpty) {
             return SEmptyState(

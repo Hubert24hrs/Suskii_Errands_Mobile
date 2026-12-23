@@ -9,7 +9,8 @@
 // * The profile photos are signed with the staff member's own token against `meet-media`, whose
 //   read policy admits a verification officer only while that profile's attempt waits. They are
 //   signed after the selfie, so nothing is shown unless the audited read succeeded first.
-// * Nothing here keeps a URL. The screen holds them until they expire or the drawer closes.
+// * The screen gets the files and never a URL, so the browser keeps no copy of a face
+//   (gateway.privateFiles). It holds them until they expire or the drawer closes.
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type {
@@ -49,22 +50,19 @@ export class SupabaseMeetVerificationRepository extends SupabaseAdminRepo {
       throw new AppError(ErrorCodes.internal);
     }
 
-    const signed = await this.gw.signedUrls(
+    const selfie = await this.gw.privateFileAt(selfieUrl);
+    if (!selfie) throw new AppError(ErrorCodes.internal);
+
+    const files = await this.gw.privateFiles(
       'meet-media',
       item.photos.map((p) => p.mediaPath),
       IMAGE_TTL_SECONDS,
     );
-    const photosExpireAt = new Date(Date.now() + IMAGE_TTL_SECONDS * 1000);
     return {
       verificationId,
-      selfie: {
-        url: selfieUrl,
-        expiresAt: SupabaseGateway.asTimestamp(response['expires_at']),
-      },
-      photos: item.photos.map((photo) => {
-        const url = signed.get(photo.mediaPath);
-        return { ...photo, image: url ? { url, expiresAt: photosExpireAt } : null };
-      }),
+      selfie,
+      photos: item.photos.map((photo, i) => ({ ...photo, image: files[i] ?? null })),
+      expiresAt: SupabaseGateway.asTimestamp(response['expires_at']),
     };
   }
 

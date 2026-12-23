@@ -79,6 +79,17 @@ abstract final class ErrorCodes {
   static const String invalidCredentials = 'ERR_INVALID_CREDENTIALS';
   static const String emailNotConfirmed = 'ERR_EMAIL_NOT_CONFIRMED';
   static const String weakPassword = 'ERR_WEAK_PASSWORD';
+
+  /// A new password that is the one the account already has.
+  static const String samePassword = 'ERR_SAME_PASSWORD';
+
+  /// The sign-in service could not hand an email to the mail service, which
+  /// happens once the day's emails are used up: nothing the person can fix.
+  static const String emailNotSent = 'ERR_EMAIL_NOT_SENT';
+
+  /// The account signs in with an authenticator as well, which only staff
+  /// do, and the app does not ask for its code.
+  static const String secondFactorRequired = 'ERR_SECOND_FACTOR_REQUIRED';
   static const String verificationFailed = 'ERR_VERIFICATION_FAILED';
   static const String verificationRequired = 'ERR_VERIFICATION_REQUIRED';
   static const String countryNotSet = 'ERR_COUNTRY_NOT_SET';
@@ -102,6 +113,14 @@ abstract final class ErrorCodes {
       'ERR_SUBSCRIPTIONS_UNAVAILABLE';
   static const String unsupportedLanguage = 'ERR_UNSUPPORTED_LANGUAGE';
   static const String promoInvalid = 'ERR_PROMO_INVALID';
+
+  // `claim_referral_code`: somebody has one referrer, for good, and only
+  // from before their first errand or job.
+  static const String referralCodeNotFound = 'ERR_REFERRAL_CODE_NOT_FOUND';
+  static const String referralAlreadyAttributed =
+      'ERR_REFERRAL_ALREADY_ATTRIBUTED';
+  static const String referralSelf = 'ERR_REFERRAL_SELF';
+  static const String referralTooLate = 'ERR_REFERRAL_TOO_LATE';
 
   // Suskii Meet v5 (M1). `contracts/v1/error-codes/codes.json`.
   static const String meetEligibilityRequired = 'ERR_MEET_ELIGIBILITY_REQUIRED';

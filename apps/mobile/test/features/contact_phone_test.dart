@@ -7,6 +7,7 @@ import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/device_country.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
@@ -57,12 +58,14 @@ void main() {
   Future<(TestApp, _Calls)> recording(
     WidgetTester tester, {
     Map<String, Object> prefs = const <String, Object>{},
+    String? phoneIn,
   }) async {
     final calls = _Calls();
     final app = await TestApp.pump(
       tester,
-      prefs: <String, Object>{'welcome_seen': true, ...prefs},
+      prefs: prefs,
       overrides: <Override>[
+        deviceCountryProvider.overrideWithValue(phoneIn),
         userRepositoryProvider.overrideWith(
           (Ref ref) => _RecordingUsers(
             ref.watch(mockDatabaseProvider),
@@ -79,46 +82,23 @@ void main() {
   Future<(TestApp, _Calls)> onQuestion(
     WidgetTester tester, {
     bool roleSelected = true,
+    String? phoneIn,
   }) async {
-    final (app, calls) = await recording(tester);
+    final (app, calls) = await recording(tester, phoneIn: phoneIn);
     withoutPhone(app, roleSelected: roleSelected);
+    final goOn = find.byKey(const ValueKey<String>('country.closed.goOn'));
+    if (goOn.evaluate().isNotEmpty) {
+      await tester.tap(goOn);
+      await settle(tester);
+    }
     await signInThroughUi(tester);
     return (app, calls);
   }
 
-  group('the router', () {
-    test('keeps the screen the question interrupted', () {
-      expect(
-        contactPhoneRedirect('/customer/wallet', Uri.parse('/customer/wallet')),
-        '${AppRoutes.setupPhone}?next=%2Fcustomer%2Fwallet',
-      );
-      expect(
-        contactPhoneRedirect(AppRoutes.splash, Uri.parse(AppRoutes.splash)),
-        AppRoutes.setupPhone,
-      );
-      expect(
-        contactPhoneRedirect(AppRoutes.auth, Uri.parse(AppRoutes.auth)),
-        AppRoutes.setupPhone,
-      );
-    });
-
-    test('goes on only to a screen of this app', () {
-      expect(contactPhoneNext(null), isNull);
-      expect(contactPhoneNext('/meet?from=home'), '/meet?from=home');
-      expect(contactPhoneNext('https://example.com/x'), isNull);
-      expect(contactPhoneNext('//example.com/x'), isNull);
-      expect(contactPhoneNext('customer/home'), isNull);
-      expect(contactPhoneNext(AppRoutes.setupPhone), isNull);
-    });
-  });
-
   testWidgets('the demo accounts have a number and are not asked', (
     tester,
   ) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     await signInThroughUi(tester);
     expect(path(app), AppRoutes.customerHome);
     expect(find.text(l10n.contactPhoneTitle), findsNothing);
@@ -132,6 +112,8 @@ void main() {
     expect(find.text(l10n.contactPhoneTitle), findsOneWidget);
     expect(find.text(l10n.contactPhoneBody), findsOneWidget);
     expect(find.text(l10n.contactPhoneSignInNote), findsOneWidget);
+    // It named Apple, which no Android phone offers (E1).
+    expect(find.textContaining(RegExp('Google|Apple')), findsNothing);
     expect(find.text(l10n.contactPhoneFieldLabel), findsOneWidget);
     expect(find.text(l10n.contactPhoneSaveAndContinue), findsOneWidget);
     // Required: any other screen comes back here.
@@ -192,13 +174,56 @@ void main() {
     await app.dispose(tester);
   });
 
-  testWidgets('the picker offers both open countries and the choice is '
-      'used', (tester) async {
+  // Suskii invites them to go on in Nigeria, and then took no number of
+  // theirs: the picker offered the two open countries and nothing else.
+  for (final (String country, String typed, String e164)
+      in <(String, String, String)>[
+        ('GH', '024 123 4567', '+233241234567'),
+        ('KE', '0712 345 678', '+254712345678'),
+        // Its numbers keep their 0 after the calling code.
+        ('CI', '07 01 23 45 67', '+2250701234567'),
+      ]) {
+    testWidgets('somebody whose phone is in $country saves the number as they '
+        'write it', (tester) async {
+      final (app, calls) = await onQuestion(tester, phoneIn: country);
+      expect(app.database.users[app.behavior.currentUserId]!.countryCode, 'NG');
+      expect(path(app), AppRoutes.setupPhone);
+      await tester.enterText(find.byKey(_number), typed);
+      await tapSave(tester);
+      expect(calls.saved.single.$1, e164);
+      expect(path(app), AppRoutes.customerHome);
+      await app.dispose(tester);
+    });
+  }
+
+  testWidgets('a trip to the other open country does not change the calling '
+      'code, nor does Settings', (tester) async {
+    final (away, calls) = await onQuestion(tester, phoneIn: 'RW');
+    await tester.enterText(find.byKey(_number), '0803 123 4567');
+    await tapSave(tester);
+    expect(calls.saved.single.$1, '+2348031234567');
+    await away.dispose(tester);
+
+    final (app, changes) = await recording(tester, phoneIn: 'GH');
+    await tester.tap(find.byKey(const ValueKey<String>('country.closed.goOn')));
+    await settle(tester);
+    await signInThroughUi(tester);
+    await go(tester, app, '${AppRoutes.setupPhone}?from=settings');
+    await tester.enterText(find.byKey(_number), '0803 123 4567');
+    await tapSave(tester);
+    expect(changes.saved.single.$1, '+2348031234567');
+    await app.dispose(tester);
+  });
+
+  testWidgets('the picker offers every country the app knows and the choice '
+      'is used', (tester) async {
     final (app, calls) = await onQuestion(tester);
     await tester.tap(find.byType(DropdownMenu<SDialCode>));
     await settle(tester);
-    expect(find.text('NG +234'), findsWidgets);
-    expect(find.text('RW +250'), findsWidgets);
+    for (final MapEntry(key: country, value: code)
+        in countryDialCodes.entries) {
+      expect(find.text('$country +$code'), findsWidgets);
+    }
     await tester.tap(find.text('RW +250').last);
     await settle(tester);
     await tester.enterText(find.byKey(_number), '0781 234 567');
@@ -390,10 +415,7 @@ void main() {
 
   testWidgets('Settings shows the number masked and changes it, without '
       'being sent home', (tester) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     await signInThroughUi(tester);
     await go(tester, app, AppRoutes.customerSettings);
     final row = find.byKey(const ValueKey<String>('settings.phoneNumber'));
@@ -415,10 +437,7 @@ void main() {
 
   testWidgets('a provider reaches Settings and the number from the '
       'dashboard', (tester) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     await signInThroughUi(tester);
     await app.run(
       tester,
@@ -441,8 +460,8 @@ void main() {
     await tapSave(tester);
     expect(path(app), AppRoutes.customerSettings);
     expect(find.text('+234••••••4567'), findsOneWidget);
-    // Every other customer screen still sends a provider to the feed.
-    await go(tester, app, AppRoutes.customerWallet);
+    // The customer's own screens still send a provider to the feed.
+    await go(tester, app, AppRoutes.customerRequests);
     expect(path(app), AppRoutes.providerFeed);
     await app.dispose(tester);
   });

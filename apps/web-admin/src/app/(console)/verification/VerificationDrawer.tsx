@@ -1,23 +1,22 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { idTypeLabel } from '@/lib/idTypes';
-import { serverClockOffsetMs } from '@/lib/serverClock';
-import {
-  isAppError,
-  sessionRepository,
-  verificationRepository,
-} from '@/lib/repositories';
-import { stepHasTypedDetails } from '@/lib/supabase/verificationMappers';
-import type { BusinessProfile, DocumentViewGrant, StepDetailField } from '@/mocks/types';
-import { CopyButton } from '@/components/CopyButton';
+import { isAppError, verificationRepository } from '@/lib/repositories';
+import { documentIsCurrent, stepHasTypedDetails } from '@/lib/supabase/verificationMappers';
+import type {
+  BusinessProfile,
+  OpenedDocument,
+  StepDetailField,
+  VerificationQueueItem,
+} from '@/mocks/types';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Drawer } from '@/components/Drawer';
-import { ReauthModal } from '@/components/ReauthModal';
+import { PrivatePicture, useFileUrl } from '@/components/PrivatePicture';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -29,6 +28,53 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
+import { useCodePrompt } from '../useCodePrompt';
+
+const CODE_PURPOSE = 'verification.view_document';
+
+/** Nobody's ID stays on a screen that was left open. */
+const DOCUMENT_ON_SCREEN_MS = 60_000;
+
+/** The document itself: a picture that grows when it is pressed, or a PDF in a tab of its own. */
+function DocumentOnScreen({ file, label }: { file: Blob; label: string }) {
+  const [large, setLarge] = useState(false);
+  const pdf = useFileUrl(file.type === 'application/pdf' ? file : null);
+  // The PDF's own tab goes when the document does: when the minute is over, or with the decision.
+  const pdfTab = useRef<Window | null>(null);
+  useEffect(() => () => pdfTab.current?.close(), []);
+  if (file.type === 'application/pdf') {
+    return pdf ? (
+      <button
+        type="button"
+        onClick={() => {
+          pdfTab.current?.close();
+          pdfTab.current = window.open(pdf, '_blank');
+        }}
+        className="w-fit text-body-medium text-brand-primary underline dark:text-brand-secondary"
+      >
+        {dict.verification.viewer.openPdf}
+      </button>
+    ) : null;
+  }
+  return (
+    <button
+      type="button"
+      data-testid="verification-document"
+      aria-label={dict.verification.viewer.resizeCta}
+      aria-pressed={large}
+      onClick={() => setLarge((v) => !v)}
+      className={`block w-full overflow-auto rounded-md ${
+        large ? 'max-h-[80vh] cursor-zoom-out' : 'cursor-zoom-in'
+      }`}
+    >
+      <PrivatePicture
+        file={file}
+        alt={label}
+        className={large ? 'max-w-none' : 'w-full object-contain'}
+      />
+    </button>
+  );
+}
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
@@ -109,6 +155,7 @@ function BusinessProfileSection({ organizationId }: { organizationId: string }) 
   );
 }
 
+/** One item. The page gives each its own (a `key`), so nothing opened here outlives the panel. */
 export function VerificationDrawer({
   itemId,
   onClose,
@@ -116,7 +163,7 @@ export function VerificationDrawer({
 }: {
   itemId: string | null;
   onClose: () => void;
-  /** Decision buttons drawn under the company details (business items). */
+  /** Decision buttons: under a company's details, or under a person's document. */
   actions?: ReactNode;
 }) {
   const router = useRouter();
@@ -124,50 +171,64 @@ export function VerificationDrawer({
   const role = adminRoles(sessionQuery.data);
   const mayViewDocument = role !== undefined && can(role, 'verification.view_document');
 
-  const clockOffsetMs = useMemo(() => serverClockOffsetMs(), []);
-
   const itemQuery = useQuery({
     queryKey: ['verification', 'item', itemId],
     queryFn: () => verificationRepository.getItem(itemId!),
     enabled: itemId !== null,
   });
 
-  const [grant, setGrant] = useState<DocumentViewGrant | null>(null);
+  // The file lives here and nowhere else: not in the query cache, not in the repository.
+  const [opened, setOpened] = useState<{ document: OpenedDocument; until: number } | null>(null);
+  const [timeUp, setTimeUp] = useState(false);
   const [viewBusy, setViewBusy] = useState(false);
   const [viewError, setViewError] = useState<string | null>(null);
-  const [reauthOpen, setReauthOpen] = useState(false);
-  const [reauthError, setReauthError] = useState<string | null>(null);
-  // One key per document-view intent; kept across the reauth retry, reset
-  // after success so a later "view again" is a fresh intent.
-  const [viewKey, setViewKey] = useState(() => newIdempotencyKey());
-  // What the person typed, with the item it was read for: the drawer stays mounted while the
-  // officer moves between items, and one person's ID number must never show under another's name.
+  const { askForCode, codePrompt } = useCodePrompt();
+  // One key per document-view intent; kept across the reauth retry, dropped after success so a
+  // later "view again" is a fresh intent. A step keeps its id when it is sent again, so what was
+  // sent is part of the name.
+  const viewKeys = useRef<Record<string, string>>({});
+  // What the person typed, with the submission it was read for: a number they have since replaced
+  // may not show under this item.
   const [details, setDetails] = useState<{
-    itemId: string;
+    submittedAt: number;
     fields: StepDetailField[] | null;
   } | null>(null);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
-  // What the reauth modal retries once the code is accepted.
-  const [reauthFor, setReauthFor] = useState<'document' | 'details'>('document');
 
-  const requestView = async (targetItemId: string) => {
+  useEffect(() => {
+    if (!opened) return;
+    const timer = setTimeout(() => {
+      setOpened(null);
+      setTimeUp(true);
+    }, opened.until - Date.now());
+    return () => clearTimeout(timer);
+  }, [opened]);
+
+  /** Without `uploadRef` the newest document opens, even when this drawer is behind the queue. */
+  const requestView = async (target: VerificationQueueItem, uploadRef?: string) => {
+    const intent = `${target.id}:${target.submittedAt.getTime()}:${uploadRef ?? ''}`;
     setViewBusy(true);
     setViewError(null);
     try {
-      const g = await verificationRepository.requestDocumentView(targetItemId, viewKey);
-      setGrant(g);
-      setViewKey(newIdempotencyKey());
+      const document = await verificationRepository.requestDocumentView(
+        target.id,
+        (viewKeys.current[intent] ??= newIdempotencyKey()),
+        uploadRef,
+      );
+      delete viewKeys.current[intent];
+      setOpened({ document, until: Date.now() + DOCUMENT_ON_SCREEN_MS });
+      setTimeUp(false);
+      if (!documentIsCurrent(document, target)) void itemQuery.refetch();
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
         // Sensitive action: re-authenticate, then retry with the SAME key.
-        setReauthFor('document');
-        setReauthError(null);
-        setReauthOpen(true);
+        if (await askForCode(CODE_PURPOSE)) await requestView(target, uploadRef);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else {
         setViewError(errorText(e));
+        if (isAppError(e, 'ERR_SENT_AGAIN')) void itemQuery.refetch();
       }
     } finally {
       setViewBusy(false);
@@ -176,17 +237,15 @@ export function VerificationDrawer({
 
   // The ID type and number, an address, a guarantor: read behind the same second factor as a
   // document, and logged by the server before it answers.
-  const requestDetails = async (targetItemId: string) => {
+  const requestDetails = async (target: VerificationQueueItem) => {
     setDetailsBusy(true);
     setDetailsError(null);
     try {
-      const fields = await verificationRepository.getStepDetails(targetItemId);
-      setDetails({ itemId: targetItemId, fields });
+      const fields = await verificationRepository.getStepDetails(target.id);
+      setDetails({ submittedAt: target.submittedAt.getTime(), fields });
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
-        setReauthFor('details');
-        setReauthError(null);
-        setReauthOpen(true);
+        if (await askForCode(CODE_PURPOSE)) await requestDetails(target);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else {
@@ -197,30 +256,18 @@ export function VerificationDrawer({
     }
   };
 
-  const confirmReauth = async (code: string) => {
-    // The real backend verifies the authenticator code (a fresh TOTP
-    // challenge); the mock accepts any code and records the purpose.
-    try {
-      await sessionRepository.reauth('verification.view_document', code);
-      setReauthOpen(false);
-      if (itemId) {
-        await (reauthFor === 'details' ? requestDetails(itemId) : requestView(itemId));
-      }
-    } catch (e) {
-      if (isSessionError(e)) {
-        router.replace('/sign-in');
-      } else {
-        setReauthError(errorText(e));
-      }
-    }
-  };
-
   const item = itemQuery.data;
-  const shownDetails = item && details && details.itemId === item.id ? details : null;
-  const shownGrant = item && grant && grant.itemId === item.id ? grant : null;
-  // A real queue item says which documents it has; none means there is nothing to open.
-  const hasDocuments =
-    item !== undefined && (item.uploadRefs === undefined || item.uploadRefs.length > 0);
+  const shownDetails =
+    item && details && details.submittedAt === item.submittedAt.getTime() ? details : null;
+  const shown = item && opened && documentIsCurrent(opened.document, item) ? opened : null;
+  // A real queue item says which documents it has; none means there is nothing to open. One
+  // document needs no number, and leaving it out opens the newest.
+  const documents: (string | undefined)[] =
+    item === undefined
+      ? []
+      : item.uploadRefs === undefined || item.uploadRefs.length === 1
+        ? [undefined]
+        : item.uploadRefs;
   const reasonLabel = item?.decisionReasonKey
     ? ((dict.verification.rejectionReasons as Record<string, string>)[
         item.decisionReasonKey
@@ -233,6 +280,7 @@ export function VerificationDrawer({
       onClose={onClose}
       title={item?.subjectName ?? ''}
       closeLabel={dict.common.close}
+      wide
     >
       {itemQuery.isPending ? (
         <StateBlock variant="loading" />
@@ -302,9 +350,11 @@ export function VerificationDrawer({
           </div>
 
           {item.subjectType === 'business' ? (
-            <BusinessProfileSection organizationId={item.subjectId} />
+            <>
+              <BusinessProfileSection organizationId={item.subjectId} />
+              {actions}
+            </>
           ) : null}
-          {actions}
 
           {item.subjectType !== 'business' &&
           stepHasTypedDetails(item.stepKind) &&
@@ -349,10 +399,13 @@ export function VerificationDrawer({
               <button
                 type="button"
                 disabled={detailsBusy}
-                onClick={() => void requestDetails(item.id)}
+                aria-expanded={shownDetails !== null}
+                onClick={() => (shownDetails ? setDetails(null) : void requestDetails(item))}
                 className="mt-md rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
               >
-                {dict.verification.details.showCta}
+                {shownDetails
+                  ? dict.verification.details.hideCta
+                  : dict.verification.details.showCta}
               </button>
               {detailsError ? (
                 <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
@@ -362,40 +415,56 @@ export function VerificationDrawer({
             </section>
           ) : null}
 
-          {hasDocuments ? (
+          {documents.length === 0 &&
+          item.stepKind === 'government_id' &&
+          item.status === 'in_review' ? (
+            <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+              {dict.verification.viewer.noIdPhoto}
+            </p>
+          ) : null}
+
+          {documents.length > 0 ? (
           <section className="rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised">
             <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
               {dict.verification.viewer.shortLivedNotice}
             </p>
-            {shownGrant ? (
+            {shown ? (
               <div className="mt-md flex flex-col gap-sm">
-                <p className="break-all text-body-small text-ink-primary dark:text-ink-dark-primary">
-                  {shownGrant.url}
-                </p>
-                <div className="flex items-center gap-md">
-                  <CopyButton
-                    text={shownGrant.url}
-                    label={dict.common.copy}
-                    copiedLabel={dict.common.copied}
-                  />
-                  <CountdownTimer
-                    deadline={shownGrant.expiresAt.toISOString()}
-                    clockOffsetMs={clockOffsetMs}
-                    expiredLabel={dict.verification.viewer.tokenExpired}
-                    className="text-body-small text-ink-secondary dark:text-ink-dark-secondary"
-                  />
-                </div>
+                <DocumentOnScreen
+                  key={shown.until}
+                  file={shown.document.file}
+                  label={dict.verification.viewer.pictureLabel}
+                />
+                <CountdownTimer
+                  deadline={new Date(shown.until).toISOString()}
+                  expiredLabel={dict.verification.viewer.timeUp}
+                  className="text-body-small text-ink-secondary dark:text-ink-dark-secondary"
+                />
               </div>
+            ) : timeUp ? (
+              <p role="status" className="mt-md text-body-medium text-ink-primary dark:text-ink-dark-primary">
+                {dict.verification.viewer.timeUp}
+              </p>
             ) : null}
             {mayViewDocument ? (
-              <button
-                type="button"
-                disabled={viewBusy}
-                onClick={() => void requestView(item.id)}
-                className="mt-md rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
-              >
-                {dict.verification.viewer.viewDocumentCta}
-              </button>
+              <div className="mt-md flex flex-wrap gap-sm">
+                {documents.map((ref, i) => (
+                  <button
+                    key={ref ?? 'newest'}
+                    type="button"
+                    disabled={viewBusy}
+                    onClick={() => void requestView(item, ref)}
+                    className="rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+                  >
+                    {ref === undefined
+                      ? dict.verification.viewer.viewDocumentCta
+                      : dict.verification.viewer.viewDocumentNumberedCta.replace(
+                          '{n}',
+                          String(i + 1),
+                        )}
+                  </button>
+                ))}
+              </div>
             ) : null}
             {viewError ? (
               <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
@@ -404,20 +473,11 @@ export function VerificationDrawer({
             ) : null}
           </section>
           ) : null}
+          {item.subjectType === 'business' ? null : actions}
         </div>
       ) : null}
 
-      <ReauthModal
-        open={reauthOpen}
-        onClose={() => setReauthOpen(false)}
-        onConfirm={(code) => void confirmReauth(code)}
-        title={dict.auth.reauth.title}
-        body={dict.auth.reauth.body}
-        codeLabel={dict.auth.mfaCodeLabel}
-        confirmLabel={dict.auth.reauth.confirmCta}
-        cancelLabel={dict.common.cancel}
-        error={reauthError ?? undefined}
-      />
+      {codePrompt}
     </Drawer>
   );
 }

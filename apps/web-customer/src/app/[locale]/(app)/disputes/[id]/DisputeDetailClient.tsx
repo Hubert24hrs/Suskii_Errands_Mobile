@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { knownErrorText } from '@/lib/errorText';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
@@ -136,14 +137,11 @@ export function DisputeDetailClient({
       }
       // A refusal the server could not explain, or anything without a code we know, reads as a
       // failed upload and never as a permission.
-      const table = dict.errors as Record<string, string>;
-      const named =
-        isAppError(e) &&
-        table[e.code] !== undefined &&
-        e.code !== ErrorCodes.unknown &&
-        e.code !== ErrorCodes.internal &&
-        e.code !== ErrorCodes.permissionDenied;
-      setError(named ? errorText(dict, e) : d.photoUploadFailed);
+      const unexplained =
+        isAppError(e, ErrorCodes.unknown) ||
+        isAppError(e, ErrorCodes.internal) ||
+        isAppError(e, ErrorCodes.permissionDenied);
+      setError((unexplained ? undefined : knownErrorText(dict, e)) ?? d.photoUploadFailed);
     } finally {
       setUploading(false);
       await refresh();
@@ -215,7 +213,7 @@ export function DisputeDetailClient({
       </div>
     );
   }
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock

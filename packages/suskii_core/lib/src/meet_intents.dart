@@ -6,7 +6,11 @@
 /// stable enough that a retry of one action reuses it. Call
 /// `IdempotencyKeys.done(intent)` after success, never after a failure.
 abstract final class MeetIntents {
-  static const String checkIn = 'meet.checkin';
+  /// Names the date. The server hashes whether it makes an adult with the
+  /// key, so one key for two dates would refuse the corrected one
+  /// (ERR_IDEMPOTENCY_KEY_REUSED) after an answer that was lost.
+  static String checkIn(DateTime birthDate) =>
+      'meet.checkin:${birthDate.year}-${birthDate.month}-${birthDate.day}';
   static const String acceptGuidelines = 'meet.guidelines.accept';
   static const String saveProfile = 'meet.profile.save';
   static const String setArea = 'meet.area';
@@ -45,8 +49,18 @@ abstract final class MeetIntents {
       'meet.send:$conversationId:$draftId';
   static String react(String conversationId, int messageId) =>
       'meet.react:$conversationId:$messageId';
-  static String report(String subjectKind, String? subjectId) =>
-      'meet.report:$subjectKind:${subjectId ?? '-'}';
+
+  /// Names everything the server hashes with the key: a reason, a sentence or
+  /// the block changed after an answer that was lost is a new report.
+  static String report(
+    String subjectKind,
+    String? subjectId, {
+    required String reason,
+    required String? details,
+    required bool block,
+  }) =>
+      'meet.report:$subjectKind:${subjectId ?? '-'}:$reason:$block:'
+      '${details ?? ''}';
   static String block(String profileId) => 'meet.block:$profileId';
   static String unblock(String profileId) => 'meet.unblock:$profileId';
   static String postStatus(String draftId) => 'meet.status.post:$draftId';

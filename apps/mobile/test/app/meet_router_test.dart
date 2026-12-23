@@ -83,6 +83,24 @@ void main() {
     );
   });
 
+  test('a link to the safety centre does not wait at the gate', () {
+    String? cold(MeetState s) =>
+        meetRedirect(AppRoutes.meet, s, from: AppRoutes.meetSafety);
+    for (final s in <MeetState>[
+      state(eligibility: MeetEligibility.none, profile: null),
+      state(eligibility: MeetEligibility.refused, profile: null),
+      state(eligibility: MeetEligibility.unavailable, profile: null),
+      state(accepted: 0),
+      state(profile: null),
+      state(),
+    ]) {
+      expect(cold(s), AppRoutes.meetSafety);
+    }
+    // Suspended, it is where Meet leads anyway, with the way back to errands.
+    expect(cold(state(suspended: true)), '/meet/safety?suspended=1');
+    expect(cold(MeetState.off), isNull);
+  });
+
   test("Meet v5 off: /meet is today's page and every v5 route leads to it", () {
     expect(meetRedirect(AppRoutes.meet, MeetState.off), isNull);
     expect(meetRedirect(AppRoutes.meetDiscover, MeetState.off), AppRoutes.meet);
@@ -140,6 +158,14 @@ void main() {
     final s = state(suspended: true);
     expect(meetRedirect(AppRoutes.meet, s), '/meet/safety?suspended=1');
     expect(meetRedirect(AppRoutes.meetDiscover, s), '/meet/safety?suspended=1');
+    expect(meetRedirect(AppRoutes.meetSafety, s), isNull);
+    expect(meetRedirect(AppRoutes.meetMeBlocked, s), isNull);
+  });
+
+  test('nor does it change once they have deleted their profile', () {
+    final s = state(suspended: true, profile: null);
+    expect(meetRedirect(AppRoutes.meet, s), '/meet/safety?suspended=1');
+    expect(meetRedirect(AppRoutes.meetMe, s), '/meet/safety?suspended=1');
     expect(meetRedirect(AppRoutes.meetSafety, s), isNull);
     expect(meetRedirect(AppRoutes.meetMeBlocked, s), isNull);
   });

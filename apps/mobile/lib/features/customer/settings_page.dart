@@ -8,11 +8,16 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/country_follow.dart';
+import '../../app/device_country.dart';
 import '../../app/error_l10n.dart';
 import '../../app/external_links.dart';
 import '../../app/idempotency_keys.dart';
+import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../account/meet_plan_note.dart';
+import '../shared/phone_alerts_off_tile.dart';
 
 /// Settings (M5): notification preferences with quiet hours, trusted
 /// contacts (max 5), GDPR-style data export and account deletion with a
@@ -89,31 +94,48 @@ class SettingsPage extends ConsumerWidget {
             );
           }
 
+          // The server takes both times or none.
+          final oneAlone = (startHour == null) != (endHour == null);
           return AlertDialog(
             title: Text(l10n.settingsQuietHours),
-            content: Row(
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(l10n.settingsQuietFrom),
-                      hourDropdown(
-                        startHour,
-                        (int? v) => set(() => startHour = v),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(l10n.settingsQuietFrom),
+                          hourDropdown(
+                            startHour,
+                            (int? v) => set(() => startHour = v),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(l10n.settingsQuietTo),
+                          hourDropdown(
+                            endHour,
+                            (int? v) => set(() => endHour = v),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(l10n.settingsQuietTo),
-                      hourDropdown(endHour, (int? v) => set(() => endHour = v)),
-                    ],
+                if (oneAlone) ...<Widget>[
+                  const SizedBox(height: SSpacing.sm),
+                  Text(
+                    l10n.settingsQuietBoth,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                ),
+                ],
               ],
             ),
             actions: <Widget>[
@@ -122,8 +144,10 @@ class SettingsPage extends ConsumerWidget {
                 child: Text(l10n.actionCancel),
               ),
               FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(l10n.settingsSaved),
+                onPressed: oneAlone
+                    ? null
+                    : () => Navigator.of(context).pop(true),
+                child: Text(l10n.actionSave),
               ),
             ],
           );
@@ -171,6 +195,7 @@ class SettingsPage extends ConsumerWidget {
       confirmLabel: l10n.settingsDeleteAccount,
       cancelLabel: l10n.actionCancel,
       destructive: true,
+      note: const MeetPlanNote(),
     );
     if (!confirmed || !context.mounted) return;
     final keys = ref.read(idempotencyKeysProvider);
@@ -207,6 +232,8 @@ class SettingsPage extends ConsumerWidget {
     final prefs = ref.watch(notificationPrefsProvider);
     final contacts = ref.watch(trustedContactsProvider);
     final phone = ref.watch(contactPhoneProvider);
+    // Read before the delete dialog needs it, so its text does not grow.
+    ref.watch(meetEntitlementsProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
@@ -250,20 +277,7 @@ class SettingsPage extends ConsumerWidget {
                       _updatePrefs(context, ref, data.copyWith(push: v)),
                     ),
                   ),
-                  SwitchListTile(
-                    title: Text(l10n.settingsSms),
-                    value: data.sms,
-                    onChanged: (bool v) => unawaited(
-                      _updatePrefs(context, ref, data.copyWith(sms: v)),
-                    ),
-                  ),
-                  SwitchListTile(
-                    title: Text(l10n.settingsEmail),
-                    value: data.email,
-                    onChanged: (bool v) => unawaited(
-                      _updatePrefs(context, ref, data.copyWith(email: v)),
-                    ),
-                  ),
+                  const PhoneAlertsOffTile(),
                   SwitchListTile(
                     title: Text(l10n.settingsMarketing),
                     value: data.marketing,
@@ -437,7 +451,8 @@ Future<void> showAddContactSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (BuildContext context) => const AddContactSheet(),
+    builder: (BuildContext context) =>
+        const SingleChildScrollView(child: AddContactSheet()),
   );
 }
 
@@ -452,38 +467,67 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _phone = TextEditingController();
   bool _busy = false;
+  String? _error;
+  String? _nameError;
+  String? _phoneError;
 
-  /// One key per add-contact intent (M3.14).
-  String? _addKey;
+  /// The number as on the sign up page (B19), but with every country's code:
+  /// a contact can be anywhere, and a number typed with its own + keeps it.
+  static final List<SDialCode> _codes = <SDialCode>[
+    for (final MapEntry<String, String> c in countryDialCodes.entries)
+      SDialCode(countryCode: c.key, dialCode: '+${c.value}'),
+  ];
+  late SDialCode _code;
+
+  /// One key per contact (M3.14).
+  final IntentKey _addKey = IntentKey();
+
+  @override
+  void initState() {
+    super.initState();
+    final country = accountCountryCode(ref);
+    _code = _codes.firstWhere(
+      (SDialCode c) => c.countryCode == country,
+      orElse: () => _codes.first,
+    );
+  }
 
   Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context);
     final name = _name.text.trim();
-    final phone = _phone.text.trim();
-    if (name.isEmpty || phone.isEmpty) return;
+    final phone = mobileNumberToE164(_phone.text, dialCode: _code.dialCode);
+    setState(() {
+      _error = null;
+      _nameError = name.isEmpty ? l10n.settingsContactNameMissing : null;
+      _phoneError = phone == null ? l10n.contactPhoneInvalid : null;
+    });
+    if (name.isEmpty || phone == null) return;
     setState(() => _busy = true);
     try {
-      _addKey ??= newIdempotencyKey();
       await ref
           .read(settingsRepositoryProvider)
           .addTrustedContact(
             name: name,
             phoneE164: phone,
-            idempotencyKey: _addKey!,
+            idempotencyKey: _addKey.of((name, phone)),
           );
-      _addKey = null;
+      _addKey.done();
       ref.invalidate(trustedContactsProvider);
       if (mounted) Navigator.of(context).pop();
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _edited() {
+    if (_error == null && _nameError == null && _phoneError == null) return;
+    setState(() => _error = _nameError = _phoneError = null);
   }
 
   @override
@@ -517,15 +561,28 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
               ),
             ),
             const SizedBox(height: SSpacing.md),
-            STextField(label: l10n.settingsContactName, controller: _name),
-            const SizedBox(height: SSpacing.md),
             STextField(
+              label: l10n.settingsContactName,
+              controller: _name,
+              errorText: _nameError,
+              onChanged: (_) => _edited(),
+            ),
+            const SizedBox(height: SSpacing.md),
+            SPhoneField(
+              fieldKey: const ValueKey<String>('settings.contactPhone'),
               label: l10n.settingsContactPhone,
+              codes: _codes,
+              selectedCode: _code,
+              onCodeChanged: (SDialCode code) => setState(() {
+                _code = code;
+                _error = _phoneError = null;
+              }),
               controller: _phone,
-              keyboardType: TextInputType.phone,
-              hint: '+234…',
+              errorText: _phoneError,
+              onChanged: (_) => _edited(),
             ),
             const SizedBox(height: SSpacing.lg),
+            SInlineError(message: _error),
             SButton(
               label: l10n.settingsAddContact,
               loading: _busy,

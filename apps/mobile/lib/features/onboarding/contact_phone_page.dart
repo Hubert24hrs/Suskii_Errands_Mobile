@@ -2,21 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/country_follow.dart';
 import '../../app/device_country.dart';
 import '../../app/error_l10n.dart';
+import '../../app/feature_switches.dart';
 import '../../app/idempotency_keys.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
-
-/// The calling codes offered beside the number: the countries open today.
-/// An account in another country also gets its own.
-const List<String> _offeredCountries = <String>['NG', 'RW'];
+import '../account/friend_code.dart';
 
 /// The account's own phone number (OD-79, owner 2026-12-21), typed by the
 /// person and required of every account. Only Suskii's safety and support
@@ -25,7 +23,9 @@ const List<String> _offeredCountries = <String>['NG', 'RW'];
 ///
 /// After sign up, and at the next launch of an account without one, the
 /// router holds every screen behind this page, so signing out is the only
-/// other way on. From Settings it changes the number.
+/// other way on. The code of whoever invited them can be added here too; it
+/// is optional, and the number is saved whatever becomes of it. From Settings
+/// it changes the number.
 class ContactPhonePage extends ConsumerStatefulWidget {
   const ContactPhonePage({super.key, this.fromSettings = false, this.next});
 
@@ -53,15 +53,31 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
   String? _saveKey;
   String? _saveKeyFor;
 
+  final TextEditingController _friendCode = TextEditingController();
+  String? _friendCodeError;
+
+  /// The number already saved here, so another try with a friend's code does
+  /// not save it a second time.
+  String? _saved;
+
   @override
   void initState() {
     super.initState();
-    final country = _accountCountry();
     _codes = <SDialCode>[
-      for (final String code in <String>{..._offeredCountries, country})
-        if (countryDialCodes[code] case final String dial)
-          SDialCode(countryCode: code, dialCode: '+$dial'),
+      for (final MapEntry(:key, :value) in countryDialCodes.entries)
+        SDialCode(countryCode: key, dialCode: '+$value'),
     ];
+    // Somebody whose country is not open signs up in one that is, with the
+    // number they have.
+    final here = ref.read(deviceCountryProvider);
+    final open = ref.read(bootstrapProvider).value?.openCountries;
+    final country =
+        widget.fromSettings ||
+            here == null ||
+            open == null ||
+            open.contains(here)
+        ? accountCountryCode(ref)
+        : here;
     _code = _codes.firstWhere(
       (SDialCode c) => c.countryCode == country,
       orElse: () => _codes.first,
@@ -71,6 +87,7 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
   @override
   void dispose() {
     _number.dispose();
+    _friendCode.dispose();
     super.dispose();
   }
 
@@ -79,20 +96,7 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
       ref.read(authStateProvider).value?.user ??
       ref.read(bootstrapProvider).value?.user;
 
-  String _accountCountry() {
-    final code = _signedInUser()?.countryCode ?? '';
-    return (code.isNotEmpty
-            ? code
-            : ref.read(bootstrapProvider).value?.countryPack.countryCode ??
-                  fallbackCountryCode)
-        .toUpperCase();
-  }
-
-  String _home() => ref.read(modeControllerProvider) == UserMode.provider
-      ? AppRoutes.providerFeed
-      : AppRoutes.customerHome;
-
-  Future<void> _save() async {
+  Future<void> _save({bool withoutCode = false}) async {
     if (_saving) return;
     final l10n = AppLocalizations.of(context);
     final e164 = mobileNumberToE164(_number.text, dialCode: _code.dialCode);
@@ -103,19 +107,23 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
     setState(() {
       _saving = true;
       _error = null;
+      _friendCodeError = null;
     });
-    if (_saveKey == null || _saveKeyFor != e164) {
-      _saveKey = newIdempotencyKey();
-      _saveKeyFor = e164;
-    }
     try {
-      await ref
-          .read(userRepositoryProvider)
-          .setContactPhone(e164, idempotencyKey: _saveKey!);
-      _saveKey = null;
-      _saveKeyFor = null;
-      ref.invalidate(contactPhoneProvider);
-      if (!mounted) return;
+      if (_saved != e164) {
+        if (_saveKey == null || _saveKeyFor != e164) {
+          _saveKey = newIdempotencyKey();
+          _saveKeyFor = e164;
+        }
+        await ref
+            .read(userRepositoryProvider)
+            .setContactPhone(e164, idempotencyKey: _saveKey!);
+        _saveKey = null;
+        _saveKeyFor = null;
+        _saved = e164;
+        ref.invalidate(contactPhoneProvider);
+        if (!mounted) return;
+      }
       if (widget.fromSettings) showSToast(context, l10n.settingsSaved);
       // A changed number: only the masked read above is out of date. Telling
       // the router anything here would make it read the location again, and
@@ -124,14 +132,20 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
         context.leave(AppRoutes.customerSettings);
         return;
       }
+      if (!withoutCode && _friendCode.text.trim().isNotEmpty) {
+        final problem = await claimFriendCode(ref, l10n, _friendCode.text);
+        if (!mounted) return;
+        if (problem != null) {
+          setState(() => _friendCodeError = problem);
+          return;
+        }
+      }
       ref.read(contactPhoneAnsweredProvider.notifier).set(true);
       ref
         ..invalidate(authStateProvider)
         ..invalidate(bootstrapProvider);
-      context.go(
-        widget.fromSettings
-            ? AppRoutes.customerSettings
-            : widget.next ?? _home(),
+      ref.read(goOnProvider)(
+        widget.fromSettings ? AppRoutes.customerSettings : widget.next,
       );
     } on Object catch (error) {
       if (!mounted) return;
@@ -169,6 +183,9 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
     final muted = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final asksFriendCode =
+        !widget.fromSettings &&
+        (ref.watch(bootstrapProvider).value?.referralsOn ?? false);
     return Scaffold(
       appBar: widget.fromSettings
           ? AppBar(title: Text(l10n.settingsPhoneNumber))
@@ -213,6 +230,23 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
                 },
                 onSubmitted: (_) => unawaited(_save()),
               ),
+              if (asksFriendCode) ...<Widget>[
+                const SizedBox(height: SSpacing.lg),
+                FriendCodeField(
+                  fieldKey: const ValueKey<String>('phone.friendCode'),
+                  controller: _friendCode,
+                  label: l10n.referralCodeOptional,
+                  helper: l10n.referralCodeHelper,
+                  error: _friendCodeError,
+                  enabled: !_saving,
+                  onChanged: () {
+                    if (_friendCodeError != null) {
+                      setState(() => _friendCodeError = null);
+                    }
+                  },
+                  onSubmitted: () => unawaited(_save()),
+                ),
+              ],
               const SizedBox(height: SSpacing.xl),
               SButton(
                 key: const ValueKey<String>('phone.save'),
@@ -222,6 +256,17 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
                 loading: _saving,
                 onPressed: _saving ? null : () => unawaited(_save()),
               ),
+              if (_friendCodeError != null) ...<Widget>[
+                const SizedBox(height: SSpacing.sm),
+                SButton(
+                  key: const ValueKey<String>('phone.noFriendCode'),
+                  label: l10n.referralCodeGoOn,
+                  variant: SButtonVariant.secondary,
+                  onPressed: _saving
+                      ? null
+                      : () => unawaited(_save(withoutCode: true)),
+                ),
+              ],
               if (!widget.fromSettings) ...<Widget>[
                 const SizedBox(height: SSpacing.sm),
                 SButton(

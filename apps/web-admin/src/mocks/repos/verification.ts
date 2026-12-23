@@ -1,17 +1,28 @@
-// Verification queues: claim / approve / reject, plus short-lived document
-// viewing grants (60s tokens, role-gated, reauth-gated, audit-logged).
+// Verification queues: claim / approve / reject, plus opening a document
+// (role-gated, reauth-gated, audit-logged).
 
-import { DOCUMENT_VIEW_TTL_MS } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type {
   BusinessProfile,
-  DocumentViewGrant,
+  OpenedDocument,
   StepDetailField,
   VerificationKind,
   VerificationQueueItem,
   VerificationQueueStatus,
 } from '../types';
+import { sentAgainSince } from '../../lib/supabase/verificationMappers';
 import { MockRepo } from './base';
+
+/** A plain placeholder card, so the demo has a document to look at. */
+function placeholder(): Blob {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">` +
+    `<rect width="640" height="400" rx="24" fill="hsl(150,30%,85%)"/>` +
+    `<rect x="40" y="90" width="170" height="210" rx="12" fill="hsl(150,20%,60%)"/>` +
+    `<text x="250" y="130" font-family="sans-serif" font-size="28">Specimen ID</text>` +
+    `<text x="250" y="190" font-family="sans-serif" font-size="24">123 4567 8901</text></svg>`;
+  return new Blob([svg], { type: 'image/svg+xml' });
+}
 
 export interface VerificationFilter {
   kind?: VerificationKind;
@@ -57,11 +68,15 @@ export class MockVerificationRepository extends MockRepo {
     });
   }
 
-  async approve(itemId: string, idempotencyKey: string): Promise<VerificationQueueItem> {
+  async approve(
+    itemId: string,
+    idempotencyKey: string,
+    seen?: VerificationQueueItem,
+  ): Promise<VerificationQueueItem> {
     await this.gate();
     this.requirePermission('verification.review');
     return this.idempotent(`verification.approve:${itemId}`, idempotencyKey, '', () => {
-      const item = this.requireReviewable(itemId);
+      const item = this.requireReviewable(itemId, seen);
       item.status = 'approved';
       item.reviewedAt = this.now();
       this.setSubjectVerification(item, 'verified');
@@ -74,6 +89,7 @@ export class MockVerificationRepository extends MockRepo {
     itemId: string,
     reasonKey: string,
     idempotencyKey: string,
+    seen?: VerificationQueueItem,
   ): Promise<VerificationQueueItem> {
     await this.gate();
     this.requirePermission('verification.review');
@@ -82,7 +98,7 @@ export class MockVerificationRepository extends MockRepo {
       idempotencyKey,
       reasonKey,
       () => {
-        const item = this.requireReviewable(itemId);
+        const item = this.requireReviewable(itemId, seen);
         item.status = 'rejected';
         item.reviewedAt = this.now();
         item.decisionReasonKey = reasonKey;
@@ -93,33 +109,26 @@ export class MockVerificationRepository extends MockRepo {
     );
   }
 
-  /**
-   * Issues a short-lived (60s) document viewing grant. Sensitive: requires
-   * reauth within 5 minutes; every grant is audit-logged. The URL is opaque
-   * — the console must re-request a grant once it expires.
-   */
+  /** Sensitive: requires reauth within 5 minutes, and every opening is audit-logged. */
   async requestDocumentView(
     itemId: string,
     idempotencyKey: string,
-  ): Promise<DocumentViewGrant> {
+    uploadRef?: string,
+  ): Promise<OpenedDocument> {
     await this.gate();
     this.requireSensitive('verification.view_document');
     return this.idempotent(
       `verification.view_document:${itemId}`,
       idempotencyKey,
-      '',
+      uploadRef ?? '',
       () => {
         const item = this.db.verificationQueue[itemId];
         if (!item) throw new AppError(ErrorCodes.unknown);
-        const grant: DocumentViewGrant = {
-          itemId,
-          viewToken: globalThis.crypto.randomUUID(),
-          url: `https://docs.suskii.invalid/v/${globalThis.crypto.randomUUID()}`,
-          expiresAt: new Date(this.now().getTime() + DOCUMENT_VIEW_TTL_MS),
-        };
-        this.db.documentViewGrants[grant.viewToken] = grant;
+        if (uploadRef !== undefined && !item.uploadRefs?.includes(uploadRef)) {
+          throw new AppError(ErrorCodes.sentAgain);
+        }
         this.audit('verification.view_document', `verification/${itemId}`);
-        return grant;
+        return { itemId, uploadRef: uploadRef ?? item.uploadRefs?.[0], file: placeholder() };
       },
     );
   }
@@ -140,19 +149,6 @@ export class MockVerificationRepository extends MockRepo {
       { key: 'id_number', value: '12345678901' },
       { key: 'issuing_country', value: item.country },
     ];
-  }
-
-  /** Server-side check the document service would perform on the token. */
-  async validateDocumentView(viewToken: string): Promise<DocumentViewGrant> {
-    await this.gate();
-    this.requirePermission('verification.view_document');
-    const grant = this.db.documentViewGrants[viewToken];
-    if (!grant) throw new AppError(ErrorCodes.unknown);
-    if (grant.expiresAt.getTime() <= this.now().getTime()) {
-      delete this.db.documentViewGrants[viewToken];
-      throw new AppError(ErrorCodes.sessionExpired);
-    }
-    return grant;
   }
 
   /** admin_business_profile: masked identifiers, contacts and purpose, scoped by country. */
@@ -180,9 +176,13 @@ export class MockVerificationRepository extends MockRepo {
     };
   }
 
-  private requireReviewable(itemId: string): VerificationQueueItem {
+  private requireReviewable(
+    itemId: string,
+    seen: VerificationQueueItem | undefined,
+  ): VerificationQueueItem {
     const item = this.db.verificationQueue[itemId];
     if (!item) throw new AppError(ErrorCodes.unknown);
+    if (seen && sentAgainSince(seen, item)) throw new AppError(ErrorCodes.sentAgain);
     if (item.status === 'approved' || item.status === 'rejected') {
       throw new AppError(ErrorCodes.alreadyReviewed);
     }

@@ -19,15 +19,20 @@
  * legal_documents rows for this version are published by 20261221140000_legal_documents_v2.sql,
  * which also points the version 1 rows at that page. English only, like the whole site.
  * No dashes as punctuation in the copy.
+ *
+ * 23 December 2026, for version 1.6.0 and before Meet opens to everyone: the sentences the owner
+ * approved for it (OD-91), and both dates are that day. 20.6 names "Report or block", 22.2 says Meet
+ * is open wherever Suskii is, and 22.4 says photos are checked before anybody else sees them
+ * (ADR-0065).
  */
 
 import type { PolicySection } from './privacy-policy';
 
 /** The date these terms take effect: the day they went up on the website (OD-80). */
-export const TERMS_EFFECTIVE_DATE = '21 December 2026';
+export const TERMS_EFFECTIVE_DATE = '23 December 2026';
 
 /** The day this text went up on the website, shown as "Last updated". Set it when you deploy. */
-export const TERMS_PUBLISHED_DATE = '21 December 2026';
+export const TERMS_PUBLISHED_DATE = '23 December 2026';
 
 export const termsOfService: { updated: string; sections: PolicySection[] } = {
   updated: TERMS_PUBLISHED_DATE,
@@ -253,7 +258,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
             'You confirm the job in the app, or open a dispute if something is wrong (section 14).',
             'If you do neither within 24 hours of the provider marking it done, the job is confirmed automatically.',
             'After the job is confirmed, we keep holding the money for 24 more hours. You can still open a dispute during that time.',
-            "The provider's earnings are then released: the agreed price minus our 10% commission. They are paid automatically to the provider's payout account, or added to the provider's balance if the automatic payout cannot be made (section 16). On a shopping job, the earnings are released only after the goods receipt is approved (section 8).",
+            "The provider's earnings are then released: the agreed price minus our 10% commission. We send them to the provider's payout account, usually within one working day, or add them to the provider's balance if the payout cannot be made (section 16). On a shopping job, the earnings are released only after the goods receipt is approved (section 8).",
             'If a paid job makes no progress for 48 hours (for example, the provider never sets off, or never marks the job done), our support team is alerted and contacts you both. If the job is going ahead after all, it carries on. If it is not, support opens a review, and a member of our team who had no part in the job decides it as a dispute: the money is refunded to you or released to the provider, depending on what happened. Until then, you can open a dispute from the job in the app, and the provider can contact our support team.',
           ],
         },
@@ -525,13 +530,13 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         {
           kind: 'list',
           items: [
-            'In Nigeria: a bank account, including the digital banks listed in the app. The bank confirms the account name before we use it.',
+            'In Nigeria: a bank account, including the digital banks listed in the app. The name on the account is checked before we use it.',
             'In Rwanda: a mobile money wallet or a bank account, of a kind the app offers. No name check is available, so check the number carefully. Money sent to a wrong number you gave us may not be recoverable.',
           ],
         },
         {
           kind: 'p',
-          text: '16.6 Payouts and withdrawals. Your earnings from each job are paid to your payout account automatically when they are released. Everything else is added to your balance: tips, cancellation fees, repayments for goods you bought on shopping jobs, and earnings that could not be paid automatically. You withdraw your balance in the app.',
+          text: '16.6 Payouts and withdrawals. When your earnings from a job are released, we send them to your payout account, usually within one working day. Everything else is added to your balance: tips, cancellation fees, repayments for goods you bought on shopping jobs, and earnings that could not be sent to your account. You withdraw your balance in the app.',
         },
         {
           kind: 'table',
@@ -544,7 +549,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: 'Smaller withdrawals are paid at once, and larger ones as soon as they are approved. We may delay or refuse a payout while we check for fraud, a dispute, a chargeback, a mistake or a legal requirement. Your balance is not a bank account and earns no interest.',
+          text: 'Smaller withdrawals are usually paid within one working day, and larger ones within one working day of being approved. We may delay or refuse a payout while we check for fraud, a dispute, a chargeback, a mistake or a legal requirement. Your balance is not a bank account and earns no interest.',
         },
         {
           kind: 'p',
@@ -569,7 +574,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: '17.1 Referrals do not earn money, and we do not run a referral programme at the moment. If we start one, we will publish its terms before it starts.',
+          text: "17.1 You can share your referral code and use a friend's. A code only shows who invited you. It earns no money. If we start to pay rewards, we will publish the terms first.",
         },
       ],
     },
@@ -628,7 +633,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '20.2 SOS. As a customer, you can press SOS from your request or job in the app. It alerts our safety team with one position: where your phone is, or its last known position if that is no more than 5 minutes old, and only if you allow the app to use your location. Our team can call you back on the mobile number on your account. If nobody on our team picks the alert up within a few minutes, our on-call staff are alerted by email. The other person on the job is not told about your alert.',
+          text: '20.2 SOS. On a job, as the customer or the provider, you can press SOS in the app. It alerts our safety team with one position: where your phone is, or its last known position if that is no more than 5 minutes old, and only if you allow the app to use your location. Our team can call you back on the mobile number on your account. If nobody on our team picks the alert up within a few minutes, our on-call staff are alerted by email. The other person on the job is not told about your alert.',
         },
         {
           kind: 'p',
@@ -644,7 +649,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '20.6 Report unsafe behaviour from the job in the app or to support@suskiierrand.com. We review every report. Child safety concerns go to childsafety@suskiierrand.com.',
+          text: '20.6 To report unsafe behaviour, use "Report or block" on the errand, in the app or on the website, or write to support@suskiierrand.com. We review every report. Child safety concerns go to childsafety@suskiierrand.com.',
         },
         {
           kind: 'p',
@@ -714,7 +719,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '22.2 Where. Meet is opening in Nigeria and Rwanda in stages. The app shows Meet once it is open to you.',
+          text: '22.2 Where. Meet is open to adults in every country where Suskii is open.',
         },
         {
           kind: 'p',
@@ -722,7 +727,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '22.4 Photos. Photos go live after automatic checks, without a person looking at them first. We remove photos and other content that break the guidelines, and anyone can report a photo.',
+          text: '22.4 Photos. Photos are checked automatically before anyone else sees them. A photo that passes goes live at once. If the check finds a possible problem, or cannot run, a person looks at the photo first. We remove photos and other content that break the guidelines, and anyone can report a photo.',
         },
         {
           kind: 'p',
@@ -730,7 +735,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '22.6 Reports, blocks and holds. You can report a profile, photo, status or message in the app, and you can block anyone. A report that someone may be under 18, or a child safety report, takes that profile out of discovery straight away. If three different members, each with an account at least 7 days old, report the same person within 30 days, that person is held out of discovery until our safety team has reviewed the reports. A hold is not a suspension. We never tell anyone who reported them. We report child sexual abuse material to the authorities.',
+          text: '22.6 Reports, blocks and holds. You can report a profile, photo, status or message in the app, and a meet-up in the app or on the website, and you can block anyone. A report that someone may be under 18, a child safety report, or a profile that says its owner is under 18 takes that profile out of discovery straight away. If three different members, each with an account at least 7 days old, report the same person within 30 days, that person is held out of discovery until our safety team has reviewed the reports. A hold is not a suspension. We never tell anyone who reported them. We report child sexual abuse material to the authorities.',
         },
         {
           kind: 'p',
@@ -810,7 +815,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '25.2 Some safety measures are automatic and temporary. A Meet profile is held out of discovery after an under-18 or child safety report, or after reports from three different members, until a person reviews it. Automatic fraud checks never suspend or close an account on their own.',
+          text: '25.2 Some safety measures are automatic and temporary. A Meet profile is held out of discovery after an under-18 or child safety report, when its own words say that its owner is under 18, or after reports from three different members, until a person reviews it. Automatic fraud checks never suspend or close an account on their own.',
         },
         {
           kind: 'p',

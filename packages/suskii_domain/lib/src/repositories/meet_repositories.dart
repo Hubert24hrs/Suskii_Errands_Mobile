@@ -8,6 +8,7 @@ import '../entities/meet/meet_safety.dart';
 import '../entities/meet/meet_state.dart';
 import '../entities/meet/meet_status.dart';
 import '../entities/meet/meet_subscription.dart';
+import '../entities/notification.dart';
 
 /// ---------------------------------------------------------------------------
 /// Suskii Meet v5, milestone M1 (design §4.2, §6.5). One interface per area;
@@ -163,18 +164,19 @@ abstract interface class MeetChatRepository {
     int limit = 30,
   });
 
-  /// The list, re-read on `user` inbox changes and a timer.
-  Stream<List<MeetConversation>> watchConversations();
+  /// The newest [limit] of the list, re-read on `user` inbox changes and a
+  /// timer. [limit] may be more than one page of [conversations] holds.
+  Stream<List<MeetConversation>> watchConversations({int limit = 30});
 
   /// Newest first. [beforeId] pages back.
   Future<MeetMessagePage> messages(
     String conversationId, {
     int? beforeId,
-    int limit = 50,
+    int limit = kMeetMessagePage,
   });
 
-  /// Re-read on every `meet:{conversation_id}` event and a timer. Stays open
-  /// when the conversation is empty.
+  /// The newest [kMeetMessagePage], re-read on every `meet:{conversation_id}`
+  /// event and a timer. Stays open when the conversation is empty.
   Stream<MeetMessagePage> watchMessages(String conversationId);
 
   /// A block by the contact filter is [MeetSendStatus.blocked], not an error.
@@ -267,6 +269,10 @@ abstract interface class MeetSafetyRepository {
     required String idempotencyKey,
   });
 
+  /// The chats the member can no longer open, newest first, for the 30 days a
+  /// copy is kept. A report from one names its [MeetEndedChat.messageId].
+  Future<List<MeetEndedChat>> endedChats();
+
   Future<void> block(String profileId, {required String idempotencyKey});
 
   /// A match is never restored by an unblock.
@@ -282,6 +288,11 @@ abstract interface class MeetSafetyRepository {
     required String selfiePath,
     required String idempotencyKey,
   });
+
+  /// What the safety team wrote to the caller about their own Meet account
+  /// (a warning, a review, a photo verification), newest first. The title
+  /// and the body are text keys, never words.
+  Future<List<AppNotification>> accountNotices();
 }
 
 /// Suskii Meet VIP (design §5.6), as the server sees it. The store purchase

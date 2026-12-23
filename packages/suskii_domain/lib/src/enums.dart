@@ -145,6 +145,11 @@ enum JobStatus {
       this == JobStatus.expired ||
       this == JobStatus.refunded;
 
+  /// An offer is accepted and the customer has not paid. Until they have,
+  /// the request is closed to its provider.
+  bool get awaitsPayment =>
+      this == JobStatus.agreed || this == JobStatus.paymentPending;
+
   /// The customer has confirmed the work (or it was confirmed for them).
   /// What follows is settlement between Suskii and the provider.
   bool get isFinished =>

@@ -16,9 +16,15 @@ import type {
   DisputeResolutionRecord,
   Money,
   JobStatus,
+  ManualPayout,
+  ManualPayoutTotals,
   PaymentAmounts,
+  PayoutAccountNumber,
+  PayoutNameCheck,
+  PayoutRail,
   StalledJob,
   StuckPayout,
+  UncheckedPayoutAccount,
 } from '@/mocks/types';
 
 type Row = Record<string, unknown>;
@@ -40,6 +46,11 @@ function money(amountMinor: unknown, currency: string): Money {
 
 function trimmed(value: unknown): string {
   return value === null || value === undefined ? '' : String(value).trim();
+}
+
+/** A person's name. An account starts without one, and the server then sends an empty text. */
+function personNamed(value: unknown): string | undefined {
+  return trimmed(value) || undefined;
 }
 
 /** `char(3)` may arrive space-padded. */
@@ -287,4 +298,100 @@ export function mapPartyRecord(value: unknown): DisputePartyRecord {
 export function mapPartyHistory(value: unknown): DisputePartyHistory {
   const row = objectOf(value);
   return { customer: mapPartyRecord(row['customer']), provider: mapPartyRecord(row['provider']) };
+}
+
+function railOf(value: unknown): PayoutRail {
+  return value === 'mobile_money' ? 'mobile_money' : 'bank';
+}
+
+/** Anything the page does not know reads as "nobody checked it", the answer that asks for care. */
+function nameCheckOf(value: unknown): PayoutNameCheck {
+  return value === 'matched' || value === 'staff' || value === 'failed' ? value : 'not_available';
+}
+
+const BLOCKED_REASONS = ['chargeback_review', 'balance_short', 'own_payout'] as const;
+
+/**
+ * A `staff_manual_payouts` row. A reason this page has no words for still holds the payout back:
+ * read as the strictest one, never as "free to pay".
+ */
+export function mapManualPayout(row: Row): ManualPayout {
+  const currency = currencyOf(row);
+  const blocked = optionalString(row['blocked_reason']);
+  return {
+    payoutId: String(row['payout_id']),
+    createdAt: new Date(String(row['created_at'])),
+    kind: row['kind'] === 'withdrawal' ? 'withdrawal' : 'job',
+    requestId: optionalString(row['request_id']),
+    amount: money(row['amount_minor'], currency),
+    country: trimmed(row['country_code']).toUpperCase(),
+    providerName: personNamed(row['provider_name']) ?? '—',
+    holderName: String(row['holder_name'] ?? ''),
+    rail: railOf(row['rail']),
+    institutionName: String(row['institution_name'] ?? ''),
+    accountMasked: String(row['account_masked'] ?? ''),
+    nameCheck: nameCheckOf(row['name_check']),
+    status: String(row['status']) as ManualPayout['status'],
+    takenById: optionalString(row['taken_by']),
+    takenByName: personNamed(row['taken_by_name']),
+    takenAt: optionalDate(row['taken_at']),
+    blockedReason:
+      blocked === undefined
+        ? undefined
+        : (BLOCKED_REASONS.find((reason) => reason === blocked) ?? 'chargeback_review'),
+    narration: String(row['narration'] ?? ''),
+    bankReference: optionalString(row['bank_reference']),
+    fee:
+      row['fee_minor'] === null || row['fee_minor'] === undefined
+        ? undefined
+        : money(row['fee_minor'], currency),
+    finishedAt: optionalDate(row['finished_at']),
+    finishedByName: personNamed(row['finished_by_name']),
+    note: optionalString(row['note']),
+  };
+}
+
+/** One `staff_manual_payout_totals` row: one currency, never added to another. */
+export function mapManualPayoutTotals(row: Row): ManualPayoutTotals {
+  const currency = currencyOf(row);
+  return {
+    currency,
+    byHandOn: row['by_hand_on'] === true,
+    waitingCount: asInteger(row['waiting_count']),
+    waiting: money(row['waiting_minor'], currency),
+    paidCount: asInteger(row['paid_count']),
+    paid: money(row['paid_minor'], currency),
+    fees: money(row['fee_minor'], currency),
+    advanced: money(row['advanced_minor'], currency),
+  };
+}
+
+/** The answer of `staff_take_manual_payout` and `staff_open_payout_account`. */
+export function mapAccountNumber(row: Row): PayoutAccountNumber {
+  const accountNumber = trimmed(row['account_number']);
+  if (accountNumber === '') throw new Error('the server returned no account number');
+  return {
+    accountNumber,
+    holderName: String(row['holder_name'] ?? ''),
+    institutionName: String(row['institution_name'] ?? ''),
+    rail: railOf(row['rail']),
+    takenAt: optionalDate(row['taken_at']),
+  };
+}
+
+/** One `staff_unchecked_payout_accounts` row. */
+export function mapUncheckedAccount(row: Row): UncheckedPayoutAccount {
+  return {
+    accountId: String(row['account_id']),
+    createdAt: new Date(String(row['created_at'])),
+    country: trimmed(row['country_code']).toUpperCase(),
+    personId: optionalString(row['person_id']),
+    personName: personNamed(row['person_name']) ?? '—',
+    holderName: String(row['holder_name'] ?? ''),
+    rail: railOf(row['rail']),
+    institutionName: String(row['institution_name'] ?? ''),
+    accountMasked: String(row['account_masked'] ?? ''),
+    nameCheck: nameCheckOf(row['name_check']),
+    waiting: money(row['waiting_minor'], currencyOf(row)),
+  };
 }

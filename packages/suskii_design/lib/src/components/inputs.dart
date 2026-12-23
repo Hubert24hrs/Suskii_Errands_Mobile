@@ -14,6 +14,7 @@ class STextField extends StatelessWidget {
     this.errorText,
     this.keyboardType,
     this.maxLines = 1,
+    this.maxLength,
     this.textInputAction,
     this.onChanged,
     this.semanticLabel,
@@ -25,6 +26,9 @@ class STextField extends StatelessWidget {
   final String? errorText;
   final TextInputType? keyboardType;
   final int maxLines;
+
+  /// The most characters the field takes, with a count under it.
+  final int? maxLength;
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onChanged;
   final String? semanticLabel;
@@ -40,6 +44,7 @@ class STextField extends StatelessWidget {
           controller: controller,
           keyboardType: keyboardType,
           maxLines: maxLines,
+          maxLength: maxLength,
           textInputAction: textInputAction,
           onChanged: onChanged,
           decoration: InputDecoration(hintText: hint, errorText: errorText),

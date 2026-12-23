@@ -32,6 +32,7 @@ class _MeetVerifyPageState extends ConsumerState<MeetVerifyPage> {
   String? _selfiePath;
 
   Future<void> _start() async {
+    final l10n = AppLocalizations.of(context);
     setState(() => _busy = true);
     final consented = await runMeetIntent<bool>(
       context,
@@ -55,6 +56,7 @@ class _MeetVerifyPageState extends ConsumerState<MeetVerifyPage> {
       (key) => ref
           .read(meetSafetyRepositoryProvider)
           .verificationPose(idempotencyKey: key),
+      say: <String, String>{ErrorCodes.meetRateLimited: l10n.meetVerifyOften},
     );
     if (!mounted) return;
     setState(() {
@@ -102,7 +104,14 @@ class _MeetVerifyPageState extends ConsumerState<MeetVerifyPage> {
               idempotencyKey: key,
             ),
       );
-      if (status != null && mounted) setState(() => _submitted = true);
+      if (status != null && mounted) {
+        setState(() => _submitted = true);
+        // The last answer was about the selfie before this one.
+        final refused = ref.read(meetVerificationRefusedProvider);
+        if (refused != null) {
+          await ref.read(meetNoticesPutAwayProvider.notifier).add(refused.id);
+        }
+      }
     } on Object catch (e) {
       if (mounted) showMeetMessage(context, localizedError(l10n, e));
     } finally {
@@ -115,6 +124,7 @@ class _MeetVerifyPageState extends ConsumerState<MeetVerifyPage> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final pose = _pose;
+    final refused = ref.watch(meetVerificationRefusedProvider);
     return Scaffold(
       appBar: AppBar(title: Text(l10n.meetVerifyTitle)),
       body: ListView(
@@ -134,6 +144,16 @@ class _MeetVerifyPageState extends ConsumerState<MeetVerifyPage> {
               message: l10n.meetVerifyDeleted,
             )
           else if (pose == null) ...<Widget>[
+            if (refused != null) ...<Widget>[
+              Text(
+                l10n.notifMeetVerificationRejected,
+                key: const ValueKey<String>('meet.verify.refused'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: SSpacing.xs),
+              Text(l10n.meetVerifyAgainTips, style: theme.textTheme.bodyLarge),
+              const SizedBox(height: SSpacing.lg),
+            ],
             Text(l10n.meetVerifyIntro, style: theme.textTheme.bodyLarge),
             const SizedBox(height: SSpacing.md),
             Text(l10n.meetVerifyDeleted, style: theme.textTheme.bodySmall),

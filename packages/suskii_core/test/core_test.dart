@@ -86,6 +86,29 @@ void main() {
     });
   });
 
+  group('IntentKey', () {
+    test('a retry of the same thing keeps the key', () {
+      final key = IntentKey();
+      final first = key.of(('5000', 'NGN'));
+      expect(key.of(('5000', 'NGN')), first);
+    });
+
+    test('a changed request gets a new key, and never the old one back', () {
+      final key = IntentKey();
+      final first = key.of('OK');
+      expect(key.of('OK, thanks'), isNot(first));
+      // The first "OK" may have arrived: said again, it is a new message.
+      expect(key.of('OK'), isNot(first));
+    });
+
+    test('the same thing asked again after it succeeded is new', () {
+      final key = IntentKey();
+      final first = key.of('OK');
+      key.done();
+      expect(key.of('OK'), isNot(first));
+    });
+  });
+
   group('IdempotencyKeys', () {
     test('the same intent keeps its key until it is done', () {
       final keys = IdempotencyKeys();

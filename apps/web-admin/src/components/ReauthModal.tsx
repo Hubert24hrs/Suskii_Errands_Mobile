@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Modal } from './Modal';
 
 export function ReauthModal({
@@ -31,9 +31,14 @@ export function ReauthModal({
     if (open) setCode('');
   }, [open]);
 
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (code.trim() !== '') onConfirm(code.trim());
+  };
+
   return (
     <Modal open={open} onClose={onClose} title={title} closeLabel={cancelLabel}>
-      <div className="flex flex-col gap-lg">
+      <form onSubmit={submit} className="flex flex-col gap-lg">
         <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">{body}</p>
         <div className="flex flex-col gap-xs">
           <label
@@ -59,9 +64,8 @@ export function ReauthModal({
         ) : null}
         <div className="flex flex-wrap gap-md">
           <button
-            type="button"
+            type="submit"
             disabled={code.trim() === ''}
-            onClick={() => onConfirm(code.trim())}
             className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
           >
             {confirmLabel}
@@ -74,7 +78,7 @@ export function ReauthModal({
             {cancelLabel}
           </button>
         </div>
-      </div>
+      </form>
     </Modal>
   );
 }

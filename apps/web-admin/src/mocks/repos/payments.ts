@@ -1,4 +1,4 @@
-// Payments repository: holds / settlements / payouts / withdrawals with
+// Payments repository: holds / payouts / withdrawals with
 // single-approval and two-person approval flows. All amounts arrive as
 // server-recorded amounts (PaymentAmounts); the console never derives them.
 // Approval actions are sensitive (reauth within 5 min) and finance-gated.

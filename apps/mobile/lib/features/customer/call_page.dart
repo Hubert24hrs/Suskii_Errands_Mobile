@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
@@ -123,91 +124,96 @@ class _CallPageState extends ConsumerState<CallPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: theme.colorScheme.inverseSurface,
-      body: SafeArea(
-        child: Center(
-          child: _error != null
-              ? _ErrorBody(
-                  message: localizedError(l10n, _error!),
-                  closeLabel: l10n.actionCancel,
-                  onClose: _close,
-                  onRetry: _start,
-                  retryLabel: l10n.actionRetry,
-                )
-              : !_started
-              ? _StartBody(
-                  note: l10n.callMaskedNote,
-                  startLabel: l10n.callStart,
-                  onStart: _start,
-                  closeLabel: l10n.actionCancel,
-                  onClose: _close,
-                )
-              : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    CircleAvatar(
-                      radius: 48,
-                      backgroundColor: theme.colorScheme.primary,
-                      child: Icon(
-                        Icons.person_outline,
-                        size: 48,
-                        color: theme.colorScheme.onPrimary,
+    final ground = theme.colorScheme.inverseSurface;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // Dark in a light app, and the other way round.
+      value: SAppTheme.statusBar(ThemeData.estimateBrightnessForColor(ground)),
+      child: Scaffold(
+        backgroundColor: ground,
+        body: SafeArea(
+          child: Center(
+            child: _error != null
+                ? _ErrorBody(
+                    message: localizedError(l10n, _error!),
+                    closeLabel: l10n.actionCancel,
+                    onClose: _close,
+                    onRetry: _start,
+                    retryLabel: l10n.actionRetry,
+                  )
+                : !_started
+                ? _StartBody(
+                    note: l10n.callMaskedNote,
+                    startLabel: l10n.callStart,
+                    onStart: _start,
+                    closeLabel: l10n.actionCancel,
+                    onClose: _close,
+                  )
+                : Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      CircleAvatar(
+                        radius: 48,
+                        backgroundColor: theme.colorScheme.primary,
+                        child: Icon(
+                          Icons.person_outline,
+                          size: 48,
+                          color: theme.colorScheme.onPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: SSpacing.xl),
-                    Text(
-                      switch (_state) {
-                        CallState.connecting => l10n.callConnecting,
-                        CallState.ringing => l10n.callRinging,
-                        CallState.active => l10n.callActive,
-                        CallState.ended => l10n.callEnded,
-                        CallState.failed => l10n.callFailed,
-                      },
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        color: theme.colorScheme.onInverseSurface,
-                      ),
-                    ),
-                    const SizedBox(height: SSpacing.sm),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SSpacing.xl,
-                      ),
-                      child: Text(
-                        l10n.callMaskedNote,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall?.copyWith(
+                      const SizedBox(height: SSpacing.xl),
+                      Text(
+                        switch (_state) {
+                          CallState.connecting => l10n.callConnecting,
+                          CallState.ringing => l10n.callRinging,
+                          CallState.active => l10n.callActive,
+                          CallState.ended => l10n.callEnded,
+                          CallState.failed => l10n.callFailed,
+                        },
+                        style: theme.textTheme.headlineSmall?.copyWith(
                           color: theme.colorScheme.onInverseSurface,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: SSpacing.xxl),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        IconButton.filledTonal(
-                          iconSize: 32,
-                          tooltip: _muted ? l10n.callUnmute : l10n.callMute,
-                          onPressed: _state == CallState.active
-                              ? _toggleMute
-                              : null,
-                          icon: Icon(_muted ? Icons.mic_off : Icons.mic_none),
+                      const SizedBox(height: SSpacing.sm),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SSpacing.xl,
                         ),
-                        const SizedBox(width: SSpacing.xl),
-                        IconButton.filled(
-                          iconSize: 32,
-                          style: IconButton.styleFrom(
-                            backgroundColor: theme.colorScheme.error,
-                            foregroundColor: theme.colorScheme.onError,
+                        child: Text(
+                          l10n.callMaskedNote,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onInverseSurface,
                           ),
-                          tooltip: l10n.callEnd,
-                          onPressed: _end,
-                          icon: const Icon(Icons.call_end),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                      const SizedBox(height: SSpacing.xxl),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          IconButton.filledTonal(
+                            iconSize: 32,
+                            tooltip: _muted ? l10n.callUnmute : l10n.callMute,
+                            onPressed: _state == CallState.active
+                                ? _toggleMute
+                                : null,
+                            icon: Icon(_muted ? Icons.mic_off : Icons.mic_none),
+                          ),
+                          const SizedBox(width: SSpacing.xl),
+                          IconButton.filled(
+                            iconSize: 32,
+                            style: IconButton.styleFrom(
+                              backgroundColor: theme.colorScheme.error,
+                              foregroundColor: theme.colorScheme.onError,
+                            ),
+                            tooltip: l10n.callEnd,
+                            onPressed: _end,
+                            icon: const Icon(Icons.call_end),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );

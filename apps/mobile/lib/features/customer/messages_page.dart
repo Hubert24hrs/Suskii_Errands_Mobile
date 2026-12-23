@@ -12,8 +12,9 @@ import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 
-/// Conversation list (M4): one job-scoped chat per active job with an
-/// assigned provider. Tapping opens the job chat.
+/// Conversation list (M4): one job-scoped chat per active job, from the
+/// moment a provider is on it. Tapping opens the job chat, which can still be
+/// read once it has closed.
 class MessagesPage extends ConsumerWidget {
   const MessagesPage({super.key});
 
@@ -24,7 +25,11 @@ class MessagesPage extends ConsumerWidget {
     final categories = ref.watch(categoriesProvider).value ?? const [];
     return Scaffold(
       appBar: AppBar(title: Text(l10n.navMessages)),
+      // Read again each time the tab comes into view: what is on screen stays
+      // when that fails.
       body: jobs.when(
+        skipLoadingOnReload: true,
+        skipError: true,
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, _) => SErrorState(
           title: l10n.stateErrorGeneric,
@@ -34,7 +39,7 @@ class MessagesPage extends ConsumerWidget {
         ),
         data: (List<JobRequest> data) {
           final chatJobs = data
-              .where((JobRequest j) => j.providerId != null)
+              .where((JobRequest j) => j.hasConversation)
               .toList();
           if (chatJobs.isEmpty) {
             return SEmptyState(

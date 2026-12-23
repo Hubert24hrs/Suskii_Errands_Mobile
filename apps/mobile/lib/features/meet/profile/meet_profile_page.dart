@@ -22,17 +22,26 @@ import 'zodiac.dart';
 /// themselves every three seconds until touched, then cards for what they
 /// are looking for, about, basics, interests, star-sign compatibility and
 /// languages. A bar at the bottom sends a message (a direct request,
-/// Premium), a wink or a like. Report and block are in the overflow. A
-/// profile that cannot be seen (blocked, paused, held, gone) says only
-/// that, never which (ERR_MEET_PROFILE_NOT_FOUND covers them all).
-class MeetProfilePage extends ConsumerWidget {
+/// Premium), a wink or a like. Report and block are in the overflow, and so
+/// is a report of the one photo on screen. A profile that cannot be seen
+/// (blocked, paused, held, gone) says only that, never which
+/// (ERR_MEET_PROFILE_NOT_FOUND covers them all).
+class MeetProfilePage extends ConsumerStatefulWidget {
   const MeetProfilePage({required this.profileId, super.key});
 
   final String profileId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MeetProfilePage> createState() => _MeetProfilePageState();
+}
+
+class _MeetProfilePageState extends ConsumerState<MeetProfilePage> {
+  final GlobalKey<_PhotosState> _photos = GlobalKey<_PhotosState>();
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final profileId = widget.profileId;
     final value = ref.watch(meetMemberDetailsProvider(profileId));
     final details = value.value;
     return Scaffold(
@@ -40,12 +49,17 @@ class MeetProfilePage extends ConsumerWidget {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
+        // Their photo stands behind the phone's clock.
+        systemOverlayStyle: details == null
+            ? null
+            : SAppTheme.statusBar(Brightness.dark),
         actions: <Widget>[
           if (details != null)
             MeetPersonMenu(
               profileId: profileId,
               name: details.card.firstName,
               onBlocked: () => context.leave(AppRoutes.meetDiscover),
+              photo: () => _photos.currentState?.hold(),
             ),
         ],
       ),
@@ -58,7 +72,7 @@ class MeetProfilePage extends ConsumerWidget {
               value: value,
               onRetry: () =>
                   ref.invalidate(meetMemberDetailsProvider(profileId)),
-              data: (d) => _Body(details: d),
+              data: (d) => _Body(details: d, photos: _photos),
             ),
       bottomNavigationBar: details == null
           ? null
@@ -71,9 +85,10 @@ class MeetProfilePage extends ConsumerWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.details});
+  const _Body({required this.details, required this.photos});
 
   final MeetMemberDetails details;
+  final GlobalKey<_PhotosState> photos;
 
   @override
   Widget build(BuildContext context) {
@@ -139,10 +154,7 @@ class _Body extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: SSpacing.xl),
       children: <Widget>[
-        _Photos(
-          paths: <String>[for (final p in card.photos) p.path ?? p.thumbPath],
-          online: d.online,
-        ),
+        _Photos(key: photos, photos: card.photos, online: d.online),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             SSpacing.gutter,
@@ -318,9 +330,9 @@ class _Body extends StatelessWidget {
 /// The photos, moving on every three seconds until the person touches
 /// them; then they stay where they were put.
 class _Photos extends StatefulWidget {
-  const _Photos({required this.paths, required this.online});
+  const _Photos({required this.photos, required this.online, super.key});
 
-  final List<String> paths;
+  final List<MeetPhotoRef> photos;
   final bool online;
 
   @override
@@ -335,14 +347,20 @@ class _PhotosState extends State<_Photos> {
   @override
   void initState() {
     super.initState();
-    if (widget.paths.length > 1) {
+    if (widget.photos.length > 1) {
       _timer = Timer.periodic(const Duration(seconds: 3), (_) => _advance());
     }
   }
 
+  /// The photo on screen, which now stays there.
+  MeetPhotoRef? hold() {
+    _stop();
+    return widget.photos.elementAtOrNull(_index);
+  }
+
   void _advance() {
     if (!mounted || !_pages.hasClients) return;
-    final next = (_index + 1) % widget.paths.length;
+    final next = (_index + 1) % widget.photos.length;
     if (MediaQuery.of(context).disableAnimations) {
       _pages.jumpToPage(next);
     } else {
@@ -372,7 +390,7 @@ class _PhotosState extends State<_Photos> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final m = context.meetColors;
-    final n = widget.paths.length;
+    final n = widget.photos.length;
     return Listener(
       onPointerDown: (_) => _stop(),
       child: AspectRatio(
@@ -388,7 +406,10 @@ class _PhotosState extends State<_Photos> {
                 controller: _pages,
                 itemCount: n,
                 onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (_, i) => SNetworkPhoto(path: widget.paths[i]),
+                itemBuilder: (_, i) {
+                  final p = widget.photos[i];
+                  return SNetworkPhoto(path: p.path ?? p.thumbPath);
+                },
               ),
             if (n > 1)
               Positioned(
@@ -519,7 +540,8 @@ class _Gauge extends StatelessWidget {
 /// message first goes by what is already between the two: it opens the chat
 /// they share, or their request to answer, and says when the caller's own is
 /// waiting or was turned down. The server refuses a new request in each of
-/// those cases with the not-found it gives a stranger.
+/// those cases with the not-found it gives a stranger. With nothing between
+/// them and no way to get Premium, the wink and the like stand alone.
 class _ActionBar extends ConsumerStatefulWidget {
   const _ActionBar({required this.details});
 
@@ -606,6 +628,7 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
             message: text.trim(),
             idempotencyKey: key,
           ),
+      say: <String, String>{ErrorCodes.meetDailyLimit: l10n.meetReachLimit},
     );
     if (result == null || !context.mounted) return;
     ref.invalidate(meetReachSentProvider);
@@ -676,6 +699,11 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
     final m = context.meetColors;
     // Held, so Send message knows at once whether Premium is there.
     ref.watch(meetEntitlementsProvider);
+    final requestsOn = ref.watch(
+      meetPerkInReachProvider(MeetPerks.directRequests),
+    );
+    final canMessage =
+        requestsOn || _reach != null || widget.details.conversationId != null;
     return SafeArea(
       top: false,
       child: Container(
@@ -692,27 +720,30 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
           ),
         ),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            Expanded(
-              child: SButton(
-                key: const ValueKey<String>('meet.profile.message'),
-                label: switch (_reach) {
-                  MeetReachState.sent => l10n.meetReachSentLabel,
-                  MeetReachState.received => l10n.meetReachSeeTheirs,
-                  _ => l10n.meetProfileSendMessage,
-                },
-                icon: switch (_reach) {
-                  MeetReachState.sent => Icons.schedule_send_rounded,
-                  MeetReachState.received => Icons.mark_email_unread_outlined,
-                  _ => Icons.send_rounded,
-                },
-                variant: _reach == MeetReachState.sent
-                    ? SButtonVariant.secondary
-                    : SButtonVariant.primary,
-                onPressed: () => unawaited(_once(_message)),
+            if (canMessage) ...<Widget>[
+              Expanded(
+                child: SButton(
+                  key: const ValueKey<String>('meet.profile.message'),
+                  label: switch (_reach) {
+                    MeetReachState.sent => l10n.meetReachSentLabel,
+                    MeetReachState.received => l10n.meetReachSeeTheirs,
+                    _ => l10n.meetProfileSendMessage,
+                  },
+                  icon: switch (_reach) {
+                    MeetReachState.sent => Icons.schedule_send_rounded,
+                    MeetReachState.received => Icons.mark_email_unread_outlined,
+                    _ => Icons.send_rounded,
+                  },
+                  variant: _reach == MeetReachState.sent
+                      ? SButtonVariant.secondary
+                      : SButtonVariant.primary,
+                  onPressed: () => unawaited(_once(_message)),
+                ),
               ),
-            ),
-            const SizedBox(width: SSpacing.sm),
+              const SizedBox(width: SSpacing.sm),
+            ],
             IconButton.filledTonal(
               key: const ValueKey<String>('meet.profile.wink'),
               tooltip: l10n.meetWink,

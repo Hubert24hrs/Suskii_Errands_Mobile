@@ -44,16 +44,10 @@ void main() {
       authOptions: const AuthClientOptions(autoRefreshToken: false),
     );
 
-    Future<String> createUser(
-      String email, {
-      required bool provider,
-      String? phone,
-    }) async {
+    Future<String> createUser(String email, {required bool provider}) async {
       final created = await service.auth.admin.createUser(
         AdminUserAttributes(
           email: email,
-          phone: phone,
-          phoneConfirm: phone != null,
           password: password,
           emailConfirm: true,
           userMetadata: <String, dynamic>{
@@ -420,18 +414,20 @@ void main() {
         storagePath: path,
         idempotencyKey: newIdempotencyKey(),
       );
-      final done = await jobs.requestStatusChange(
+      await jobs.requestStatusChange(
         requestId,
         JobStatus.completedByProvider,
         idempotencyKey: newIdempotencyKey(),
       );
-      expect(done.status, JobStatus.completedByProvider);
+      final done = await loadJobRequestRow(provider, requestId);
+      expect(done?.status, JobStatus.completedByProvider);
     });
 
     test('customer confirms and both sides rate', () async {
-      final confirmed = await SupabaseJobProgressRepository(customer)
+      await SupabaseJobProgressRepository(customer)
           .confirmCompletion(requestId, idempotencyKey: newIdempotencyKey());
-      expect(confirmed.status, JobStatus.confirmed);
+      final confirmed = await loadJobRequestRow(customer, requestId);
+      expect(confirmed?.status, JobStatus.confirmed);
       final rating = await SupabaseRatingRepository(customer).submitRating(
         jobId: requestId,
         stars: 5,
@@ -522,15 +518,14 @@ void main() {
         }
 
         final digits = (run % 100000000).toString().padLeft(8, '0');
-        final workerPhone = '+23481$digits';
         await createUser('e2e-owner-$run@suskii.test', provider: true);
         final workerId = await createUser(
           'e2e-worker-$run@suskii.test',
           provider: true,
-          phone: workerPhone,
         );
-        final inviterGateway = await signedIn('e2e-owner-$run@suskii.test');
-        final owner = SupabaseOrganizationRepository(inviterGateway);
+        final owner = SupabaseOrganizationRepository(
+          await signedIn('e2e-owner-$run@suskii.test'),
+        );
         final worker = SupabaseOrganizationRepository(
           await signedIn('e2e-worker-$run@suskii.test'),
         );
@@ -559,45 +554,21 @@ void main() {
           ),
         );
 
-        // An invitation by phone reached nobody, because accounts sign in with
-        // an email address. The server refuses it (20261222130500), and the
-        // app invites by email from its next version on.
-        await expectLater(
-          owner.inviteMember(
-            phoneE164: workerPhone,
-            role: BusinessRole.worker,
-            idempotencyKey: newIdempotencyKey(),
-          ),
-          throwsA(
-            isA<AppError>().having(
-              (e) => e.code,
-              'code',
-              'ERR_FEATURE_UNAVAILABLE',
-            ),
-          ),
+        final invited = await owner.inviteMember(
+          email: 'e2e-worker-$run@suskii.test',
+          role: BusinessRole.worker,
+          idempotencyKey: newIdempotencyKey(),
         );
-        Future<OrgMember> inviteByEmail(String email) async {
-          final id = SupabaseGateway.asId(
-            await inviterGateway.rpc(
-              'invite_member_by_email',
-              <String, Object?>{
-                'p_idempotency_key': newIdempotencyKey(),
-                'p_organization_id': org.id,
-                'p_email': email,
-                'p_role': BusinessRole.worker.name,
-              },
-            ),
-          );
-          return (await owner.getMembers()).firstWhere((m) => m.userId == id);
-        }
-
-        final invited = await inviteByEmail('e2e-worker-$run@suskii.test');
         // Not a member yet: the owner sees the address masked, not a name, and
         // an invitation id rather than the account's (Z.20).
         expect(invited.userId, isNot(workerId));
         expect(invited.displayName, isNot(contains('$run')));
         // An address with no account gets the same answer, in the same shape.
-        final stranger = await inviteByEmail('e2e-stranger-$run@suskii.test');
+        final stranger = await owner.inviteMember(
+          email: 'e2e-stranger-$run@suskii.test',
+          role: BusinessRole.worker,
+          idempotencyKey: newIdempotencyKey(),
+        );
         expect(stranger.role, invited.role);
         expect(stranger.verificationStatus, invited.verificationStatus);
         expect(stranger.jobsCompleted, invited.jobsCompleted);

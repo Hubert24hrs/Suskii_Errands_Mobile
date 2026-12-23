@@ -73,6 +73,15 @@ abstract class AppBootstrap with _$AppBootstrap {
     /// running), the date erasure happens; null otherwise.
     DateTime? accountDeletionScheduledFor,
 
+    /// The country the phone asked for (ISO 3166-1 alpha-2), when Suskii is
+    /// not open there and the account, if there is one, has no country of its
+    /// own. [countryPack] is then the first open country's.
+    String? closedCountry,
+
+    /// Where Suskii is open, by country code. Empty when the server did not
+    /// say.
+    @Default(<String>[]) List<String> openCountries,
+
     /// `remote_config.float_auto_approve_hours`: a goods receipt nobody
     /// approves is approved this long after the provider marks the job
     /// complete.

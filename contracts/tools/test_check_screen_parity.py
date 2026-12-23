@@ -58,6 +58,13 @@ class CheckScreenParityTest(unittest.TestCase):
         code, lines = self.run_cli()
         self.assertEqual(code, 0, lines)
 
+    def test_a_repository_handed_to_a_helper_as_a_typed_parameter_is_followed(self):
+        self.app("class Draft { Future<void> save(RequestRepository requests, Input input) =>\n"
+                 "    requests.createRequest(input); }\n", "b")
+        self.website("export const G = () => requestRepository.createRequest(i);\n", "B")
+        code, lines = self.run_cli()
+        self.assertEqual(code, 0, lines)
+
     def test_a_listed_method_level_difference_is_not_a_gap(self):
         self.app("f(ref) => ref.read(userRepositoryProvider).watchProfile();\n", "b")
         code, lines = self.run_cli()
@@ -124,11 +131,12 @@ class CheckScreenParityTest(unittest.TestCase):
         self.assertEqual(set(check_screen_parity.PLATFORM_REPOSITORIES),
                          {"meetDiscovery", "meetMatch", "meetChat", "meetStatus", "meetGame",
                           "meetExplore"})
-        self.assertIn(("meetAccess", "checkIn"), check_screen_parity.PLATFORM)
+        self.assertIn(("meetAccess", "acceptGuidelines"), check_screen_parity.PLATFORM)
         # Tiers are bought in the app, through the stores (ADR-0035, ADR-0036).
         self.assertIn(("meetSubscription", "syncFromStore"), check_screen_parity.PLATFORM)
-        # The account controls the website keeps (design §7.1) are not exempt.
-        for key in (("meetAccess", "getState"), ("meetProfile", "setPrivacy"),
+        # The account controls the website keeps (design §7.1) are not exempt, nor is the date of birth
+        # that hosting and joining a meet-up need.
+        for key in (("meetAccess", "getState"), ("meetAccess", "checkIn"), ("meetProfile", "setPrivacy"),
                     ("meetSafety", "unblock")):
             self.assertNotIn(key, check_screen_parity.PLATFORM)
 

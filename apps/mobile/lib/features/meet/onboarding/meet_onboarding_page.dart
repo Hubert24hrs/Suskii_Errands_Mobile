@@ -15,6 +15,7 @@ import '../../../app/router.dart';
 import '../common/meet_common.dart';
 import '../me/photos_page.dart';
 import '../me/profile_fields.dart';
+import '../shell/meet_shell.dart';
 
 /// Building a Meet profile, a step at a time with a progress bar (design
 /// §6.3 item 2): first name, photos, what you are here for and interests,
@@ -193,12 +194,29 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.meetOnboardingTitle),
-        leading: _step == _Step.name
-            ? null
-            : BackButton(
+        leading: _step != _Step.name
+            ? BackButton(
                 onPressed: () =>
                     setState(() => _step = _Step.values[_step.index - 1]),
+              )
+            : context.canPop()
+            ? null
+            // As on the gate before it, which opens this alone.
+            : IconButton(
+                key: const ValueKey<String>('meet.onboarding.close'),
+                tooltip: l10n.meetBackToErrands,
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => context.go(meetErrandsHome(ref)),
               ),
+        // A child-safety concern does not wait for a finished profile.
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey<String>('meet.onboarding.safety'),
+            tooltip: l10n.meetSafetyCentre,
+            icon: const Icon(Icons.shield_outlined),
+            onPressed: () => context.push(AppRoutes.meetSafety),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
           child: LinearProgressIndicator(value: (_step.index + 1) / steps),
@@ -307,26 +325,15 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
           ],
         );
       case _Step.area:
-        final area = p.profile?.area?.label;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             title(l10n.meetAreaTitle),
             Text(l10n.meetAreaDisclosure, style: theme.textTheme.bodyLarge),
             const SizedBox(height: SSpacing.lg),
-            if (area != null)
-              ListTile(
-                key: const ValueKey<String>('meet.onboarding.areaSet'),
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.place_outlined),
-                title: Text(area),
-              ),
-            SButton(
-              key: const ValueKey<String>('meet.onboarding.area'),
-              label: area == null ? l10n.meetAreaUseMine : l10n.meetEdit,
-              icon: Icons.my_location_rounded,
-              variant: SButtonVariant.secondary,
-              onPressed: () => unawaited(updateMeetArea(context, ref)),
+            MeetAreaField(
+              area: p.profile?.area?.label,
+              keyPrefix: 'meet.onboarding',
             ),
           ],
         );

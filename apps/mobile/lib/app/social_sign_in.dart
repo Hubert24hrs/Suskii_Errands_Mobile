@@ -21,6 +21,15 @@ class SocialSignInCancelled implements Exception {
   const SocialSignInCancelled();
 }
 
+/// Thrown when the provider's sign-in did not work on this device: no account
+/// on the phone, an old Google Play services, an interruption. Signing in
+/// with an email and a password still does.
+class SocialSignInFailed implements Exception {
+  const SocialSignInFailed(this.provider);
+
+  final SocialProvider provider;
+}
+
 /// Obtains an ID token from Google or Apple on the device. Nothing here talks
 /// to Supabase: the token goes to [AuthRepository.signInWithIdToken], which
 /// is where the session is made and the country applied.
@@ -53,9 +62,11 @@ class MockSocialSignIn implements SocialSignIn {
 }
 
 class NativeSocialSignIn implements SocialSignIn {
-  NativeSocialSignIn(this._config);
+  NativeSocialSignIn(this._config, {@visibleForTesting GoogleSignIn? google})
+    : _googleSdk = google ?? GoogleSignIn.instance;
 
   final AppConfig _config;
+  final GoogleSignIn _googleSdk;
   bool _googleReady = false;
 
   @override
@@ -68,19 +79,27 @@ class NativeSocialSignIn implements SocialSignIn {
           defaultTargetPlatform == TargetPlatform.macOS);
 
   @override
-  Future<SocialCredential> obtain(SocialProvider provider) =>
-      switch (provider) {
+  Future<SocialCredential> obtain(SocialProvider provider) async {
+    try {
+      return await switch (provider) {
         SocialProvider.google => _google(),
         SocialProvider.apple => _apple(),
       };
+    } on SocialSignInCancelled {
+      rethrow;
+    } on AppError {
+      rethrow;
+    } on Object {
+      throw SocialSignInFailed(provider);
+    }
+  }
 
   Future<SocialCredential> _google() async {
     if (_config.googleWebClientId.isEmpty) {
       throw const AppError(ErrorCodes.featureUnavailable);
     }
-    final google = GoogleSignIn.instance;
     if (!_googleReady) {
-      await google.initialize(
+      await _googleSdk.initialize(
         clientId: _config.googleIosClientId.isEmpty
             ? null
             : _config.googleIosClientId,
@@ -89,11 +108,13 @@ class NativeSocialSignIn implements SocialSignIn {
       _googleReady = true;
     }
     try {
-      final account = await google.authenticate(
+      final account = await _googleSdk.authenticate(
         scopeHint: const <String>['email', 'profile'],
       );
       final idToken = account.authentication.idToken;
-      if (idToken == null) throw const AppError(ErrorCodes.unauthenticated);
+      if (idToken == null) {
+        throw const SocialSignInFailed(SocialProvider.google);
+      }
       return (
         provider: SocialProvider.google,
         idToken: idToken,
@@ -103,7 +124,7 @@ class NativeSocialSignIn implements SocialSignIn {
       if (error.code == GoogleSignInExceptionCode.canceled) {
         throw const SocialSignInCancelled();
       }
-      throw const AppError(ErrorCodes.unauthenticated);
+      rethrow;
     }
   }
 
@@ -122,7 +143,9 @@ class NativeSocialSignIn implements SocialSignIn {
         nonce: sha256.convert(utf8.encode(rawNonce)).toString(),
       );
       final idToken = credential.identityToken;
-      if (idToken == null) throw const AppError(ErrorCodes.unauthenticated);
+      if (idToken == null) {
+        throw const SocialSignInFailed(SocialProvider.apple);
+      }
       return (
         provider: SocialProvider.apple,
         idToken: idToken,
@@ -132,7 +155,7 @@ class NativeSocialSignIn implements SocialSignIn {
       if (error.code == AuthorizationErrorCode.canceled) {
         throw const SocialSignInCancelled();
       }
-      throw const AppError(ErrorCodes.unauthenticated);
+      rethrow;
     }
   }
 

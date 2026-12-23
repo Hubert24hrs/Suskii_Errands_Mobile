@@ -15,6 +15,9 @@ abstract class ReferralSummary with _$ReferralSummary {
     required Money earnedTotal,
     required Money holding,
     required Money available,
+
+    /// Somebody invited this person: they cannot enter another code.
+    @Default(false) bool hasReferrer,
   }) = _ReferralSummary;
 
   factory ReferralSummary.fromJson(Map<String, dynamic> json) =>
