@@ -1,5 +1,8 @@
 # Notice to people using Suskii 1.5.0 (words approved 2026-12-23, not sent)
 
+**It is not sent (OD-98, owner, the evening of 2026-12-23).** The old version asks for the update by itself.
+The text stays here in case that changes.
+
 OD-80: in-app payment starts the day the new version is published, and current users are told the
 same day. This is the text. The owner approved the words on 23 December 2026 (OD-91) and sends it from the
 support mailbox; nothing here sends it.

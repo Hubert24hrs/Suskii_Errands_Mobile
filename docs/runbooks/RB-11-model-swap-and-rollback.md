@@ -53,7 +53,7 @@ release. In this order:
 2. **The test cases have passed for the instructions that are deployed.** The gate and its command are
    in `services/ai/README.md`; the whole suite is the command above. It needs a Google login that may
    use the project, and it costs little [A]. Write the result and the date there. A failed red-team
-   case stops here.
+   case stops here. **Passed on 2026-12-23** for the prompts of 1.6.0.
 3. **Google's key is on the project.** A deploy goes through without it and only leaves a notice,
    *vertex-service-account has no version in …; deploying without it*. This lists its versions, never
    the key itself, and one of them must be enabled:
@@ -66,7 +66,10 @@ release. In this order:
    section 2).
 4. **The spending limit suits the day.** Console, *AI usage*, *Platform budget*: 2 US dollars a day
    and 25 a month for everybody together, as shipped. Once it is reached, everybody is handed to the
-   request form until the next day or month (UTC). Each person has 10 free messages a day.
+   request form until the next day or month (UTC). Each person has 10 free messages in 24 hours, and
+   five in the first 24 hours of a new account (`ai.quota.new_account`). An answer
+   used 8,000 to 13,000 tokens in the test of 2026-12-23, so 2 dollars pay for about 100 to 140 answers a
+   day, for everybody together [A: at the list prices in `ai.pricing`].
 5. **Switch it on.** Console, *AI usage*, *Switch on*: a super admin, a fresh authenticator code and a
    reason of a few words. The server follows at once, and an app that is open shows it the next time
    it starts.

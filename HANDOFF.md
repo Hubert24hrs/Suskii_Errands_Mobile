@@ -8022,3 +8022,23 @@ codes go on with this release and pay nobody anything, so both wait for a rate a
 
 **Open.** Everything the owner decides or does is in HANDOVER §8 and in RB-08, *Phase B: release day*. What was
 found and left for later is at the end of the audit.
+
+## 2026-12-23: build 39 approved, the first real errand, and everything tried on production (Claude)
+
+**What happened, in UTC.** Build 39, the store text and the reviewers' login went to Google at 17:13 and were
+approved by 17:29. They wait behind *Publish*. An errand was paid with real money by bank transfer and done from
+start to end (16:12 to 16:31). The live mobile money page of Rwanda opened with the right amount and was closed
+again. Meet's plans and a boost were bought with Google's test card, counted on the server at once, and ended
+when they were cancelled (18:25 to 18:40). A meet-up was reported, found in the console, taken and removed
+(18:54 to 18:59). Google's photo check answered in 17 seconds. `infra-prod` points at production, and its plan was
+read without applying it. Ask Suskii was switched on at 19:27 and tried as a customer in Rwanda: the
+usual price in francs, payment by card or mobile money in the app, and a clear no to cash.
+
+**One repair, `20261223190000`.** Every round of an answer sends the instructions again, about 4,300 tokens with
+prompt v3.3. The limit of 12,000 for one turn dates from a prompt half that long, so a question that needs two
+look-ups ended in "isn't available right now". It is 20,000 now, in the setting and in the function's own
+fallback. **When a prompt grows, look at `ai.limits.concierge` too**, and run the suite with the log line
+`concierge.token_budget` in view: the suite shows the fixed reply, never the reason.
+
+**Decisions of the evening:** OD-98 to OD-101. **Not tried with real money:** a card, USSD, a refund, and any
+payment in Rwanda. **Not tried at all on production:** a call between two phones, *Restore purchases*.
