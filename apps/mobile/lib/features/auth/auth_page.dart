@@ -37,6 +37,10 @@ enum AuthStep {
 /// Email and password, Google and Apple (2026-12-01). There is no sign in
 /// with a phone number.
 ///
+/// The first thing a new person sees (owner, 2026-12-22): no page comes
+/// before it, so it says what Suskii is, and Create account has a button as
+/// large as Sign in, straight under it.
+///
 /// On success the router redirect takes over: this page never navigates
 /// itself. Every message about an email is worded so it never says whether
 /// the email has an account.
@@ -60,7 +64,9 @@ bool isStrongPassword(String value) =>
     RegExp('[0-9]').hasMatch(value);
 
 class _AuthPageState extends ConsumerState<AuthPage> {
-  static const Duration _resendCooldown = Duration(seconds: 30);
+  /// The server sends one code a minute (`max_frequency`,
+  /// `supabase/deploy/write-remote-config.sh`) and refuses an earlier ask.
+  static const Duration _resendCooldown = Duration(seconds: 60);
 
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
@@ -311,7 +317,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     );
 
     final (String title, String subtitle) = switch (_step) {
-      AuthStep.signIn => (l10n.authTitle, l10n.authPasswordSubtitle),
+      AuthStep.signIn => (l10n.authTitle, l10n.authAbout),
       AuthStep.create => (l10n.authCreateTitle, l10n.authCreateSubtitle),
       AuthStep.confirm => (
         l10n.authConfirmTitle,
@@ -327,7 +333,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     return PopScope(
       canPop: _step == AuthStep.signIn,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_busy) _go(AuthStep.signIn);
+        if (!didPop && !_busy) _backToSignIn();
       },
       child: Scaffold(
         body: SAuroraBackground(
@@ -340,12 +346,11 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                   vertical: SSpacing.xl,
                 ),
                 children: <Widget>[
-                  const SizedBox(height: SSpacing.lg),
                   const Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: SBrandMark(size: 96),
                   ),
-                  const SizedBox(height: SSpacing.xl),
+                  const SizedBox(height: SSpacing.lg),
                   Text(title, style: theme.textTheme.displaySmall),
                   const SizedBox(height: SSpacing.sm),
                   Text(
@@ -360,7 +365,11 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                     Semantics(
                       liveRegion: true,
                       child: Text(
-                        localizedError(l10n, _error!),
+                        switch (_error) {
+                          SocialSignInFailed(:final provider) =>
+                            l10n.authSocialFailed(provider.name),
+                          final error => localizedError(l10n, error!),
+                        },
                         key: const ValueKey<String>('auth.error'),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.error,
@@ -581,13 +590,12 @@ class _AuthPageState extends ConsumerState<AuthPage> {
             loading: _busy,
             onPressed: _busy ? null : _signIn,
           ),
-          const SizedBox(height: SSpacing.sm),
-          Center(
-            child: TextButton(
-              key: const ValueKey<String>('auth.toCreate'),
-              onPressed: _busy ? null : () => _go(AuthStep.create),
-              child: Text(l10n.authNoAccount),
-            ),
+          const SizedBox(height: SSpacing.md),
+          SButton(
+            key: const ValueKey<String>('auth.toCreate'),
+            label: l10n.authCreateAccount,
+            variant: SButtonVariant.secondary,
+            onPressed: _busy ? null : () => _go(AuthStep.create),
           ),
           if (social.googleAvailable || social.appleAvailable) ...<Widget>[
             const SizedBox(height: SSpacing.md),

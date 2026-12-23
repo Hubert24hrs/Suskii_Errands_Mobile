@@ -13,8 +13,8 @@ import '../common/meet_media.dart';
 const int kMeetMaxPhotos = 6;
 
 /// Your photos and where each one stands: processing, in review, approved,
-/// or not approved with the reason. Every photo is reviewed by a person
-/// before anybody sees it.
+/// or not approved with the reason. Nobody sees a photo before it has been
+/// checked (ADR-0065).
 class MeetPhotosPage extends ConsumerWidget {
   const MeetPhotosPage({super.key});
 

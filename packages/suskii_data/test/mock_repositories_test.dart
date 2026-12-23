@@ -60,6 +60,35 @@ void main() {
       expect(boot.activeJobBanner!.status.needsAttention, isTrue);
     });
 
+    test(
+      'says where Suskii is open, and names a country that is not',
+      () async {
+        final repo = MockBootstrapRepository(db, behavior);
+        final users = MockUserRepository(db, behavior);
+        expect(
+          (await repo.getBootstrap(countryCode: 'rw')).closedCountry,
+          null,
+        );
+
+        db.openCountries.remove('RW');
+        final boot = await repo.getBootstrap(countryCode: 'rw');
+        expect(boot.closedCountry, 'RW');
+        expect(boot.openCountries, <String>['NG']);
+        // The places that decide by the same list.
+        expect(await users.countryAtPoint(-1.9441, 30.0619), isNull);
+        await expectLater(
+          () => users.changeCountry('RW', idempotencyKey: newIdempotencyKey()),
+          throwsA(
+            isA<AppError>().having(
+              (e) => e.code,
+              'code',
+              ErrorCodes.countryDisabled,
+            ),
+          ),
+        );
+      },
+    );
+
     test('offline mode throws ERR_NETWORK', () async {
       behavior.offline = true;
       final repo = MockBootstrapRepository(db, behavior);
@@ -305,23 +334,29 @@ void main() {
   });
 
   group('MockRequestRepository', () {
-    test('paid jobs cannot be cancelled by the client path', () async {
-      final repo = MockRequestRepository(db, behavior);
-      expect(
-        () => repo.cancelRequest(
-          'req-2',
-          'changedMind',
-          idempotencyKey: newIdempotencyKey(),
-        ),
-        throwsA(
-          isA<AppError>().having(
-            (e) => e.code,
-            'code',
-            ErrorCodes.jobNotCancellable,
+    // As `cancel_request`: an open payment may still be paid (C11).
+    for (final (state, id) in <(String, String)>[
+      ('paid jobs', 'req-2'),
+      ('jobs with a payment open', 'req-6'),
+    ]) {
+      test('$state cannot be cancelled by the client path', () async {
+        final repo = MockRequestRepository(db, behavior);
+        await expectLater(
+          repo.cancelRequest(
+            id,
+            'changedMind',
+            idempotencyKey: newIdempotencyKey(),
           ),
-        ),
-      );
-    });
+          throwsA(
+            isA<AppError>().having(
+              (e) => e.code,
+              'code',
+              ErrorCodes.jobNotCancellable,
+            ),
+          ),
+        );
+      });
+    }
 
     test('history is paginated and terminal-only', () async {
       final repo = MockRequestRepository(db, behavior);
@@ -382,7 +417,10 @@ void main() {
       final repo = MockTrackingRepository(db, behavior);
       final points = await repo.watchProviderLocation('req-2').take(2).toList();
       expect(points.length, 2);
-      expect(points.last.longitude, greaterThan(points.first.longitude));
+      expect(
+        points.last.point.longitude,
+        greaterThan(points.first.point.longitude),
+      );
     });
 
     test("reading a chat marks the other side's messages read", () async {

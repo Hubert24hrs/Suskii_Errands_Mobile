@@ -31,6 +31,9 @@ abstract class WalletTransaction with _$WalletTransaction {
 
     /// Localization key for the human-readable description.
     String? descriptionKey,
+
+    /// Why staff refused a withdrawal, as a key; null for everything else.
+    String? rejectionReasonKey,
   }) = _WalletTransaction;
 
   factory WalletTransaction.fromJson(Map<String, dynamic> json) =>

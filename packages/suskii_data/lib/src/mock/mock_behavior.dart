@@ -1,4 +1,5 @@
 import 'package:suskii_core/suskii_core.dart';
+import 'package:suskii_domain/suskii_domain.dart';
 
 /// Tunables for the mock layer: simulated latency, offline mode, and failure
 /// injection — so every screen's loading/empty/error/offline states are
@@ -49,6 +50,23 @@ class MockBehavior {
   /// When true, the next initialized payment confirms as FAILED (gateway
   /// decline) instead of HELD — demos the payment-failure path.
   bool failNextPayment = false;
+
+  /// When true, the next initialized payment runs out of time instead of
+  /// confirming.
+  bool expireNextPayment = false;
+
+  /// How the next simulated payment fails, or null when it goes through.
+  String? takePaymentFailure() {
+    if (expireNextPayment) {
+      expireNextPayment = false;
+      return paymentTtlExpiredKey;
+    }
+    if (failNextPayment) {
+      failNextPayment = false;
+      return 'paymentDeclined';
+    }
+    return null;
+  }
 
   /// When true, the next `updatePassword` fails after the reset code has
   /// signed the person in: demos the new password not being saved.

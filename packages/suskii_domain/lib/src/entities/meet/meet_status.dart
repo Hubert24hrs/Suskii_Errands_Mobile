@@ -12,7 +12,7 @@ part 'meet_status.g.dart';
 enum StatusKind {
   text('text'),
 
-  /// Photo-verified profiles only; reviewed by a person before it is shown.
+  /// Photo-verified profiles only; checked before it is shown (ADR-0065).
   photo('photo');
 
   const StatusKind(this.wire);

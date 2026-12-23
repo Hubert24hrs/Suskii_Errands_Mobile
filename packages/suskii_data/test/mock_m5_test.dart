@@ -168,6 +168,37 @@ void main() {
       },
     );
 
+    // As `open_ticket`: a subject of 1 to 120 characters (C1). The mock took
+    // anything, so no test saw the server refuse.
+    test('a ticket needs a message and a subject that fits', () async {
+      final repo = MockSupportRepository(db, behavior);
+      Future<SupportTicket> open(String subject, String body) =>
+          repo.createTicket(
+            subject: subject,
+            body: body,
+            idempotencyKey: newIdempotencyKey(),
+          );
+      for (final (subject, body) in <(String, String)>[
+        (' ', 'It is late'),
+        ('s' * (supportSubjectMax + 1), 'It is late'),
+        ('Late', ' '),
+        ('Late', 'b' * (supportBodyMax + 1)),
+      ]) {
+        await expectLater(
+          open(subject, body),
+          throwsA(
+            isA<AppError>().having(
+              (e) => e.code,
+              'code',
+              ErrorCodes.invalidArgument,
+            ),
+          ),
+        );
+      }
+      final ticket = await open('s' * supportSubjectMax, 'b' * supportBodyMax);
+      expect(ticket.subject, hasLength(supportSubjectMax));
+    });
+
     test('reply appends and triages again; keys are idempotent', () async {
       final repo = MockSupportRepository(db, behavior);
       final key = newIdempotencyKey();
@@ -275,6 +306,20 @@ void main() {
       final remaining = await repo.getTrustedContacts();
       expect(remaining, hasLength(4));
       expect(remaining.any((TrustedContact c) => c.id == 'tc-1'), isFalse);
+    });
+
+    test("a trusted contact's number needs its country's code, as on the "
+        'server', () async {
+      final repo = MockSettingsRepository(db, behavior);
+      await expectThrows(
+        () => repo.addTrustedContact(
+          name: 'Bola',
+          phoneE164: '08031234567',
+          idempotencyKey: newIdempotencyKey(),
+        ),
+        ErrorCodes.invalidArgument,
+      );
+      expect((await repo.getTrustedContacts()), hasLength(1));
     });
 
     test(

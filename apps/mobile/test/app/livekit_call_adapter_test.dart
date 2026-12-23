@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_mobile/app/livekit_call_adapter.dart';
 
@@ -153,6 +155,84 @@ void main() {
       throwsStateError,
     );
     expect(rpcArgs.single['p_failed'], isTrue);
+  });
+
+  // B8: the server answers a key with the call it first made for it, so a
+  // Retry with the same key joined a room that was over and rang nobody.
+  group('Retry', () {
+    late List<Object?> keys;
+    late bool isCaller;
+    late bool answerLost;
+
+    LiveKitCallAdapter retrying() => LiveKitCallAdapter(
+      invoke: (name, body) async {
+        keys.add(body['idempotency_key']);
+        if (answerLost) throw const AppError(ErrorCodes.network);
+        return <String, dynamic>{
+          'url': 'wss://suskii.livekit.cloud',
+          'token': 'tok',
+          'expires_at': '2026-10-26T06:10:00Z',
+          'call_id': 'call-${keys.length}',
+          'is_caller': isCaller,
+        };
+      },
+      rpc: (name, args) async => 'ended',
+      room: () => room,
+    );
+
+    Future<void> attempt(LiveKitCallAdapter a) => expectLater(
+      a.startCall(job, idempotencyKey: 'key-call-0000009'),
+      throwsA(anything),
+    );
+
+    setUp(() {
+      keys = <Object?>[];
+      isCaller = true;
+      answerLost = false;
+      room = _FakeRoom(failConnect: true);
+    });
+
+    test('of a call that could not connect rings again', () async {
+      final a = retrying();
+      await attempt(a);
+      room = _FakeRoom();
+      final session = await a.startCall(
+        job,
+        idempotencyKey: 'key-call-0000009',
+      );
+      expect(keys.first, 'key-call-0000009');
+      expect(keys.last, isNot(keys.first));
+      expect(
+        (await a.events(session.sessionId).first).state,
+        CallState.ringing,
+      );
+    });
+
+    test('by the person answering goes back to the same call', () async {
+      isCaller = false;
+      final a = retrying();
+      await attempt(a);
+      await attempt(a);
+      expect(keys, <String>['key-call-0000009', 'key-call-0000009']);
+    });
+
+    test(
+      'after a lost answer is the same call for as long as it rings',
+      () async {
+        answerLost = true;
+        final a = retrying();
+        final start = DateTime.utc(2026, 12, 22, 12);
+        Future<void> after(int seconds) => withClock(
+          Clock.fixed(start.add(Duration(seconds: seconds))),
+          () => attempt(a),
+        );
+        await after(0);
+        await after(30);
+        await after(61);
+        expect(keys[1], keys[0]);
+        expect(keys[2], isNot(keys[0]));
+      },
+    );
   });
 
   test('mute turns the microphone off and back on', () async {

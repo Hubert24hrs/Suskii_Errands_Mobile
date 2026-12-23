@@ -1,9 +1,9 @@
 import '../entities/place.dart';
 import '../geo_point.dart';
 
-/// The customer's home address and turning a position into an address
-/// (2026-12-01): asked for right after sign-in and from the profile, and
-/// used to prefill the request form.
+/// The customer's home address (2026-12-01), asked for right after sign-in
+/// and from the profile, and used to prefill the request form; and turning a
+/// position into an address and an address into a position.
 abstract interface class PlacesRepository {
   /// Null when none is set.
   Future<HomePlace?> getHomePlace();
@@ -21,4 +21,15 @@ abstract interface class PlacesRepository {
   /// `ERR_FEATURE_UNAVAILABLE` when geocoding is not set up; the caller asks
   /// the customer to type the address instead.
   Future<String?> reverseGeocode(GeoPoint point, {String? language});
+
+  /// Where the typed address [text] is in [countryCode] (the same function,
+  /// the other way round), or null when nothing matches. Only for an address
+  /// somebody asked to find, never while they type: half of one can match
+  /// another place. Throws `ERR_FEATURE_UNAVAILABLE` like [reverseGeocode],
+  /// and `ERR_RATE_LIMITED` when the caller's hourly allowance is spent.
+  Future<FoundAddress?> searchAddress(
+    String text, {
+    required String countryCode,
+    String? language,
+  });
 }

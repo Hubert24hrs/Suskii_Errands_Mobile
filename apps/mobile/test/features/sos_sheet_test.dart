@@ -13,6 +13,7 @@ import 'package:suskii_mobile/app/device_location.dart';
 import 'package:suskii_mobile/app/dialler.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
+import 'package:suskii_mobile/app/trip_map.dart';
 import 'package:suskii_mobile/features/customer/sos_sheet.dart';
 
 import '../support/harness.dart';
@@ -162,6 +163,12 @@ class _Safety implements SafetyRepository {
     String jobId, {
     required String idempotencyKey,
   }) => inner.createTripShareLink(jobId, idempotencyKey: idempotencyKey);
+
+  @override
+  Future<void> stopTripShare(String shareId) => inner.stopTripShare(shareId);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// A job the mock has under way (the provider is en route). The mock refuses
@@ -261,7 +268,8 @@ void main() {
             body: Builder(
               builder: (BuildContext context) => Center(
                 child: TextButton(
-                  onPressed: () => showSosSheet(context, _job),
+                  onPressed: () =>
+                      showSosSheet(context, _job, canShareTrip: true),
                   child: const Text('open'),
                 ),
               ),
@@ -305,11 +313,11 @@ void main() {
 
   Future<TestApp> onTracking(
     WidgetTester tester, {
+    String job = _job,
     List<Override> overrides = const <Override>[],
   }) async {
     final app = await TestApp.pump(
       tester,
-      prefs: const <String, Object>{'welcome_seen': true},
       overrides: [
         deviceLocationProvider.overrideWithValue(_Location()),
         ...overrides,
@@ -319,7 +327,7 @@ void main() {
     app.container
         .read(routerProvider)
         .go(
-          AppRoutes.customerRequestTrackPath(_job),
+          AppRoutes.customerRequestTrackPath(job),
           extra: const InAppLaunch(),
         );
     await settle(tester);
@@ -446,6 +454,93 @@ void main() {
       ]) {
         expect(said, isNot(contains(promise)), reason: promise);
       }
+    });
+  });
+
+  // The sheet can be closed while the alert is on its way. When that then
+  // failed nobody was told, and the person thought that help was coming.
+  group('closed while the alert is on its way', () {
+    Future<void> sendAndClose(WidgetTester tester) async {
+      await tester.tap(find.byKey(_send));
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(SosSheet))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(SosSheet), findsNothing);
+    }
+
+    testWidgets('it opens again when the alert fails, with the way to send', (
+      tester,
+    ) async {
+      final sheet = await pumpSheet(
+        tester,
+        network: (safety) => safety.hang = true,
+      );
+      await sendAndClose(tester);
+      await tester.pump(const Duration(seconds: 21));
+      await settle(tester);
+      expect(find.byKey(_sendFailed), findsOneWidget);
+      expectNumbersAndSend();
+      sheet.safety.hang = false;
+      await tapSend(tester);
+      expect(find.text(l10n.sosActiveTitle), findsOneWidget);
+      expect(find.byKey(_sendFailed), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('over the page somebody has gone on to', (tester) async {
+      final app = await onTracking(
+        tester,
+        overrides: [
+          safetyRepositoryProvider.overrideWith(
+            (ref) => _Safety(
+              MockSafetyRepository(
+                ref.watch(mockDatabaseProvider),
+                ref.watch(mockBehaviorProvider),
+              ),
+            )..hang = true,
+          ),
+        ],
+      );
+      await openSos(tester);
+      await sendAndClose(tester);
+      app.container.read(routerProvider).go(AppRoutes.customerHome);
+      await settle(tester);
+      expect(find.byTooltip(l10n.sosButton), findsNothing);
+      await tester.pump(const Duration(seconds: 21));
+      await settle(tester);
+      expect(find.byKey(_sendFailed), findsOneWidget);
+      await app.dispose(tester);
+    });
+
+    testWidgets('it stays closed when the alert was sent', (tester) async {
+      // Five seconds go by for a position that does not come.
+      final sheet = await pumpSheet(
+        tester,
+        location: _Location(answers: false),
+      );
+      await sendAndClose(tester);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      expect(sheet.stored?.status, SosStatus.active);
+      expect(find.byType(SosSheet), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('and shows the alert when that had arrived after all', (
+      tester,
+    ) async {
+      final sheet = await pumpSheet(
+        tester,
+        network: (safety) => safety.lose = true,
+      );
+      await sendAndClose(tester);
+      await landed(tester, sheet);
+      await tester.pump(const Duration(seconds: 21));
+      await settle(tester);
+      expect(find.text(l10n.sosActiveTitle), findsOneWidget);
+      expect(find.byKey(_sendFailed), findsNothing);
+      await end(tester);
     });
   });
 
@@ -797,6 +892,18 @@ void main() {
       await app.dispose(tester);
     });
 
+    testWidgets('an errand in dispute has no trip to share, and still takes '
+        'an SOS', (tester) async {
+      final app = await onTracking(tester, job: 'req-3');
+      expect(find.text(l10n.trackingStopped), findsOneWidget);
+      expect(find.text(l10n.trackingShareTrip), findsNothing);
+      await openSos(tester);
+      await send(tester);
+      expect(find.text(l10n.sosActiveTitle), findsOneWidget);
+      expect(find.text(l10n.sosShareTrip), findsNothing);
+      await app.dispose(tester);
+    });
+
     testWidgets('a backend that sends no switch hides both buttons', (
       tester,
     ) async {
@@ -806,7 +913,7 @@ void main() {
       );
       expect(find.text(l10n.trackingShareTrip), findsNothing);
       // The rest of the tracking screen is still there.
-      expect(find.text(l10n.trackingLiveHint), findsOneWidget);
+      expect(find.byType(TripMap), findsOneWidget);
       await openSos(tester);
       await send(tester);
       expect(find.text(l10n.sosActiveBody), findsOneWidget);

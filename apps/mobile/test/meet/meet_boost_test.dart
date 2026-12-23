@@ -18,10 +18,7 @@ void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
 
   Future<TestApp> open(WidgetTester tester, {bool offering = true}) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     app.database.meet.v5 = true;
     app.database.meet.features.add(MeetFeature.vip);
     await signInThroughUi(tester);

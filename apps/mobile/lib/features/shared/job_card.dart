@@ -33,6 +33,12 @@ class JobCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).languageCode;
     final price = job.agreedPrice ?? job.preferredPrice;
+    // A card in the provider's feed carries no names of places.
+    final where = job.pickup.label.isNotEmpty
+        ? job.pickup.label
+        : job.destination != null
+        ? l10n.feedIncludesDropOff
+        : null;
 
     return SPressable(
       enabled: onTap != null,
@@ -69,17 +75,42 @@ class JobCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: SSpacing.sm),
+                if (job.scheduledAt != null) ...<Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.schedule_rounded,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: SSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          l10n.jobScheduledFor(
+                            localDateTime(context, job.scheduledAt!),
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SSpacing.xs),
+                ],
                 Row(
                   children: <Widget>[
-                    Icon(
-                      Icons.place_outlined,
-                      size: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: SSpacing.xs),
+                    if (where != null) ...<Widget>[
+                      Icon(
+                        Icons.place_outlined,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: SSpacing.xs),
+                    ],
                     Expanded(
                       child: Text(
-                        job.pickup.label,
+                        where ?? '',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),

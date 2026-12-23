@@ -147,46 +147,57 @@ void main() {
       );
     });
 
-    test(
-      'invite is manager-only, idempotent, and blocks a second owner',
-      () async {
-        behavior.currentUserId = 'user-bola';
-        final repo = MockOrganizationRepository(db, behavior);
-        final key = newIdempotencyKey();
-        final invited = await repo.inviteMember(
-          phoneE164: '+2348011122233',
-          role: BusinessRole.worker,
-          idempotencyKey: key,
-        );
-        expect(invited.verificationStatus, VerificationStatus.pending);
-        expect((await repo.getMembers()), hasLength(5));
-        final replay = await repo.inviteMember(
-          phoneE164: '+2348011122233',
-          role: BusinessRole.worker,
-          idempotencyKey: key,
-        );
-        expect(replay.userId, invited.userId);
-        expect((await repo.getMembers()), hasLength(5));
+    test('only the owner invites, once per email address', () async {
+      behavior.currentUserId = 'user-bola';
+      final repo = MockOrganizationRepository(db, behavior);
+      final key = newIdempotencyKey();
+      Future<OrgMember> invite(
+        String email,
+        BusinessRole role, [
+        String? key,
+      ]) => repo.inviteMember(
+        email: email,
+        role: role,
+        idempotencyKey: key ?? newIdempotencyKey(),
+      );
+      final invited = await invite(
+        'Femi@example.com',
+        BusinessRole.worker,
+        key,
+      );
+      expect(invited.verificationStatus, VerificationStatus.pending);
+      // The owner never reads the whole address back.
+      expect(invited.displayName, 'f***@e***.com');
+      expect((await repo.getMembers()), hasLength(5));
+      final replay = await invite('Femi@example.com', BusinessRole.worker, key);
+      expect(replay.userId, invited.userId);
+      expect((await repo.getMembers()), hasLength(5));
+      // The same person again changes the role, not the number of people.
+      final again = await invite(' femi@example.com', BusinessRole.dispatcher);
+      expect(again.userId, invited.userId);
+      final members = await repo.getMembers();
+      expect(members, hasLength(5));
+      expect(
+        members.singleWhere((OrgMember m) => m.userId == invited.userId).role,
+        BusinessRole.dispatcher,
+      );
+      await expectThrows(
+        () => invite('ngozi@example.com', BusinessRole.owner),
+        ErrorCodes.invalidArgument,
+      );
+      await expectThrows(
+        () => invite('+2348011122233', BusinessRole.worker),
+        ErrorCodes.invalidArgument,
+      );
+      // Neither a worker nor a dispatcher decides who is on the team.
+      for (final id in <String>['user-tayo', 'user-dafe']) {
+        behavior.currentUserId = id;
         await expectThrows(
-          () => repo.inviteMember(
-            phoneE164: '+2348099900011',
-            role: BusinessRole.owner,
-            idempotencyKey: newIdempotencyKey(),
-          ),
-          ErrorCodes.invalidState,
+          () => invite('ngozi@example.com', BusinessRole.worker),
+          'ERR_ORG_ROLE_REQUIRED',
         );
-        // A worker cannot invite.
-        behavior.currentUserId = 'user-tayo';
-        await expectThrows(
-          () => repo.inviteMember(
-            phoneE164: '+2348099900022',
-            role: BusinessRole.worker,
-            idempotencyKey: newIdempotencyKey(),
-          ),
-          ErrorCodes.permissionDenied,
-        );
-      },
-    );
+      }
+    });
 
     test('removeMember drops the member but never the owner', () async {
       behavior.currentUserId = 'user-bola';
@@ -214,6 +225,22 @@ void main() {
       );
       expect(updated.status, JobStatus.assigned);
       expect(db.orgAssignments['req-org-1'], 'user-tayo');
+      // V4: the worker finds the job among theirs and can do it.
+      behavior.currentUserId = 'user-tayo';
+      final theirs = await MockProviderRepository(
+        db,
+        behavior,
+      ).watchMyJobs().first;
+      expect(theirs.map((JobRequest r) => r.id), <String>['req-org-1']);
+      final started = await MockJobProgressRepository(db, behavior)
+          .requestStatusChange(
+            'req-org-1',
+            JobStatus.enRoute,
+            idempotencyKey: newIdempotencyKey(),
+          );
+      expect(started.isHandedTo('user-tayo'), isTrue);
+      behavior.currentUserId = 'user-bola';
+      db.requests['req-org-1'] = updated;
       // No longer assignable.
       expect(
         (await repo.getAssignableJobs()).any(

@@ -118,21 +118,22 @@ class SOfferCard extends StatelessWidget {
                         spacing: SSpacing.md,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: <Widget>[
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                Icons.star_rounded,
-                                size: 16,
-                                color: context.sColors.warning,
-                              ),
-                              const SizedBox(width: SSpacing.xxs),
-                              Text(
-                                offer.providerRating.toStringAsFixed(1),
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
+                          if ((offer.providerRatingCount ?? 0) > 0)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Icon(
+                                  Icons.star_rounded,
+                                  size: 16,
+                                  color: context.sColors.warning,
+                                ),
+                                const SizedBox(width: SSpacing.xxs),
+                                Text(
+                                  offer.providerRating.toStringAsFixed(1),
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
                           if (distanceLabel != null)
                             Text(
                               distanceLabel!,

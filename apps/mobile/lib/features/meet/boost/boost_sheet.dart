@@ -367,7 +367,8 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                if (!(status?.hasPerk ?? false)) ...<Widget>[
+                if (!(status?.hasPerk ?? false) &&
+                    ref.watch(meetPlansOnProvider)) ...<Widget>[
                   const SizedBox(height: SSpacing.xs),
                   TextButton(
                     key: const ValueKey<String>('meet.boost.seeGold'),

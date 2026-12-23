@@ -12,6 +12,9 @@ class _Gateway implements SupabaseGateway {
   final List<int?> limits = <int?>[];
 
   @override
+  String? get currentAuthUserId => 'c1';
+
+  @override
   Future<List<Map<String, dynamic>>> selectList(
     String table,
     String columns, {
@@ -52,9 +55,11 @@ Map<String, dynamic> _row(
   String status,
   String createdAt, {
   String? confirmedAt,
+  String customer = 'c1',
+  Object? jobs,
 }) => <String, dynamic>{
   'id': id,
-  'customer_id': 'c1',
+  'customer_id': customer,
   'is_custom_category': false,
   'description': 'Errand $id',
   'urgency': 'standard',
@@ -70,7 +75,17 @@ Map<String, dynamic> _row(
       'currency': 'NGN',
       'confirmed_at': confirmedAt,
     },
+  'jobs': ?jobs,
 };
+
+Map<String, dynamic> _job({required String provider, String? worker}) =>
+    <String, dynamic>{
+      'provider_id': provider,
+      'worker_id': worker,
+      'agreed_amount_minor': 200000,
+      'currency': 'NGN',
+      'confirmed_at': null,
+    };
 
 void main() {
   final now = DateTime.utc(2026, 12, 8, 12);
@@ -95,6 +110,61 @@ void main() {
       expect(history.map((JobRequest r) => r.id), <String>['old0', 'old1']);
       // Every read is still bounded by the page size.
       expect(gateway.limits, everyElement(2));
+    });
+  });
+
+  // C10: the server lets the provider of a job read its request, for good.
+  test('the jobs a person does for others are not among their requests', () {
+    final gateway = _Gateway(<Map<String, dynamic>>[
+      _row(
+        'mine',
+        'in_progress',
+        '2026-12-07T10:00:00Z',
+        jobs: _job(provider: 'p1'),
+      ),
+      _row(
+        'for-chidi',
+        'in_progress',
+        '2026-12-06T10:00:00Z',
+        customer: 'c2',
+        jobs: _job(provider: 'c1'),
+      ),
+      _row(
+        'handed-to-me',
+        'assigned',
+        '2026-12-05T10:00:00Z',
+        customer: 'c2',
+        jobs: <Object?>[_job(provider: 'p1', worker: 'c1')],
+      ),
+      // Placed for the business by a colleague.
+      _row('our-business', 'published', '2026-12-04T10:00:00Z', customer: 'c3'),
+    ]);
+    return withClock(Clock.fixed(now), () async {
+      final active = await SupabaseRequestRepository(gateway).getMyActiveJobs();
+      expect(active.map((JobRequest r) => r.id), <String>[
+        'mine',
+        'our-business',
+      ]);
+    });
+  });
+
+  test('history skips them without coming up short', () {
+    final gateway = _Gateway(<Map<String, dynamic>>[
+      for (var i = 0; i < 4; i++)
+        _row(
+          'for-others$i',
+          'closed',
+          '2026-11-1${9 - i}T10:00:00Z',
+          customer: 'c2',
+          jobs: _job(provider: 'c1'),
+        ),
+      _row('old0', 'cancelled', '2026-11-02T10:00:00Z'),
+      _row('old1', 'cancelled', '2026-11-01T10:00:00Z'),
+    ]);
+    return withClock(Clock.fixed(now), () async {
+      final history = await SupabaseRequestRepository(gateway)
+          .getMyRequestHistory(limit: 2);
+      expect(history.map((JobRequest r) => r.id), <String>['old0', 'old1']);
     });
   });
 

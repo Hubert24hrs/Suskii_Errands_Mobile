@@ -46,6 +46,9 @@ class _CustomerVerificationPageState
   bool _livenessDone = false;
   String _idType = _idTypes.first;
   Object? _error;
+
+  /// The ID number cannot be one of its kind.
+  bool _idNumberWrong = false;
   String? _livenessFailureKey;
 
   @override
@@ -61,7 +64,7 @@ class _CustomerVerificationPageState
   /// is what audit N.1 singled out.
   String? _consentKey;
   String? _startKey;
-  String? _idLookupKey;
+  final IntentKey _idLookupKey = IntentKey();
 
   Future<void> _run(Future<void> Function() action) async {
     setState(() {
@@ -126,17 +129,26 @@ class _CustomerVerificationPageState
     }
   }
 
+  void _sendIdNumber(String sessionId) {
+    final pack = ref.read(bootstrapProvider).value?.countryPack;
+    if (!(pack?.idNumberFits(_idType, _idNumberController.text) ?? true)) {
+      setState(() => _idNumberWrong = true);
+      return;
+    }
+    unawaited(_submitIdLookup(sessionId));
+  }
+
   Future<void> _submitIdLookup(String sessionId) => _run(() async {
-    _idLookupKey ??= newIdempotencyKey();
+    final idNumber = _idNumberController.text.trim();
     await ref
         .read(verificationRepositoryProvider)
         .submitIdLookup(
           sessionId,
           _idType,
-          _idNumberController.text.trim(),
-          idempotencyKey: _idLookupKey!,
+          idNumber,
+          idempotencyKey: _idLookupKey.of((_idType, idNumber)),
         );
-    _idLookupKey = null;
+    _idLookupKey.done();
   });
 
   @override
@@ -173,7 +185,9 @@ class _CustomerVerificationPageState
       children: <Widget>[
         if (_error != null) ...<Widget>[
           Text(
-            localizedError(l10n, _error!),
+            _livenessDone
+                ? idNumberError(l10n, _error!)
+                : localizedError(l10n, _error!),
             style: Theme.of(context).textTheme.bodyMedium
                 ?.copyWith(color: Theme.of(context).colorScheme.error),
           ),
@@ -308,7 +322,11 @@ class _CustomerVerificationPageState
               ),
           ],
           onSelected: (String? value) {
-            if (value != null) setState(() => _idType = value);
+            if (value == null) return;
+            setState(() {
+              _idType = value;
+              _idNumberWrong = false;
+            });
           },
         ),
         const SizedBox(height: SSpacing.lg),
@@ -316,7 +334,8 @@ class _CustomerVerificationPageState
           label: l10n.verifyIdNumberLabel,
           controller: _idNumberController,
           keyboardType: TextInputType.number,
-          onChanged: (_) => setState(() {}),
+          errorText: _idNumberWrong ? l10n.verifyIdElevenDigits : null,
+          onChanged: (_) => setState(() => _idNumberWrong = false),
         ),
         const SizedBox(height: SSpacing.xl),
         SButton(
@@ -324,7 +343,7 @@ class _CustomerVerificationPageState
           loading: _busy,
           onPressed: _idNumberController.text.trim().isEmpty
               ? null
-              : () => unawaited(_submitIdLookup(sessionId)),
+              : () => _sendIdNumber(sessionId),
         ),
       ],
     );

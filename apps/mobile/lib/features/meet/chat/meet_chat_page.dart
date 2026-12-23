@@ -14,6 +14,8 @@ import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
 import '../common/meet_common.dart';
 import '../games/game_picker_sheet.dart';
+import '../meet_labels.dart';
+import 'meet_message_log.dart';
 
 /// One Meet conversation (design §6.3 item 8): text and emoji only, read
 /// over `meet:{conversation_id}` with a timer behind it, typing as a
@@ -49,6 +51,23 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
   Timer? _typingExpiry;
   StreamSubscription<MeetTyping>? _typing;
   String? _typingPeer;
+
+  /// Who it is with, as last known. A chat that closes leaves the lists at
+  /// once, and the other person must keep their name here, and the report and
+  /// the block with it.
+  MeetCardLite? _peer;
+
+  /// The messages read so far, and the newest page as last laid over them.
+  final MeetMessageLog _log = MeetMessageLog();
+  MeetMessagePage? _newest;
+
+  /// The message whose older ones are on their way, and why the last ones did
+  /// not come.
+  int? _readingBefore;
+  Object? _olderError;
+
+  /// Known only once the server has refused something for it.
+  bool _closed = false;
 
   String get _id => widget.conversationId;
 
@@ -119,14 +138,23 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
       context,
       ref,
       MeetIntents.send(_id, _draftId),
-      (key) => ref
-          .read(meetChatRepositoryProvider)
-          .sendMessage(
-            conversationId: _id,
-            body: body,
-            kind: emoji ? MeetMessageKind.emoji : MeetMessageKind.text,
-            idempotencyKey: key,
-          ),
+      (key) async {
+        try {
+          return await ref
+              .read(meetChatRepositoryProvider)
+              .sendMessage(
+                conversationId: _id,
+                body: body,
+                kind: emoji ? MeetMessageKind.emoji : MeetMessageKind.text,
+                idempotencyKey: key,
+              );
+        } on AppError catch (error) {
+          if (error.code == ErrorCodes.meetConversationClosed && mounted) {
+            setState(() => _closed = true);
+          }
+          rethrow;
+        }
+      },
     );
     if (!mounted) return;
     setState(() => _sending = false);
@@ -159,14 +187,51 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
     );
   }
 
+  /// Reads the messages before the oldest one here.
+  Future<void> _readOlder() async {
+    final before = _log.oldestId;
+    if (before == null || before == _readingBefore) return;
+    _readingBefore = before;
+    if (_olderError != null) setState(() => _olderError = null);
+    try {
+      final page = await ref
+          .read(meetChatRepositoryProvider)
+          .messages(_id, beforeId: before);
+      if (mounted) {
+        setState(() => _log.older(page.messages, beforeId: before));
+      }
+    } on Object catch (error) {
+      if (mounted) setState(() => _olderError = error);
+    } finally {
+      if (_readingBefore == before) _readingBefore = null;
+    }
+  }
+
+  bool get _gamesOn =>
+      ref.read(meetAccessProvider).value?.has(MeetFeature.games) ?? false;
+
   Future<void> _openGames() async {
+    if (!_gamesOn) return;
     final roundId = await showMeetGamePicker(context, conversationId: _id);
     if (roundId != null && mounted) {
       unawaited(context.push(AppRoutes.meetGamePath(roundId)));
     }
   }
 
+  Future<void> _report(MeetMessage m) => showMeetReportSheet(
+    context,
+    subjectKind: MeetSubjectKind.message,
+    subjectId: '${m.id}',
+    profileId: _peer?.profileId,
+    name: _peer?.firstName,
+  );
+
   Future<void> _react(MeetMessage m) async {
+    if (_closed) {
+      // Nothing to react to any more, and still something to report.
+      if (!m.fromMe) await _report(m);
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -204,61 +269,59 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
       ),
     );
     if (choice == null || !mounted) return;
-    final c = _conversation;
-    if (choice == 'report') {
-      await showMeetReportSheet(
-        context,
-        subjectKind: MeetSubjectKind.message,
-        subjectId: '${m.id}',
-        profileId: c?.profile.profileId,
-        name: c?.profile.firstName,
-      );
-      return;
-    }
+    if (choice == 'report') return _report(m);
     final mine = m.reactions.where((r) => r.fromMe).firstOrNull;
-    await runMeetIntent<bool>(context, ref, MeetIntents.react(_id, m.id), (
-      key,
-    ) async {
-      await ref
-          .read(meetChatRepositoryProvider)
-          .reactToMessage(
-            conversationId: _id,
-            messageId: m.id,
-            emoji: mine?.emoji == choice ? null : choice,
-            idempotencyKey: key,
-          );
-      return true;
-    });
+    final emoji = mine?.emoji == choice ? null : choice;
+    final done = await runMeetIntent<bool>(
+      context,
+      ref,
+      MeetIntents.react(_id, m.id),
+      (key) async {
+        await ref
+            .read(meetChatRepositoryProvider)
+            .reactToMessage(
+              conversationId: _id,
+              messageId: m.id,
+              emoji: emoji,
+              idempotencyKey: key,
+            );
+        return true;
+      },
+    );
+    if (done != true || !mounted) return;
+    // An older message is not read again, so it is drawn from here.
+    setState(
+      () => _log.replace(
+        m.copyWith(
+          reactions: <MeetReaction>[
+            for (final r in m.reactions)
+              if (!r.fromMe) r,
+            if (emoji != null) MeetReaction(emoji: emoji, fromMe: true),
+          ],
+        ),
+      ),
+    );
   }
 
-  MeetConversation? get _conversation => ref
-      .read(meetConversationsProvider)
-      .value
-      ?.where((c) => c.conversationId == _id)
-      .firstOrNull;
-
-  Future<void> _onMenu(String value, MeetConversation c) async {
+  Future<void> _onMenu(
+    String value,
+    MeetCardLite peer,
+    MeetMatch? match,
+  ) async {
     final l10n = AppLocalizations.of(context);
     switch (value) {
       case 'profile':
-        unawaited(
-          context.pushInApp(AppRoutes.meetProfilePath(c.profile.profileId)),
-        );
+        unawaited(context.pushInApp(AppRoutes.meetProfilePath(peer.profileId)));
       case 'game':
         await _openGames();
       case 'tips':
         unawaited(context.push(AppRoutes.meetSafety));
       case 'unmatch':
-        final match = ref
-            .read(meetMatchesProvider)
-            .value
-            ?.where((m) => m.conversationId == _id)
-            .firstOrNull;
         if (match == null) return;
         final yes = await showDialog<bool>(
           context: context,
           builder: (d) => AlertDialog(
-            title: Text(l10n.meetUnmatchTitle(c.profile.firstName)),
+            title: Text(l10n.meetUnmatchTitle(peer.firstName)),
             content: Text(l10n.meetUnmatchBody),
             actions: <Widget>[
               TextButton(
@@ -299,25 +362,29 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final access = ref.watch(meetAccessProvider).value;
-    final conversations = ref.watch(meetConversationsProvider);
-    ref.watch(meetMatchesProvider);
-    final c = conversations.value
-        ?.where((c) => c.conversationId == _id)
+    final peer = _peer = ref.watch(meetChatPeerProvider(_id)) ?? _peer;
+    final match = ref
+        .watch(meetMatchesProvider)
+        .value
+        ?.where((m) => m.conversationId == _id)
         .firstOrNull;
-    if (c != null) _listenTyping(c.profile.profileId);
+    if (peer != null) _listenTyping(peer.profileId);
     final page = ref.watch(meetMessagesProvider(_id));
-    final messages = page.value;
-    if (messages != null) _markRead(messages);
+    final newest = page.value;
+    if (newest != null && !identical(newest, _newest)) {
+      _newest = newest;
+      _log.live(newest.messages);
+      _markRead(newest);
+    }
     final now = clock.now();
     final restrictedUntil = access?.restrictedUntil(
       MeetRestrictionScope.messages,
       now,
     );
-    final closed = c?.status == MeetConversationStatus.closed;
     final peerTyping =
         _peerTypingAt != null && now.difference(_peerTypingAt!).inSeconds < 5;
     final gamesOn = access?.has(MeetFeature.games) ?? false;
-    final activity = MeetLabels.activity(l10n, c?.profile.active);
+    final activity = MeetLabels.activity(l10n, peer?.active);
     final chatTheme = ref.watch(meetMemberPrefsProvider).value?.effectiveTheme;
     final themed = meetChatThemeBackground(chatTheme);
     // The chat-theme colours are all dark: over one, the page is drawn in
@@ -334,18 +401,18 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
         backgroundColor: themed ?? context.meetPageColor,
         appBar: AppBar(
           titleSpacing: 0,
-          title: c == null
+          title: peer == null
               ? null
               : InkWell(
                   onTap: () => context.pushInApp(
-                    AppRoutes.meetProfilePath(c.profile.profileId),
+                    AppRoutes.meetProfilePath(peer.profileId),
                   ),
                   child: Row(
                     children: <Widget>[
                       SizedBox.square(
                         dimension: 36,
                         child: SNetworkPhoto(
-                          path: c.profile.photo?.thumbPath,
+                          path: peer.photo?.thumbPath,
                           borderRadius: SRadius.borderPill,
                         ),
                       ),
@@ -359,11 +426,11 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
                               children: <Widget>[
                                 Flexible(
                                   child: Text(
-                                    c.profile.firstName,
+                                    peer.firstName,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                if (c.profile.verified) ...<Widget>[
+                                if (peer.verified) ...<Widget>[
                                   const SizedBox(width: SSpacing.xs),
                                   SVerifiedTick(
                                     size: 16,
@@ -384,27 +451,28 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
                   ),
                 ),
           actions: <Widget>[
-            if (c != null)
+            if (peer != null)
               MeetPersonMenu(
-                profileId: c.profile.profileId,
-                name: c.profile.firstName,
+                profileId: peer.profileId,
+                name: peer.firstName,
                 onBlocked: () => context.leave(AppRoutes.meetChats),
-                onExtra: (v) => unawaited(_onMenu(v, c)),
+                onExtra: (v) => unawaited(_onMenu(v, peer, match)),
                 extra: <PopupMenuEntry<String>>[
                   PopupMenuItem<String>(
                     value: 'profile',
                     child: Text(l10n.meetViewProfile),
                   ),
-                  if (gamesOn && !closed)
+                  if (gamesOn && !_closed)
                     PopupMenuItem<String>(
                       value: 'game',
                       child: Text(l10n.meetPlayIcebreaker),
                     ),
-                  PopupMenuItem<String>(
-                    key: const ValueKey<String>('meet.menu.unmatch'),
-                    value: 'unmatch',
-                    child: Text(l10n.meetUnmatch),
-                  ),
+                  if (!_closed && match != null)
+                    PopupMenuItem<String>(
+                      key: const ValueKey<String>('meet.menu.unmatch'),
+                      value: 'unmatch',
+                      child: Text(l10n.meetUnmatch),
+                    ),
                   PopupMenuItem<String>(
                     value: 'tips',
                     child: Text(l10n.meetSafetyTips),
@@ -420,11 +488,17 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
                 value: page,
                 onRetry: () => ref.invalidate(meetMessagesProvider(_id)),
                 data: (p) => _Messages(
-                  page: p,
+                  messages: _log.messages,
+                  peerLastReadId: p.peerLastReadId,
+                  whole: _log.whole,
+                  olderError: _olderError,
+                  onOlder: _readOlder,
                   showTip: !_tipDismissed,
                   onDismissTip: () => setState(() => _tipDismissed = true),
                   onLongPress: _react,
-                  onOpenRound: (id) => context.push(AppRoutes.meetGamePath(id)),
+                  onOpenRound: (id) => _gamesOn
+                      ? context.push(AppRoutes.meetGamePath(id))
+                      : showMeetMessage(context, l10n.meetFeatureOff),
                 ),
               ),
             ),
@@ -445,17 +519,15 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
                   controller: _draft,
                   hintText: l10n.meetMessageHint,
                   sendLabel: l10n.meetSend,
-                  enabled: !closed && restrictedUntil == null,
-                  disabledText: closed
+                  enabled: !_closed && restrictedUntil == null,
+                  disabledText: _closed
                       ? l10n.meetConversationClosed
                       : restrictedUntil == null
                       ? null
                       : l10n.meetComposerRestricted(
-                          MaterialLocalizations.of(context).formatTimeOfDay(
-                            TimeOfDay.fromDateTime(restrictedUntil.toLocal()),
-                          ),
+                          meetupWhen(context, restrictedUntil),
                         ),
-                  leading: gamesOn && !closed
+                  leading: gamesOn && !_closed
                       ? IconButton(
                           key: const ValueKey<String>('meet.chat.games'),
                           tooltip: l10n.meetPlayIcebreaker,
@@ -476,14 +548,26 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
 
 class _Messages extends StatelessWidget {
   const _Messages({
-    required this.page,
+    required this.messages,
+    required this.peerLastReadId,
+    required this.whole,
+    required this.olderError,
+    required this.onOlder,
     required this.showTip,
     required this.onDismissTip,
     required this.onLongPress,
     required this.onOpenRound,
   });
 
-  final MeetMessagePage page;
+  /// Newest first.
+  final List<MeetMessage> messages;
+  final int? peerLastReadId;
+
+  /// Whether they begin with the first message of the chat. Until then the
+  /// top of the list asks for older ones.
+  final bool whole;
+  final Object? olderError;
+  final VoidCallback onOlder;
   final bool showTip;
   final VoidCallback onDismissTip;
   final ValueChanged<MeetMessage> onLongPress;
@@ -493,15 +577,22 @@ class _Messages extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    // Newest first, drawn bottom-up.
-    final list = page.messages;
+    // Drawn bottom-up.
+    final list = messages;
     final lastMine = list.where((m) => m.fromMe).firstOrNull;
-    final peerRead = page.peerLastReadId ?? 0;
+    final peerRead = peerLastReadId ?? 0;
     return ListView.builder(
       reverse: true,
       padding: const EdgeInsets.all(SSpacing.md),
-      itemCount: list.length + (showTip ? 1 : 0),
+      itemCount: list.length + (showTip || !whole ? 1 : 0),
       itemBuilder: (context, i) {
+        if (i == list.length && !whole) {
+          return MeetLoadMore(
+            key: ValueKey<String>('meet.chat.older.${list.lastOrNull?.id}'),
+            error: olderError,
+            onLoad: onOlder,
+          );
+        }
         if (i == list.length) {
           return Padding(
             padding: const EdgeInsets.only(bottom: SSpacing.md),

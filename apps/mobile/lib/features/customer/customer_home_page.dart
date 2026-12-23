@@ -8,6 +8,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/feature_switches.dart';
 import '../../app/labels.dart';
 import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
@@ -39,6 +40,8 @@ class CustomerHomePage extends ConsumerWidget {
         ref.watch(authStateProvider).value?.user ??
         ref.watch(bootstrapProvider).value?.user;
     final firstName = user?.displayName.trim().split(' ').first ?? '';
+    final askSuskiiOn =
+        ref.watch(bootstrapProvider).value?.askSuskiiOn ?? false;
     final jobs = ref.watch(activeJobsProvider);
     final categories = ref.watch(categoriesProvider);
 
@@ -98,34 +101,36 @@ class CustomerHomePage extends ConsumerWidget {
                 // Three buttons straight on the wallpaper, each its own
                 // thing, with no card holding them together (owner,
                 // 2026-12-08).
-                SHeroButton(
-                  key: const ValueKey<String>('home.askSuskii'),
-                  label: l10n.homeSuskiiAi,
-                  semanticsHint: l10n.homeSuskiiAiHint,
-                  // No sparkle icon: the lines have the button to themselves
-                  // (owner, 2026-12-08).
-                  onPressed: () => context.push(AppRoutes.customerConcierge),
-                  // The owner's four lines, each dissolving into dust
-                  // that gathers into the next.
-                  child: SParticleText(
-                    texts: <String>[
-                      l10n.homeSuskiiAi,
-                      l10n.homeAskSuskiiErrands,
-                      l10n.homeAskSuskiiMeet,
-                      l10n.homeAskSuskiiToday,
-                    ],
-                    stillText: l10n.homeAskSuskiiErrands,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                if (askSuskiiOn) ...<Widget>[
+                  SHeroButton(
+                    key: const ValueKey<String>('home.askSuskii'),
+                    label: l10n.homeSuskiiAi,
+                    semanticsHint: l10n.homeSuskiiAiHint,
+                    // No sparkle icon: the lines have the button to themselves
+                    // (owner, 2026-12-08).
+                    onPressed: () => context.push(AppRoutes.customerConcierge),
+                    // The owner's four lines, each dissolving into dust
+                    // that gathers into the next.
+                    child: SParticleText(
+                      texts: <String>[
+                        l10n.homeSuskiiAi,
+                        l10n.homeAskSuskiiErrands,
+                        l10n.homeAskSuskiiMeet,
+                        l10n.homeAskSuskiiToday,
+                      ],
+                      stillText: l10n.homeAskSuskiiErrands,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      page: context
+                          .sColors
+                          .gradient[context.sColors.gradient.length ~/ 2],
+                      animate: ref.watch(decorativeMotionProvider),
                     ),
-                    page: context
-                        .sColors
-                        .gradient[context.sColors.gradient.length ~/ 2],
-                    animate: ref.watch(decorativeMotionProvider),
                   ),
-                ),
-                const SizedBox(height: SSpacing.lg),
+                  const SizedBox(height: SSpacing.lg),
+                ],
                 // The owner's banner (2026-12-08): stickers pour in
                 // round the name, and a finger pushes through them.
                 SMeetBanner(
@@ -194,7 +199,11 @@ class CustomerHomePage extends ConsumerWidget {
                 const SizedBox(height: SSpacing.xxl),
                 SSectionHeader(title: l10n.homeActiveJobs),
                 const SizedBox(height: SSpacing.sm),
+                // Read again each time Home comes into view: what is on screen
+                // stays when that fails.
                 jobs.when(
+                  skipLoadingOnReload: true,
+                  skipError: true,
                   loading: () => const Column(
                     children: <Widget>[SSkeletonCard(), SSkeletonCard()],
                   ),

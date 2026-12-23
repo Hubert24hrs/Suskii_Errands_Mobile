@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -66,25 +67,50 @@ void main() {
       );
     });
 
+    // Owner, 2026-12-22: gently not yet, for 30 days, instead of never.
     test(
-      'an under-18 date is refused, recorded, and never asked again',
+      'an under-18 date is refused for 30 days, then may be tried again',
       () async {
         behavior.currentUserId = 'user-bola';
-        final now = DateTime.now();
-        final result = await access.checkIn(
-          birthDate: DateTime(now.year - 16),
+        final start = DateTime(2026, 12, 22, 12);
+        Future<T> after<T>(Duration time, Future<T> Function() run) =>
+            withClock(Clock.fixed(start.add(time)), run);
+        Future<MeetCheckInResult> checkIn(int age) => access.checkIn(
+          birthDate: DateTime(clock.now().year - age),
           guidelinesVersion: 1,
           idempotencyKey: key(),
         );
+        Future<MeetEligibility?> eligibility() async =>
+            (await access.getState()).eligibility;
+
+        final result = await after(Duration.zero, () => checkIn(16));
         expect(result.status, MeetCheckInStatus.refused);
         expect(result.age, isNull);
-        expect((await access.getState()).eligibility, MeetEligibility.refused);
+
+        // Another date inside the 30 days gets the same answer, and does not
+        // start them again.
+        const later = Duration(days: 29);
+        expect(await after(later, eligibility), MeetEligibility.refused);
+        expect(
+          (await after(later, () => checkIn(30))).status,
+          MeetCheckInStatus.refused,
+        );
+
+        const over = Duration(days: 30);
+        expect(await after(over, eligibility), MeetEligibility.none);
+        // Only another try is allowed: nothing in Meet opens before it passes.
         await expectLater(
-          access.checkIn(
-            birthDate: DateTime(now.year - 30),
-            guidelinesVersion: 1,
-            idempotencyKey: key(),
-          ),
+          after(over, discovery.dailySet),
+          throwsA(_code(ErrorCodes.meetUnavailable)),
+        );
+        expect(
+          (await after(over, () => checkIn(30))).status,
+          MeetCheckInStatus.eligible,
+        );
+        expect(await after(over, eligibility), MeetEligibility.eligible);
+        // Somebody already in keeps the date they gave.
+        await expectLater(
+          after(over, () => checkIn(31)),
           throwsA(_code(ErrorCodes.meetAgeAlreadySet)),
         );
       },
@@ -549,6 +575,34 @@ void main() {
       );
     });
 
+    test('somebody who left the chat can still be reported', () async {
+      expect(await safety.endedChats(), isEmpty);
+      await matches.unmatch('meet-m-2', idempotencyKey: key());
+      // Chidi never wrote, so there is nothing of his to report.
+      await matches.unmatch('meet-m-1', idempotencyKey: key());
+      final ended = (await safety.endedChats()).single;
+      expect(ended.conversationId, 'meet-c-2');
+      expect(ended.firstName, 'Kofi');
+      expect(ended.preview, 'Haha, your turn on the game!');
+
+      await safety.report(
+        subjectKind: MeetSubjectKind.message,
+        subjectId: '${ended.messageId}',
+        reason: MeetReportReason.harassment,
+        idempotencyKey: key(),
+      );
+      expect(db.meet.reports.last['subject_id'], '${ended.messageId}');
+      expect(
+        (await safety.blockedProfiles()).map((b) => b.profileId),
+        contains(ended.profileId),
+      );
+
+      // Without a profile there is no name, and they can be reported all the
+      // same.
+      db.meet.people.remove(ended.profileId);
+      expect((await safety.endedChats()).single.firstName, isNull);
+    });
+
     test('a concern with no subject is child safety only', () async {
       await expectLater(
         safety.report(
@@ -564,6 +618,36 @@ void main() {
         idempotencyKey: key(),
       );
       expect(receipt.reportId, isNotEmpty);
+    });
+
+    test("that concern needs no Meet of one's own, a report about somebody "
+        'does', () async {
+      Future<void> report(MeetSubjectKind kind, MeetReportReason reason) =>
+          safety.report(
+            subjectKind: kind,
+            subjectId: kind == MeetSubjectKind.none ? null : 'meet-p-tobi',
+            reason: reason,
+            idempotencyKey: key(),
+          );
+      for (final (eligibility, code) in <(MeetEligibility, String)>[
+        (MeetEligibility.none, ErrorCodes.meetEligibilityRequired),
+        (MeetEligibility.refused, ErrorCodes.meetUnavailable),
+        (MeetEligibility.unavailable, ErrorCodes.meetUnavailable),
+      ]) {
+        db.meet.eligibility['user-ada'] = eligibility;
+        await report(MeetSubjectKind.none, MeetReportReason.childSafety);
+        await expectLater(
+          report(MeetSubjectKind.profile, MeetReportReason.childSafety),
+          throwsA(_code(code)),
+        );
+      }
+      expect(db.meet.reports, hasLength(3));
+      // Only where Meet is open at all.
+      db.meet.v5 = false;
+      await expectLater(
+        report(MeetSubjectKind.none, MeetReportReason.childSafety),
+        throwsA(_code(ErrorCodes.featureUnavailable)),
+      );
     });
 
     test('blocking closes the match; unblocking never restores it', () async {

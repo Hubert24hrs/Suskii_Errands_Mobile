@@ -6,6 +6,7 @@ import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/device_location.dart';
+import 'package:suskii_mobile/app/feature_switches.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
@@ -114,12 +115,7 @@ void main() {
     List<Override> overrides = const <Override>[],
     Size size = kPhoneSize,
   }) async {
-    final app = await TestApp.pump(
-      tester,
-      size: size,
-      prefs: const <String, Object>{'welcome_seen': true},
-      overrides: overrides,
-    );
+    final app = await TestApp.pump(tester, size: size, overrides: overrides);
     await signInThroughUi(tester);
     return app;
   }
@@ -179,6 +175,22 @@ void main() {
       expect(find.byKey(_promosTile), findsNothing);
       expect(find.byKey(_referralsTile), findsOneWidget);
       await app.dispose(tester);
+    });
+
+    testWidgets("a friend's code is asked for beside the phone number only "
+        'while referrals are on', (tester) async {
+      const code = ValueKey<String>('phone.friendCode');
+      for (final on in <bool>[true, false]) {
+        final app = await signedIn(
+          tester,
+          overrides: [
+            _switches(<String, bool>{'referrals': on}),
+          ],
+        );
+        await go(tester, app, AppRoutes.setupPhone);
+        expect(find.byKey(code), on ? findsOneWidget : findsNothing);
+        await app.dispose(tester);
+      }
     });
 
     testWidgets('a link to a hidden page opens the profile instead', (
@@ -243,6 +255,38 @@ void main() {
       );
       await off.dispose(tester);
     });
+  });
+
+  // C8: the switch is off until the staff console turns it on, and the server
+  // then refuses every conversation.
+  testWidgets('Ask Suskii follows its switch, for the pages that ask and for '
+      'a link', (tester) async {
+    bool? on(TestApp app) =>
+        app.container.read(bootstrapProvider).value?.askSuskiiOn;
+
+    final open = await signedIn(tester);
+    expect(on(open), isTrue);
+    await go(tester, open, AppRoutes.customerConcierge);
+    expect(location(open), AppRoutes.customerConcierge);
+    await open.dispose(tester);
+
+    for (final flags in const <Map<String, bool>>[
+      <String, bool>{'concierge.text': false},
+      // A backend that has never heard of it.
+      <String, bool>{},
+    ]) {
+      final app = await signedIn(tester, overrides: [_switches(flags)]);
+      expect(on(app), isFalse);
+      for (final link in <String>[
+        AppRoutes.customerConcierge,
+        '${AppRoutes.customerConciergeVoice}?conversationId=c-1',
+      ]) {
+        await go(tester, app, AppRoutes.customerRequests);
+        await go(tester, app, link);
+        expect(location(app), AppRoutes.customerHome, reason: '$flags $link');
+      }
+      await app.dispose(tester);
+    }
   });
 
   group('voice Ask Suskii belongs to the demo build alone', () {

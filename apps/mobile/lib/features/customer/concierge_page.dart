@@ -15,6 +15,7 @@ import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import 'concierge_pages.dart';
+import 'request_draft.dart';
 
 final _messagesProvider = StreamProvider.family<List<ConciergeMessage>, String>(
   (ref, conversationId) =>
@@ -49,18 +50,19 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
   String _streaming = '';
   bool _publishing = false;
 
-  /// Per assistant message (one draft each): the pin the customer set, the
-  /// create and publish keys held across retries, the request created for
-  /// it, and the request it became once posted. A retry replays the same
-  /// create and the same publish; a second tap after posting only opens it.
+  /// Per assistant message: the pin the customer set, the draft behind the
+  /// card, and the request it became once posted. A second tap after posting
+  /// only opens it.
   final Map<String, GeoPoint> _pins = <String, GeoPoint>{};
 
   /// The address found where each card's pin is, shown under the map so the
   /// customer can see when it is not the pickup they named.
   final Map<String, String> _pinAddresses = <String, String>{};
-  final Map<String, String> _createKeys = <String, String>{};
-  final Map<String, String> _publishKeys = <String, String>{};
-  final Map<String, String> _createdIds = <String, String>{};
+
+  /// The cards whose pin is still on its way somewhere: a tap would post the
+  /// errand from the spot before.
+  final Set<String> _pinsWaiting = <String>{};
+  final Map<String, RequestDraft> _drafts = <String, RequestDraft>{};
   final Map<String, String> _postedIds = <String, String>{};
 
   @override
@@ -171,27 +173,11 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     setState(() => _publishing = true);
     try {
       final requests = ref.read(requestRepositoryProvider);
-      var requestId = draft.requestId ?? _createdIds[message.id];
-      if (requestId == null) {
-        final createKey = _createKeys.putIfAbsent(
-          message.id,
-          newIdempotencyKey,
-        );
-        final created = await requests.createRequest(
-          _inputFor(draft, point!),
-          idempotencyKey: createKey,
-        );
-        requestId = created.id;
-        _createdIds[message.id] = requestId;
+      final posting = _drafts.putIfAbsent(message.id, RequestDraft.new);
+      if (draft.requestId == null) {
+        await posting.ensure(requests, _inputFor(draft, point!));
       }
-      final publishKey = _publishKeys.putIfAbsent(
-        message.id,
-        newIdempotencyKey,
-      );
-      final published = await requests.publishRequest(
-        requestId,
-        idempotencyKey: publishKey,
-      );
+      final published = await posting.publish(requests, id: draft.requestId);
       _postedIds[message.id] = published.id;
       if (mounted) {
         showSToast(context, l10n.conciergePosted);
@@ -246,11 +232,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
   void _setPin(String messageId, GeoPoint point) {
     final before = _pins[messageId];
     if (before == point) return;
-    setState(() {
-      _pins[messageId] = point;
-      // A moved pin is a different request, until one has been created.
-      if (!_createdIds.containsKey(messageId)) _createKeys.remove(messageId);
-    });
+    setState(() => _pins[messageId] = point);
   }
 
   void _handoffToForm(ConciergeDraft? draft) {
@@ -265,6 +247,8 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
         'landmark': draft!.pickup!.landmarkNote!,
       if (draft?.destination != null) 'destination': draft!.destination!.label,
       if (draft?.urgency != null) 'urgency': draft!.urgency!.name,
+      if (draft?.scheduledAt != null)
+        'scheduledAt': draft!.scheduledAt!.toUtc().toIso8601String(),
       if (draft?.preferredPrice != null)
         'priceMinor': draft!.preferredPrice!.minorUnits.toString(),
     };
@@ -319,6 +303,15 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
             onPinAddress: (String address) {
               if (_pinAddresses[message.id] == address) return;
               setState(() => _pinAddresses[message.id] = address);
+            },
+            pinWaiting: _pinsWaiting.contains(message.id),
+            onPinWaiting: (bool waiting) => setState(
+              () => waiting
+                  ? _pinsWaiting.add(message.id)
+                  : _pinsWaiting.remove(message.id),
+            ),
+            onNoPinAddress: (bool left) {
+              if (left) setState(() => _pinAddresses.remove(message.id));
             },
             onPublish: () => unawaited(_post(message)),
             onUseForm: () => _handoffToForm(draft),
@@ -592,7 +585,6 @@ class ConciergeDraftSummaryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final material = MaterialLocalizations.of(context);
     final cats = ref.watch(categoriesProvider).value ?? const [];
     var category = draft.isCustomCategory
         ? (draft.customCategoryLabel ?? l10n.catCustom)
@@ -604,7 +596,7 @@ class ConciergeDraftSummaryCard extends ConsumerWidget {
     }
     final pickup = draft.pickup;
     final destination = draft.destination;
-    final scheduledAt = draft.scheduledAt?.toLocal();
+    final scheduledAt = draft.scheduledAt;
     Widget line(String label, String value) =>
         Text('$label: $value', style: theme.textTheme.bodySmall);
     return Card(
@@ -633,8 +625,7 @@ class ConciergeDraftSummaryCard extends ConsumerWidget {
             if (scheduledAt != null)
               line(
                 l10n.detailScheduledLabel,
-                '${material.formatMediumDate(scheduledAt)} '
-                '${material.formatTimeOfDay(TimeOfDay.fromDateTime(scheduledAt))}',
+                localDateTime(context, scheduledAt),
               ),
             if (draft.preferredPrice != null)
               line(l10n.detailPriceLabel, draft.preferredPrice!.format()),
@@ -659,6 +650,9 @@ class _PublishCard extends StatelessWidget {
     required this.publishing,
     required this.onPin,
     required this.onPinAddress,
+    required this.onNoPinAddress,
+    required this.pinWaiting,
+    required this.onPinWaiting,
     required this.onPublish,
     required this.onUseForm,
     super.key,
@@ -677,6 +671,9 @@ class _PublishCard extends StatelessWidget {
   final bool publishing;
   final ValueChanged<GeoPoint> onPin;
   final ValueChanged<String> onPinAddress;
+  final ValueChanged<bool> onNoPinAddress;
+  final bool pinWaiting;
+  final ValueChanged<bool> onPinWaiting;
   final VoidCallback onPublish;
   final VoidCallback onUseForm;
 
@@ -711,8 +708,11 @@ class _PublishCard extends StatelessWidget {
                 key: const ValueKey<String>('concierge.pin'),
                 point: point,
                 height: 200,
+                showSearch: true,
                 onChanged: onPin,
                 onAddress: onPinAddress,
+                onNoAddress: onNoPinAddress,
+                onWaiting: onPinWaiting,
                 startFromLastKnown: startFromLastKnown,
               ),
               if (address != null) ...<Widget>[
@@ -741,7 +741,9 @@ class _PublishCard extends StatelessWidget {
                     ? l10n.conciergeViewRequest
                     : l10n.conciergePublish,
                 loading: publishing,
-                onPressed: publishing || pinMissing ? null : onPublish,
+                onPressed: publishing || pinMissing || pinWaiting
+                    ? null
+                    : onPublish,
               ),
             if (!posted)
               TextButton(
@@ -843,12 +845,6 @@ class _UsageLine extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final material = MaterialLocalizations.of(context);
-    String when(DateTime at) {
-      final local = at.toLocal();
-      return '${material.formatMediumDate(local)}, '
-          '${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
-    }
-
     final exhausted = usage.remainingToday <= 0 && usage.credits <= 0;
     final String text;
     if (!usage.available) {
@@ -858,7 +854,9 @@ class _UsageLine extends ConsumerWidget {
         material.formatMediumDate(usage.monthResetsAt.toLocal()),
       );
     } else if (exhausted) {
-      text = l10n.conciergeUsageNoneToday(when(usage.dayResetsAt));
+      text = l10n.conciergeUsageNoneToday(
+        localDateTime(context, usage.dayResetsAt),
+      );
     } else {
       text = l10n.conciergeUsageLeft(usage.remainingToday, usage.dailyLimit);
     }

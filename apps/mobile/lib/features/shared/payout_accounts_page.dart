@@ -355,6 +355,7 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
   PayoutRail? _rail;
   String? _institutionCode;
   bool _busy = false;
+  String? _error;
   bool _submitted = false;
 
   /// One key per account being added. Any edit is a different intent, so it
@@ -368,7 +369,10 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
     super.dispose();
   }
 
-  void _changed() => setState(() => _addKey = null);
+  void _changed() => setState(() {
+    _addKey = null;
+    _error = null;
+  });
 
   Future<void> _submit(PayoutRail rail, PayoutInstitution institution) async {
     setState(() => _submitted = true);
@@ -379,7 +383,10 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
     );
     if (number == null || !isValidPayoutHolderName(_holder.text)) return;
     final l10n = AppLocalizations.of(context);
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       _addKey ??= newIdempotencyKey();
       await ref
@@ -402,11 +409,13 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
     } on Object catch (error) {
       if (mounted) {
         final code = error is AppError ? error.code : null;
-        showSToast(context, switch (code) {
-          ErrorCodes.invalidArgument => l10n.payoutAddRejected,
-          ErrorCodes.rateLimited => l10n.payoutAddLimit,
-          _ => localizedError(l10n, error),
-        }, isError: true);
+        setState(
+          () => _error = switch (code) {
+            ErrorCodes.invalidArgument => l10n.payoutAddRejected,
+            ErrorCodes.rateLimited => l10n.payoutAddLimit,
+            _ => localizedError(l10n, error),
+          },
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -538,6 +547,7 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
             onChanged: (_) => _changed(),
           ),
           const SizedBox(height: SSpacing.lg),
+          SInlineError(message: _error),
           SButton(
             key: const Key('payout-save'),
             label: l10n.payoutAddCta,

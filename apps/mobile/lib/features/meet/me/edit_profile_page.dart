@@ -122,7 +122,10 @@ class _FormState extends ConsumerState<_Form> {
       ),
     );
     if (key == null || !mounted) return;
-    final answer = await _askAnswer(MeetLabels.prompt(l10n, key));
+    final answer = await showDialog<String>(
+      context: context,
+      builder: (_) => _AnswerDialog(title: MeetLabels.prompt(l10n, key)),
+    );
     if (answer == null || !mounted) return;
     final position = widget.profile.prompts.length;
     final id = await runMeetIntent<String>(
@@ -139,36 +142,6 @@ class _FormState extends ConsumerState<_Form> {
           ),
     );
     if (id != null) ref.invalidate(meetMyProfileProvider);
-  }
-
-  Future<String?> _askAnswer(String title) {
-    final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          key: const ValueKey<String>('meet.prompt.answer'),
-          controller: controller,
-          maxLength: 160,
-          autofocus: true,
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(d).pop(),
-            child: Text(AppLocalizations.of(d).actionCancel),
-          ),
-          TextButton(
-            key: const ValueKey<String>('meet.prompt.save'),
-            onPressed: () {
-              final t = controller.text.trim();
-              Navigator.of(d).pop(t.isEmpty ? null : t);
-            },
-            child: Text(AppLocalizations.of(d).actionSave),
-          ),
-        ],
-      ),
-    ).whenComplete(controller.dispose);
   }
 
   Future<void> _removePrompt(MeetOwnPrompt prompt) async {
@@ -191,9 +164,18 @@ class _FormState extends ConsumerState<_Form> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final prompts = widget.profile.prompts;
+    final area = widget.profile.profile?.area?.label;
     return ListView(
       padding: const EdgeInsets.all(SSpacing.gutter),
       children: <Widget>[
+        Text(l10n.meetAreaTitle, style: theme.textTheme.titleMedium),
+        const SizedBox(height: SSpacing.sm),
+        if (area == null) ...<Widget>[
+          Text(l10n.meetAreaNotSet),
+          const SizedBox(height: SSpacing.sm),
+        ],
+        MeetAreaField(area: area, keyPrefix: 'meet.edit'),
+        const SizedBox(height: SSpacing.xl),
         TextField(
           key: const ValueKey<String>('meet.edit.name'),
           controller: _name,
@@ -263,6 +245,55 @@ class _FormState extends ConsumerState<_Form> {
           onPressed: _gender != null && !_consent && _gender != _p?.gender
               ? null
               : _save,
+        ),
+      ],
+    );
+  }
+}
+
+/// The answer to a prompt. Its text lives as long as the dialog is on
+/// screen, which is a little longer than until it is answered.
+class _AnswerDialog extends StatefulWidget {
+  const _AnswerDialog({required this.title});
+
+  final String title;
+
+  @override
+  State<_AnswerDialog> createState() => _AnswerDialogState();
+}
+
+class _AnswerDialogState extends State<_AnswerDialog> {
+  final TextEditingController _answer = TextEditingController();
+
+  @override
+  void dispose() {
+    _answer.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const ValueKey<String>('meet.prompt.answer'),
+        controller: _answer,
+        maxLength: 150,
+        autofocus: true,
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.actionCancel),
+        ),
+        TextButton(
+          key: const ValueKey<String>('meet.prompt.save'),
+          onPressed: () {
+            final text = _answer.text.trim();
+            Navigator.of(context).pop(text.isEmpty ? null : text);
+          },
+          child: Text(l10n.actionSave),
         ),
       ],
     );

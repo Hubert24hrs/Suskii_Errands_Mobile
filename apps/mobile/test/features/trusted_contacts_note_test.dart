@@ -17,10 +17,7 @@ void main() {
   });
 
   Future<TestApp> onSettings(WidgetTester tester) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     await signInThroughUi(tester);
     app.container.read(routerProvider).go(AppRoutes.customerSettings);
     await settle(tester);

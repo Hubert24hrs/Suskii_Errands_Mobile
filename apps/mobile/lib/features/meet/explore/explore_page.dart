@@ -50,9 +50,14 @@ class _MeetExplorePageState extends ConsumerState<MeetExplorePage> {
     if (access != null && !access.has(MeetFeature.nearby)) {
       return const MeetNearbyPage();
     }
+    final boostOn = ref.watch(meetPerkInReachProvider(MeetPerks.weeklyBoost));
+    final mapOn = ref.watch(meetPerkInReachProvider(MeetPerks.fullMap));
+    final segment = _segment == _Segment.map && !mapOn
+        ? _Segment.nearby
+        : _segment;
     return Scaffold(
       backgroundColor: m.background,
-      floatingActionButton: _segment == _Segment.map
+      floatingActionButton: segment == _Segment.map
           ? null
           : FloatingActionButton.extended(
               key: const ValueKey<String>('meet.explore.moods'),
@@ -108,14 +113,16 @@ class _MeetExplorePageState extends ConsumerState<MeetExplorePage> {
                     onPressed: () =>
                         unawaited(context.push(AppRoutes.meetFilters)),
                   ),
-                  const SizedBox(width: SSpacing.sm),
-                  _RoundIconButton(
-                    key: const ValueKey<String>('meet.explore.boost'),
-                    icon: Icons.rocket_launch_rounded,
-                    iconColor: const Color(0xFFFFA000),
-                    tooltip: l10n.meetBoostTitle,
-                    onPressed: () => unawaited(showMeetBoostSheet(context)),
-                  ),
+                  if (boostOn) ...<Widget>[
+                    const SizedBox(width: SSpacing.sm),
+                    _RoundIconButton(
+                      key: const ValueKey<String>('meet.explore.boost'),
+                      icon: Icons.rocket_launch_rounded,
+                      iconColor: const Color(0xFFFFA000),
+                      tooltip: l10n.meetBoostTitle,
+                      onPressed: () => unawaited(showMeetBoostSheet(context)),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -123,12 +130,13 @@ class _MeetExplorePageState extends ConsumerState<MeetExplorePage> {
               padding: const EdgeInsets.symmetric(horizontal: SSpacing.gutter),
               child: _Segments(
                 key: const ValueKey<String>('meet.explore.segments'),
-                selected: _segment,
+                selected: segment,
+                map: mapOn,
                 onSelected: (s) => setState(() => _segment = s),
               ),
             ),
             Expanded(
-              child: switch (_segment) {
+              child: switch (segment) {
                 _Segment.nearby => const _Feed(
                   key: ValueKey<String>('meet.explore.nearby'),
                   tab: ExploreTab.nearby,
@@ -190,16 +198,20 @@ class _RoundIconButton extends StatelessWidget {
   }
 }
 
-/// Nearby, Popular and Map as three equal parts of one grey pill; the
-/// chosen one is a white pill inside it.
+/// Nearby, Popular and Map as equal parts of one grey pill; the chosen one
+/// is a white pill inside it.
 class _Segments extends StatelessWidget {
   const _Segments({
     required this.selected,
+    required this.map,
     required this.onSelected,
     super.key,
   });
 
   final _Segment selected;
+
+  /// Whether the map is among them.
+  final bool map;
   final ValueChanged<_Segment> onSelected;
 
   @override
@@ -281,12 +293,13 @@ class _Segments extends StatelessWidget {
             l10n.meetExplorePopular,
             const Color(0xFFFF7A00),
           ),
-          part(
-            _Segment.map,
-            Icons.map_rounded,
-            l10n.meetExploreMap,
-            const Color(0xFF3B82F6),
-          ),
+          if (map)
+            part(
+              _Segment.map,
+              Icons.map_rounded,
+              l10n.meetExploreMap,
+              const Color(0xFF3B82F6),
+            ),
         ],
       ),
     );
@@ -382,8 +395,14 @@ class _FeedState extends ConsumerState<_Feed> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    // Somebody blocked since the feed was loaded is not shown again. The
+    // lists themselves stay whole: [_passStart] counts on them.
+    final blocked = ref.watch(meetBlockedIdsProvider);
+    bool shown(ExploreCard c) => !blocked.contains(c.profileId);
+    final items = _items.where(shown).toList();
+    final spotlight = _spotlight.where(shown).toList();
     final error = _error;
-    if (error != null && _items.isEmpty && _spotlight.isEmpty) {
+    if (error != null && items.isEmpty && spotlight.isEmpty) {
       final tier = meetTierForError(error);
       if (tier != null) {
         return ListView(
@@ -404,8 +423,8 @@ class _FeedState extends ConsumerState<_Feed> {
         data: (_) => const SizedBox.shrink(),
       );
     }
-    if (_items.isEmpty && _spotlight.isEmpty) {
-      if (_loading || _next == 0) {
+    if (items.isEmpty && spotlight.isEmpty) {
+      if (_loading || (_next == 0 && _items.isEmpty && _spotlight.isEmpty)) {
         return const Center(child: CircularProgressIndicator());
       }
       // At the day's limit with nobody already shown left to show (all of
@@ -413,7 +432,7 @@ class _FeedState extends ConsumerState<_Feed> {
       // people are there, so say when they are back, not that nobody is.
       final refreshes = _refreshesAt;
       if (refreshes != null) {
-        return ListView(children: <Widget>[_RefreshNotice(at: refreshes)]);
+        return ListView(children: <Widget>[MeetRefreshNotice(at: refreshes)]);
       }
       return ListView(
         padding: const EdgeInsets.all(SSpacing.gutter),
@@ -428,7 +447,7 @@ class _FeedState extends ConsumerState<_Feed> {
     }
     // People by area, in the order the server ranked them.
     final byArea = <String, List<ExploreCard>>{};
-    for (final c in _items) {
+    for (final c in items) {
       byArea.putIfAbsent(c.areaLabel ?? '', () => <ExploreCard>[]).add(c);
     }
     final refreshes = _refreshesAt;
@@ -444,12 +463,12 @@ class _FeedState extends ConsumerState<_Feed> {
         onRefresh: () => _load(reset: true),
         child: CustomScrollView(
           slivers: <Widget>[
-            if (_spotlight.isNotEmpty)
+            if (spotlight.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: SSpacing.lg),
                   child: _Spotlight(
-                    cards: _spotlight,
+                    cards: spotlight,
                     onGone: (id) => setState(
                       () => _spotlight = <ExploreCard>[
                         for (final c in _spotlight)
@@ -504,7 +523,7 @@ class _FeedState extends ConsumerState<_Feed> {
                 ),
               ),
             if (_next == null && refreshes != null)
-              SliverToBoxAdapter(child: _RefreshNotice(at: refreshes)),
+              SliverToBoxAdapter(child: MeetRefreshNotice(at: refreshes)),
             // Room for the Moods button over the last row.
             const SliverToBoxAdapter(child: SizedBox(height: 96)),
           ],
@@ -600,7 +619,8 @@ class _SpotlightState extends ConsumerState<_Spotlight> {
     final muted = theme.colorScheme.onSurface.withValues(alpha: 0.55);
     final width = MediaQuery.sizeOf(context).width;
     // Held while the spotlight shows, so See all knows who is a member.
-    ref.watch(meetEntitlementsProvider);
+    final member = ref.watch(meetEntitlementsProvider).value?.topTier != null;
+    final seeAll = member || ref.watch(meetPlansOnProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -639,20 +659,21 @@ class _SpotlightState extends ConsumerState<_Spotlight> {
                   ),
                 ),
               ),
-              TextButton(
-                key: const ValueKey<String>('meet.explore.seeAll'),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(48, 36),
-                  foregroundColor: const Color(0xFF1E88E5),
-                  textStyle: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+              if (seeAll)
+                TextButton(
+                  key: const ValueKey<String>('meet.explore.seeAll'),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(48, 36),
+                    foregroundColor: const Color(0xFF1E88E5),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  onPressed: () => unawaited(_seeAll(context)),
+                  child: Text(l10n.meetExploreSeeAll),
                 ),
-                onPressed: () => unawaited(_seeAll(context)),
-                child: Text(l10n.meetExploreSeeAll),
-              ),
             ],
           ),
         ),
@@ -721,14 +742,15 @@ class _SpotlightState extends ConsumerState<_Spotlight> {
 }
 
 /// Everybody in the spotlight, for a member's See all.
-class _SpotlightAllPage extends StatelessWidget {
+class _SpotlightAllPage extends ConsumerWidget {
   const _SpotlightAllPage({required this.cards});
 
   final List<ExploreCard> cards;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final blocked = ref.watch(meetBlockedIdsProvider);
     return Scaffold(
       key: const ValueKey<String>('meet.explore.spotlightAll'),
       backgroundColor: context.meetColors.background,
@@ -736,7 +758,12 @@ class _SpotlightAllPage extends StatelessWidget {
       body: CustomScrollView(
         slivers: <Widget>[
           const SliverToBoxAdapter(child: SizedBox(height: SSpacing.sm)),
-          MeetTileGrid(cards: cards),
+          MeetTileGrid(
+            cards: <ExploreCard>[
+              for (final c in cards)
+                if (!blocked.contains(c.profileId)) c,
+            ],
+          ),
           const SliverToBoxAdapter(child: SizedBox(height: SSpacing.xxl)),
         ],
       ),
@@ -1023,53 +1050,6 @@ class _CircleAction extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// "New people at 18:00", with Gold as the way to more now.
-class _RefreshNotice extends ConsumerWidget {
-  const _RefreshNotice({required this.at});
-
-  final DateTime at;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-    final gold =
-        ref.watch(meetEntitlementsProvider).value?.holds(MeetTier.gold) ??
-        false;
-    // No plans on sale: the paywall would not open, so nothing is offered.
-    final plans =
-        ref.watch(meetAccessProvider).value?.has(MeetFeature.vip) ?? false;
-    final local = at.toLocal();
-    final now = clock.now();
-    final time = TimeOfDay.fromDateTime(local).format(context);
-    final when = local.day == now.day ? time : l10n.meetExploreTomorrow(time);
-    return Column(
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            SSpacing.gutter,
-            SSpacing.xl,
-            SSpacing.gutter,
-            0,
-          ),
-          child: Text(
-            l10n.meetExploreRefreshes(when),
-            key: const ValueKey<String>('meet.explore.refreshes'),
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ),
-        if (!gold && plans)
-          MeetPerkUpsell(
-            tier: MeetTier.gold,
-            title: l10n.meetExploreMoreTitle,
-            body: l10n.meetExploreMoreBody,
-            icon: Icons.all_inclusive_rounded,
-          ),
-      ],
-    );
-  }
 }
 
 /// How many people are in each area (Gold): a map when this build has a

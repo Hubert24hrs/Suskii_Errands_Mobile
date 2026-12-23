@@ -21,7 +21,7 @@ const String requestRowColumns =
     'destination_landmark_note, scheduled_at, preferred_price_minor, '
     'item_float_minor, declared_value_minor, currency, expires_at, '
     'created_at, picked_thread_id, service_categories(key), '
-    'jobs(provider_id, agreed_amount_minor, currency, tip_minor, '
+    'jobs(provider_id, worker_id, agreed_amount_minor, currency, tip_minor, '
     'confirmed_at)';
 
 /// Loads one request row (with embeds) and its media paths, mapped to the
@@ -76,6 +76,18 @@ class SupabaseRequestRepository implements RequestRepository {
       if (status.isTerminal || status.isFinished) jobStatusToWire(status),
   ];
 
+  /// A job this person does for somebody else, not a request of theirs. The
+  /// server lets the provider and the worker read it, and for good, so these
+  /// lists showed it as their own (C10). A request placed for their business
+  /// is somebody else's row too, and stays.
+  bool _doneByMe(Map<String, dynamic> row) {
+    final me = _gateway.currentAuthUserId;
+    if (me == null || row['customer_id'] == me) return false;
+    final embed = row['jobs'];
+    final job = embed is List && embed.isNotEmpty ? embed.first : embed;
+    return job is Map && (job['provider_id'] == me || job['worker_id'] == me);
+  }
+
   @override
   Future<List<JobRequest>> getMyActiveJobs() async {
     final rows = await _gateway.selectList(
@@ -89,6 +101,7 @@ class SupabaseRequestRepository implements RequestRepository {
     final now = clock.now();
     // Newest first, as the server ordered them.
     return rows
+        .where((row) => !_doneByMe(row))
         .map(jobRequestFromRow)
         .where((JobRequest request) => request.showsAmongActive(now))
         .toList(growable: false);
@@ -102,9 +115,10 @@ class SupabaseRequestRepository implements RequestRepository {
     // Cursor is the last row's created_at (ISO-8601) — an opaque page token,
     // same as the mock's use of the last row's id.
     //
-    // A job finished within the week is still among the active ones, and
-    // only the app can tell: so the week filter runs before the page limit,
-    // reading on until `limit` rows pass it or the server runs out.
+    // A job finished within the week is still among the active ones, and one
+    // done for somebody else is not theirs. Only the app can tell: so both
+    // filters run before the page limit, reading on until `limit` rows pass
+    // them or the server runs out.
     final now = clock.now();
     final out = <JobRequest>[];
     Object? after = cursor;
@@ -122,6 +136,7 @@ class SupabaseRequestRepository implements RequestRepository {
       );
       out.addAll(
         rows
+            .where((row) => !_doneByMe(row))
             .map(jobRequestFromRow)
             .where((JobRequest request) => !request.showsAmongActive(now))
             .take(limit - out.length),
@@ -135,6 +150,7 @@ class SupabaseRequestRepository implements RequestRepository {
 
   @override
   Stream<JobRequest> watchJob(String jobId) {
+    var shown = false;
     // The requests row carries the status; every jobs-row money change happens
     // in the same transaction as a requests status change, so re-reading the
     // joins on each requests event stays consistent. Media are immutable
@@ -147,7 +163,14 @@ class SupabaseRequestRepository implements RequestRepository {
           topics: <String>['job:$jobId'],
           every: const Duration(seconds: 10),
         )
-        .asyncMap((_) => loadJobRequestRow(_gateway, jobId))
+        .asyncMap((_) async {
+          final request = await loadJobRequestRow(_gateway, jobId);
+          if (request == null && !shown) {
+            throw const AppError(ErrorCodes.requestNotFound);
+          }
+          shown = true;
+          return request;
+        })
         .where((request) => request != null)
         .cast<JobRequest>();
   }
@@ -174,7 +197,9 @@ class SupabaseRequestRepository implements RequestRepository {
       'p_destination_landmark_note': input.destination?.landmarkNote,
       'p_destination_lat': destinationPoint?.latitude,
       'p_destination_lng': destinationPoint?.longitude,
-      'p_scheduled_at': input.scheduledAt?.toIso8601String(),
+      // The customer picks on the phone's clock, and a local time prints no
+      // offset: unconverted, the server reads it as UTC.
+      'p_scheduled_at': input.scheduledAt?.toUtc().toIso8601String(),
       'p_preferred_price_minor': input.preferredPrice?.minorUnits,
       'p_item_float_minor': input.itemFloat?.minorUnits,
       'p_declared_value_minor': input.declaredValue?.minorUnits,

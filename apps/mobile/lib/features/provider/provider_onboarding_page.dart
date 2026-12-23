@@ -16,8 +16,8 @@ import '../shared/business_registration_form.dart';
 import '../shared/service_picker.dart';
 
 /// Provider onboarding (step 1 of provider KYC): account kind, services,
-/// service areas and vehicle. Saves via the KYC repository, then continues
-/// to the checklist.
+/// service areas and vehicle. Starts from what is saved, saves via the KYC
+/// repository, then continues to the checklist.
 class ProviderOnboardingPage extends ConsumerStatefulWidget {
   const ProviderOnboardingPage({super.key});
 
@@ -37,12 +37,20 @@ class _ProviderOnboardingPageState
   bool _busy = false;
   Object? _error;
 
+  /// Whether the form shows what the server has, and why it could not.
+  bool _loaded = false;
+  Object? _loadError;
+
+  /// Staff have approved this provider. What they approved is then fixed:
+  /// the server refuses another vehicle or business name, and by that time
+  /// the services and states of the same save have already been replaced.
+  bool _approved = false;
+
   /// The business the person already owns, if any. Owned and registered to
   /// provide: nothing is asked again. Owned but registered only to order:
   /// the form is prefilled and the number is asked once more, because the
   /// server never returns it and needs it to add the provider purpose.
   BusinessAccount? _owned;
-  bool _prefilled = false;
 
   /// One key per registration intent, dropped when the form changes.
   String? _registerKey;
@@ -51,6 +59,37 @@ class _ProviderOnboardingPageState
   void initState() {
     super.initState();
     _business.revision.addListener(_onBusinessEdit);
+    unawaited(_load());
+  }
+
+  /// Saving writes the whole form over what is stored, so nothing can be
+  /// saved before it has been read: a form that started blank took services,
+  /// states and the vehicle away from whoever came back to it (V14).
+  Future<void> _load() async {
+    try {
+      final team = ref.read(organizationRepositoryProvider);
+      final saved = await ref
+          .read(providerKycRepositoryProvider)
+          .getKycProfile();
+      final accounts = await team.getMyBusinessAccounts();
+      if (!mounted) return;
+      _startFrom(saved, accounts);
+      setState(() => _loaded = true);
+    } on Object catch (error) {
+      if (mounted) setState(() => _loadError = error);
+    }
+  }
+
+  void _startFrom(ProviderKycProfile saved, List<BusinessAccount> accounts) {
+    final answered = saved.serviceCategoryIds.isNotEmpty;
+    final owned = accounts.where((a) => a.isOwner).firstOrNull;
+    _owned = owned;
+    if (owned != null && !owned.isProvider) _business.prefill(owned);
+    _kind = answered || owned == null ? saved.kind : ProviderKind.business;
+    _categoryIds.addAll(saved.serviceCategoryIds);
+    _areaIds.addAll(saved.serviceAreaIds);
+    _vehicleType = saved.vehicleType ?? _vehicleType;
+    _approved = saved.overallStatus == KycStepStatus.verified;
   }
 
   void _onBusinessEdit() {
@@ -66,26 +105,18 @@ class _ProviderOnboardingPageState
 
   bool get _businessReady => (_owned?.isProvider ?? false) || _business.valid;
 
-  bool get _canSave =>
-      _categoryIds.isNotEmpty &&
-      _areaIds.isNotEmpty &&
+  bool _canSave(List<String> services, List<ServiceArea> areas) =>
+      services.isNotEmpty &&
+      areas.isNotEmpty &&
       (_kind == ProviderKind.individual || _businessReady);
 
-  void _applyOwned(List<BusinessAccount> accounts) {
-    if (_prefilled) return;
-    final owned = accounts.where((a) => a.isOwner).firstOrNull;
-    if (owned == null) return;
-    _prefilled = true;
-    _owned = owned;
-    _kind = ProviderKind.business;
-    if (!owned.isProvider) _business.prefill(owned);
-  }
-
-  /// One key per save intent (M3.14): kept on failure so a retry replays
+  /// One key per set of answers (M3.14): kept on failure so a retry replays
   /// instead of writing a second onboarding record.
-  String? _saveKey;
+  final IntentKey _saveKey = IntentKey();
 
-  Future<void> _save() async {
+  Future<void> _save(List<String> services, List<ServiceArea> areas) async {
+    // The home has to hear of it even if this page is gone by then.
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _busy = true;
       _error = null;
@@ -113,21 +144,43 @@ class _ProviderOnboardingPageState
           businessName = _business.legalName.text.trim();
         }
       }
-      _saveKey ??= newIdempotencyKey();
+      final input = ProviderOnboardingInput(
+        kind: _kind,
+        serviceCategoryIds: services,
+        serviceAreaIds: <String>[for (final area in areas) area.code],
+        vehicleType: _approved ? null : _vehicleType,
+        businessName: _approved ? null : businessName,
+      );
       await ref
           .read(providerKycRepositoryProvider)
           .saveOnboarding(
-            ProviderOnboardingInput(
-              kind: _kind,
-              serviceCategoryIds: _categoryIds.toList(),
-              serviceAreaIds: _areaIds.toList(),
-              vehicleType: _vehicleType,
-              businessName: businessName,
-            ),
-            idempotencyKey: _saveKey!,
+            input,
+            idempotencyKey: _saveKey.of((
+              input.kind,
+              input.serviceCategoryIds.join(','),
+              input.serviceAreaIds.join(','),
+              input.vehicleType,
+              input.businessName,
+            )),
           );
-      _saveKey = null;
-      if (mounted) context.go('${AppRoutes.providerKyc}?firstRun=1');
+      _saveKey.done();
+      // The home and Profile go by the start-up data, which still says that
+      // this person has not registered.
+      container
+        ..invalidate(bootstrapProvider)
+        ..invalidate(providerHomeProvider);
+      if (!mounted) return;
+      if (!_approved) {
+        context.go('${AppRoutes.providerKyc}?firstRun=1');
+        return;
+      }
+      // Nothing is left to check.
+      showSToast(context, AppLocalizations.of(context).settingsSaved);
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(AppRoutes.providerFeed);
+      }
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -135,14 +188,49 @@ class _ProviderOnboardingPageState
     }
   }
 
+  /// Straight after sign up this page is alone, with nothing to go back to.
+  Widget? _notNow(AppLocalizations l10n) => context.canPop()
+      ? null
+      : IconButton(
+          key: const ValueKey<String>('onboarding.notNow'),
+          tooltip: l10n.actionNotNow,
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => context.go(AppRoutes.customerHome),
+        );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    if (!_loaded) {
+      return Scaffold(
+        appBar: AppBar(
+          leading: _notNow(l10n),
+          title: Text(l10n.providerOnboardingTitle),
+        ),
+        body: SafeArea(
+          child: switch (_loadError) {
+            null => const Padding(
+              padding: EdgeInsets.all(SSpacing.xl),
+              child: Column(
+                children: <Widget>[SSkeletonListTile(), SSkeletonListTile()],
+              ),
+            ),
+            final error => SErrorState(
+              title: l10n.stateErrorGeneric,
+              message: localizedError(l10n, error),
+              retryLabel: l10n.actionRetry,
+              onRetry: () {
+                setState(() => _loadError = null);
+                unawaited(_load());
+              },
+            ),
+          },
+        ),
+      );
+    }
     final categories = ref.watch(categoriesProvider);
     final pack = ref.watch(bootstrapProvider).value?.countryPack;
-    final accounts = ref.watch(myBusinessAccountsProvider).value;
-    if (accounts != null) _applyOwned(accounts);
     // States (Nigeria's service areas), by code for the server and name for
     // people; a pack without them falls back to its launch cities.
     final areas = (pack?.serviceAreas.isNotEmpty ?? false)
@@ -151,9 +239,22 @@ class _ProviderOnboardingPageState
             for (final city in pack?.launchCities ?? const <String>[])
               ServiceArea(code: city, name: city),
           ];
+    // Only what is still on offer: a service or state withdrawn since it was
+    // saved is nowhere on this form, and the server would refuse the save.
+    final services = <String>[
+      for (final category in categories.value ?? const <ServiceCategory>[])
+        if (_categoryIds.contains(category.id)) category.id,
+    ];
+    final chosenAreas = <ServiceArea>[
+      for (final area in areas)
+        if (_areaIds.contains(area.code)) area,
+    ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.providerOnboardingTitle)),
+      appBar: AppBar(
+        leading: _notNow(l10n),
+        title: Text(l10n.providerOnboardingTitle),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(SSpacing.xl),
@@ -231,7 +332,7 @@ class _ProviderOnboardingPageState
                 requestFocusOnTap: true,
                 hintText: l10n.providerStateHint,
                 leadingIcon: const Icon(Icons.place_outlined),
-                initialSelection: _areaIds.isEmpty ? null : _areaIds.first,
+                initialSelection: chosenAreas.firstOrNull?.code,
                 dropdownMenuEntries: <DropdownMenuEntry<String>>[
                   for (final area in areas)
                     DropdownMenuEntry<String>(
@@ -246,23 +347,41 @@ class _ProviderOnboardingPageState
                 }),
               ),
             ),
+            // Older versions took several; the list above holds one.
+            if (chosenAreas.length > 1) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(
+                l10n.providerStatesSaved(
+                  chosenAreas.map((area) => area.name).join(', '),
+                ),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
             const SizedBox(height: SSpacing.xl),
             Text(l10n.providerVehicleLabel, style: theme.textTheme.titleMedium),
             const SizedBox(height: SSpacing.sm),
-            DropdownMenu<VehicleType>(
-              initialSelection: _vehicleType,
-              expandedInsets: EdgeInsets.zero,
-              dropdownMenuEntries: <DropdownMenuEntry<VehicleType>>[
-                for (final VehicleType type in VehicleType.values)
-                  DropdownMenuEntry<VehicleType>(
-                    value: type,
-                    label: vehicleTypeLabel(l10n, type),
-                  ),
-              ],
-              onSelected: (VehicleType? value) {
-                if (value != null) setState(() => _vehicleType = value);
-              },
-            ),
+            if (_approved) ...<Widget>[
+              Text(
+                vehicleTypeLabel(l10n, _vehicleType),
+                style: theme.textTheme.bodyLarge,
+              ),
+              const SizedBox(height: SSpacing.xs),
+              Text(l10n.providerVehicleFixed, style: theme.textTheme.bodySmall),
+            ] else
+              DropdownMenu<VehicleType>(
+                initialSelection: _vehicleType,
+                expandedInsets: EdgeInsets.zero,
+                dropdownMenuEntries: <DropdownMenuEntry<VehicleType>>[
+                  for (final VehicleType type in VehicleType.values)
+                    DropdownMenuEntry<VehicleType>(
+                      value: type,
+                      label: vehicleTypeLabel(l10n, type),
+                    ),
+                ],
+                onSelected: (VehicleType? value) {
+                  if (value != null) setState(() => _vehicleType = value);
+                },
+              ),
             if (_error != null) ...<Widget>[
               const SizedBox(height: SSpacing.lg),
               Text(
@@ -274,9 +393,11 @@ class _ProviderOnboardingPageState
             ],
             const SizedBox(height: SSpacing.xxl),
             SButton(
-              label: l10n.actionContinue,
+              label: _approved ? l10n.actionSave : l10n.actionContinue,
               loading: _busy,
-              onPressed: _canSave ? () => unawaited(_save()) : null,
+              onPressed: _canSave(services, chosenAreas)
+                  ? () => unawaited(_save(services, chosenAreas))
+                  : null,
             ),
           ],
         ),

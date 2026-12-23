@@ -19,13 +19,16 @@ import '../shell/meet_shell.dart';
 class MeetMePage extends ConsumerWidget {
   const MeetMePage({super.key});
 
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+  /// Deletes the Meet profile, after a question. True once it is gone. The
+  /// safety centre asks the same of those this page is closed to.
+  static Future<bool> delete(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
     final yes = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
+        scrollable: true,
         title: Text(l10n.meetDeleteProfile),
-        content: Text(l10n.meetDeleteProfileBody),
+        content: const _DeleteBody(),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(d).pop(false),
@@ -39,7 +42,7 @@ class MeetMePage extends ConsumerWidget {
         ],
       ),
     );
-    if (yes != true || !context.mounted) return;
+    if (yes != true || !context.mounted) return false;
     final done = await runMeetIntent<bool>(
       context,
       ref,
@@ -51,11 +54,11 @@ class MeetMePage extends ConsumerWidget {
         return true;
       },
     );
-    if (done == true) {
-      ref
-        ..invalidate(meetMyProfileProvider)
-        ..invalidate(meetAccessProvider);
-    }
+    if (done != true) return false;
+    ref
+      ..invalidate(meetMyProfileProvider)
+      ..invalidate(meetAccessProvider);
+    return true;
   }
 
   @override
@@ -63,6 +66,8 @@ class MeetMePage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final access = ref.watch(meetAccessProvider).value;
+    // Read before the delete dialog needs it, so its text does not grow.
+    ref.watch(meetEntitlementsProvider);
     final me = ref.watch(meetMyProfileProvider);
     final verifyOn = access?.has(MeetFeature.photoVerification) ?? false;
     final guidelines = access?.guidelines?.url;
@@ -195,7 +200,7 @@ class MeetMePage extends ConsumerWidget {
                   keyName: 'delete',
                   icon: Icons.delete_outline_rounded,
                   label: l10n.meetDeleteProfile,
-                  onTap: () => _delete(context, ref),
+                  onTap: () => delete(context, ref),
                 ),
               const Divider(),
               _Row(
@@ -208,6 +213,36 @@ class MeetMePage extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// What deleting the Meet profile does, and for somebody whose plan renews
+/// what it does not do: the store goes on charging (finding M5).
+class _DeleteBody extends ConsumerWidget {
+  const _DeleteBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final plan = ref.watch(meetEntitlementsProvider).value?.renewing;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(l10n.meetDeleteProfileBody),
+        if (plan != null) ...<Widget>[
+          const SizedBox(height: SSpacing.md),
+          Text(
+            l10n.meetDeleteProfilePlan(
+              plan.store == 'app_store'
+                  ? l10n.meetVipStoreApple
+                  : l10n.meetVipStorePlay,
+            ),
+            key: const ValueKey<String>('meet.delete.plan'),
+          ),
+        ],
+      ],
     );
   }
 }

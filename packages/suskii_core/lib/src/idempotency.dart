@@ -42,6 +42,36 @@ String newIdempotencyKey() {
       '-${_randomHex(6)}';
 }
 
+/// The key of one form or button, for one thing asked at a time: the same key
+/// while the person retries the same thing, a new one as soon as they change
+/// what they ask for.
+///
+/// The server ties a key to what it was first used for. A key that outlives a
+/// change is therefore refused on every further tap
+/// (ERR_IDEMPOTENCY_KEY_REUSED) or, where the server does not look at the part
+/// that changed, replays the first request and drops the change in silence
+/// (finding V5).
+class IntentKey {
+  Object? _asked;
+  String? _key;
+
+  /// The key for [asked], which must compare by value: a string, an enum, a
+  /// record, or an entity.
+  String of(Object asked) {
+    if (_key == null || _asked != asked) {
+      _asked = asked;
+      _key = newIdempotencyKey();
+    }
+    return _key!;
+  }
+
+  /// Call after it succeeded: asking the same again is then a new intent.
+  void done() {
+    _asked = null;
+    _key = null;
+  }
+}
+
 /// Keys held per intent, so a retry replays instead of acting twice.
 ///
 /// [newIdempotencyKey] says to reuse the same key when retrying the same
@@ -51,9 +81,10 @@ String newIdempotencyKey() {
 /// uniqueness behind it — `start_verification_session` is the example — that
 /// creates a second row rather than replaying the first (audit finding M3.14).
 ///
-/// A screen that already has State can hold a `String?` field and do this
-/// itself; `WithdrawSheet` does. This exists for the ones that cannot, because
-/// the action lives on a `ConsumerWidget` or is fired from a dialog.
+/// A screen that already has State can hold an [IntentKey] instead. This
+/// exists for the ones that cannot, because the action lives on a
+/// `ConsumerWidget` or is fired from a dialog, and for a sheet that may be
+/// closed and opened again for the same thing, as `WithdrawSheet` is.
 ///
 /// Intents are named by the caller and must be specific enough to be one
 /// intent: `'org.invite'` is wrong if two invitations can be in flight, while

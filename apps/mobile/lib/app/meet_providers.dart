@@ -242,6 +242,20 @@ final meetEntitlementsProvider = FutureProvider.autoDispose<MeetEntitlements>(
   (ref) => ref.watch(meetSubscriptionRepositoryProvider).getMyEntitlements(),
 );
 
+/// Whether plans are on sale to this account (`meet.vip`). Without them the
+/// router sends the paywall back to Discover, so nothing may lead there.
+final meetPlansOnProvider = Provider.autoDispose<bool>(
+  (ref) => ref.watch(meetAccessProvider).value?.has(MeetFeature.vip) ?? false,
+);
+
+/// Whether a button for one of the [MeetPerks] is worth drawing: there is a
+/// plan to get it with, or this person holds it already.
+final meetPerkInReachProvider = Provider.autoDispose.family<bool, String>(
+  (ref, perk) =>
+      ref.watch(meetPlansOnProvider) ||
+      (ref.watch(meetEntitlementsProvider).value?.hasPerk(perk) ?? false),
+);
+
 /// One tier's offering (`premium`, `gold`, `vip`) or the `boosts` one.
 /// Empty, without a store call, when this build has no store key.
 final meetOfferingProvider = FutureProvider.autoDispose
@@ -261,12 +275,20 @@ final meetFeaturedProvider = FutureProvider.autoDispose<List<ExploreCard>>(
   (ref) => ref.watch(meetExploreRepositoryProvider).featured(),
 );
 
+/// The most the server answers in one go. It cannot go on from there, so
+/// these two lists end with the hundredth person.
+const int _meetMostPeople = 100;
+
 final meetLikesReceivedProvider = FutureProvider.autoDispose<List<ExploreCard>>(
-  (ref) => ref.watch(meetExploreRepositoryProvider).likesReceived(),
+  (ref) => ref
+      .watch(meetExploreRepositoryProvider)
+      .likesReceived(limit: _meetMostPeople),
 );
 
 final meetVisitorsProvider = FutureProvider.autoDispose<List<ExploreCard>>(
-  (ref) => ref.watch(meetExploreRepositoryProvider).profileVisitors(),
+  (ref) => ref
+      .watch(meetExploreRepositoryProvider)
+      .profileVisitors(limit: _meetMostPeople),
 );
 
 final meetBoostStatusProvider = FutureProvider.autoDispose<MeetBoostStatus>(
@@ -286,6 +308,13 @@ final meetReachSentProvider =
     FutureProvider.autoDispose<List<MeetReachRequest>>(
       (ref) =>
           ref.watch(meetExploreRepositoryProvider).reachRequests(inbox: false),
+    );
+
+/// The people of an Explore tab, for the card stacks behind Home's chips.
+final meetStackProvider = FutureProvider.autoDispose
+    .family<ExplorePage, ExploreTab>(
+      (ref, tab) =>
+          ref.watch(meetExploreRepositoryProvider).explore(tab: tab, limit: 40),
     );
 
 final meetAreaMapProvider = FutureProvider.autoDispose<List<MeetAreaCount>>(
@@ -407,10 +436,45 @@ final meetMatchesProvider = FutureProvider.autoDispose<List<MeetMatch>>(
   (ref) => ref.watch(meetMatchRepositoryProvider).matches(),
 );
 
+/// How many chats the list reads. It asks for more as its end comes near.
+class MeetChatsShown extends Notifier<int> {
+  static const int step = 30;
+
+  @override
+  int build() => step;
+
+  void more() => state += step;
+}
+
+final meetChatsShownProvider =
+    NotifierProvider.autoDispose<MeetChatsShown, int>(MeetChatsShown.new);
+
 final meetConversationsProvider =
     StreamProvider.autoDispose<List<MeetConversation>>(
-      (ref) => ref.watch(meetChatRepositoryProvider).watchConversations(),
+      (ref) => ref
+          .watch(meetChatRepositoryProvider)
+          .watchConversations(limit: ref.watch(meetChatsShownProvider)),
     );
+
+/// Who the chat [id] is with: from the list, or from the matches when the
+/// list has not come that far. Every open chat has a match, one that began
+/// as a message request too.
+final meetChatPeerProvider = Provider.autoDispose.family<MeetCardLite?, String>(
+  (ref, id) {
+    final listed = ref
+        .watch(meetConversationsProvider)
+        .value
+        ?.where((c) => c.conversationId == id)
+        .firstOrNull;
+    if (listed != null) return listed.profile;
+    return ref
+        .watch(meetMatchesProvider)
+        .value
+        ?.where((m) => m.conversationId == id)
+        .firstOrNull
+        ?.profile;
+  },
+);
 
 final meetMessagesProvider = StreamProvider.autoDispose
     .family<MeetMessagePage, String>(
@@ -435,8 +499,85 @@ final meetDailyQuestionProvider = FutureProvider.autoDispose<DailyQuestion?>(
   (ref) => ref.watch(meetGameRepositoryProvider).dailyQuestion(),
 );
 
+final meetEndedChatsProvider = FutureProvider.autoDispose<List<MeetEndedChat>>(
+  (ref) => ref.watch(meetSafetyRepositoryProvider).endedChats(),
+);
+
 final meetBlockedProvider = FutureProvider.autoDispose<List<BlockedProfile>>(
   (ref) => ref.watch(meetSafetyRepositoryProvider).blockedProfiles(),
+);
+
+/// The same by profile id, for a page that keeps a list of its own.
+final meetBlockedIdsProvider = Provider.autoDispose<Set<String>>(
+  (ref) => <String>{
+    for (final b
+        in ref.watch(meetBlockedProvider).value ?? const <BlockedProfile>[])
+      b.profileId,
+  },
+);
+
+/// Nothing announces a new notice, so they are read again whenever Meet's
+/// state is: once a minute while a Meet screen is open.
+final _meetNoticesProvider = FutureProvider.autoDispose<List<AppNotification>>((
+  ref,
+) async {
+  await ref.watch(meetAccessProvider.future);
+  return ref.watch(meetSafetyRepositoryProvider).accountNotices();
+});
+
+/// The notices put away on this phone, by id. Kept here rather than marked
+/// read on the server, which can only mark everything up to one of them,
+/// errands included.
+class MeetNoticesPutAway extends Notifier<Set<String>> {
+  static const String _key = 'meet_notices_put_away';
+
+  @override
+  Set<String> build() => <String>{
+    ...?ref.watch(sharedPreferencesProvider).getStringList(_key),
+  };
+
+  Future<void> add(String id) async {
+    state = <String>{...state, id};
+    await ref
+        .read(sharedPreferencesProvider)
+        .setStringList(_key, state.toList());
+  }
+}
+
+final meetNoticesPutAwayProvider =
+    NotifierProvider<MeetNoticesPutAway, Set<String>>(MeetNoticesPutAway.new);
+
+/// The newest notice with this [title], unless it was read or put away.
+AppNotification? _newestNotice(Ref ref, String title) {
+  final putAway = ref.watch(meetNoticesPutAwayProvider);
+  final n = ref
+      .watch(_meetNoticesProvider)
+      .value
+      ?.where((n) => n.title == title)
+      .firstOrNull;
+  return n == null || n.read || putAway.contains(n.id) ? null : n;
+}
+
+/// The refusal of the member's last photo verification: until they send
+/// another selfie, put it away, or are verified.
+final meetVerificationRefusedProvider = Provider.autoDispose<AppNotification?>((
+  ref,
+) {
+  final last = _newestNotice(ref, 'notification.meet.verification.title');
+  final me = ref.watch(meetMyProfileProvider).value;
+  if (me == null || (me.profile?.verified ?? false)) return null;
+  return last?.body == 'notification.meet.verification.rejected' ? last : null;
+});
+
+/// What the safety team decided about the member and no other screen says in
+/// words (finding M7): the newest warning, the newest review of something
+/// they shared, and a photo verification that was not approved.
+final meetAccountNoticesProvider = Provider.autoDispose<List<AppNotification>>(
+  (ref) => <AppNotification>[
+    ?_newestNotice(ref, 'notification.meet.warning.title'),
+    ?_newestNotice(ref, 'notification.meet.review.title'),
+    ?ref.watch(meetVerificationRefusedProvider),
+  ],
 );
 
 /// Data saver: thumbs and the primary photo only until a tap (design §8.5).

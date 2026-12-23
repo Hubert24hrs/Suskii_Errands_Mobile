@@ -122,6 +122,60 @@ class _MeetAsyncState<T> extends ConsumerState<MeetAsync<T>> {
   }
 }
 
+/// The end of a list that goes on. Drawn, it asks for the next page; it
+/// shows that one is coming, or why none did and a way to try again. Give it
+/// another key with every page, or it asks no second time.
+class MeetLoadMore extends StatefulWidget {
+  const MeetLoadMore({required this.onLoad, this.error, super.key});
+
+  final VoidCallback onLoad;
+
+  /// Why the last try failed. Nothing more is asked for until a tap.
+  final Object? error;
+
+  @override
+  State<MeetLoadMore> createState() => _MeetLoadMoreState();
+}
+
+class _MeetLoadMoreState extends State<MeetLoadMore> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.error == null) widget.onLoad();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final error = widget.error;
+    return Padding(
+      padding: const EdgeInsets.all(SSpacing.lg),
+      child: Center(
+        child: error == null
+            ? const SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    localizedError(l10n, error),
+                    textAlign: TextAlign.center,
+                  ),
+                  TextButton(
+                    onPressed: widget.onLoad,
+                    child: Text(l10n.actionRetry),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
 void showMeetMessage(BuildContext context, String message) {
   ScaffoldMessenger.maybeOf(context)
     ?..hideCurrentSnackBar()
@@ -130,13 +184,14 @@ void showMeetMessage(BuildContext context, String message) {
 
 /// Runs one keyed action: the key is held for [intent] until it succeeds, so
 /// a retry after a failure is the same operation to the server. A failure is
-/// shown, localised, and returns null.
+/// shown, in the words of [say] or else localised, and returns null.
 Future<T?> runMeetIntent<T>(
   BuildContext context,
   WidgetRef ref,
   String intent,
   Future<T> Function(String key) action, {
   bool goldForDailyLimit = false,
+  Map<String, String> say = const <String, String>{},
 }) async {
   final keys = ref.read(idempotencyKeysProvider);
   final l10n = AppLocalizations.of(context);
@@ -152,11 +207,20 @@ Future<T?> runMeetIntent<T>(
       ref.invalidate(meetEntitlementsProvider);
       unawaited(openMeetPaywall(context, tier: tier));
     } else {
-      showMeetMessage(context, localizedError(l10n, error));
+      showMeetMessage(context, meetErrorText(l10n, error, say));
     }
     return null;
   }
 }
+
+/// The server uses one code for several limits ("too fast", "once every six
+/// hours"). [say] has the words for the limit that one action knows it met.
+String meetErrorText(
+  AppLocalizations l10n,
+  Object error,
+  Map<String, String> say,
+) =>
+    (error is AppError ? say[error.code] : null) ?? localizedError(l10n, error);
 
 /// Meet was switched off for the account, or the account was suspended,
 /// since `meet_get_state` was last read. Reading it again lets the router
@@ -178,9 +242,13 @@ class MeetPersonMenu extends ConsumerWidget {
     required this.name,
     this.subjectKind = MeetSubjectKind.profile,
     this.subjectId,
+    this.reportDetails,
     this.extra = const <PopupMenuEntry<String>>[],
     this.onExtra,
     this.onBlocked,
+    this.onOpened,
+    this.onClosed,
+    this.photo,
     this.color,
     super.key,
   });
@@ -188,14 +256,28 @@ class MeetPersonMenu extends ConsumerWidget {
   final String profileId;
   final String name;
 
+  /// The photo on screen, which can then be reported by itself. Asked for as
+  /// the menu opens and again when it is chosen.
+  final MeetPhotoRef? Function()? photo;
+
   /// What a report is about: the profile, or one message, status or answer.
   final MeetSubjectKind subjectKind;
   final String? subjectId;
+
+  /// What the details of a report start with: their words on this page, where
+  /// the server would not send a copy of them to the team by itself.
+  final String? reportDetails;
   final List<PopupMenuEntry<String>> extra;
   final ValueChanged<String>? onExtra;
 
   /// After a block (or a report that also blocked) succeeded.
   final VoidCallback? onBlocked;
+
+  /// The menu opened, and [onClosed] once it and the sheet or the question
+  /// that came after it are gone again without a block. For a page that moves
+  /// on by itself, which has to stand still in between.
+  final VoidCallback? onOpened;
+  final VoidCallback? onClosed;
   final Color? color;
 
   @override
@@ -205,26 +287,36 @@ class MeetPersonMenu extends ConsumerWidget {
       key: ValueKey<String>('meet.menu.$profileId'),
       tooltip: l10n.meetMore,
       icon: Icon(Icons.more_vert_rounded, color: color),
+      onOpened: onOpened,
+      onCanceled: onClosed,
       onSelected: (String value) async {
+        var blocked = false;
         switch (value) {
-          case 'report':
-            final blocked = await showMeetReportSheet(
+          case 'photo' || 'report':
+            final shown = value == 'photo' ? photo?.call() : null;
+            blocked = await showMeetReportSheet(
               context,
-              subjectKind: subjectKind,
-              subjectId: subjectId ?? profileId,
+              subjectKind: shown == null ? subjectKind : MeetSubjectKind.photo,
+              subjectId: shown?.photoId ?? subjectId ?? profileId,
               profileId: profileId,
               name: name,
+              details: reportDetails,
             );
-            if (blocked) onBlocked?.call();
           case 'block':
-            final done = await blockMeetProfile(context, ref, profileId, name);
-            if (done) onBlocked?.call();
+            blocked = await blockMeetProfile(context, profileId, name);
           default:
             onExtra?.call(value);
         }
+        (blocked ? onBlocked : onClosed)?.call();
       },
       itemBuilder: (_) => <PopupMenuEntry<String>>[
         ...extra,
+        if (photo?.call() != null)
+          PopupMenuItem<String>(
+            key: const ValueKey<String>('meet.menu.reportPhoto'),
+            value: 'photo',
+            child: Text(l10n.meetReportPhoto),
+          ),
         PopupMenuItem<String>(
           key: const ValueKey<String>('meet.menu.report'),
           value: 'report',
@@ -240,15 +332,69 @@ class MeetPersonMenu extends ConsumerWidget {
   }
 }
 
+/// Report a meet-up or block its host, for anybody but the host: one button
+/// with both, as [MeetPersonMenu] is for a person. A meet-up carries no id for
+/// its host, so a block goes with a report and the server finds who it is.
+class MeetupMenu extends StatelessWidget {
+  const MeetupMenu({
+    required this.meetup,
+    this.onBlocked,
+    this.color,
+    super.key,
+  });
+
+  final Meetup meetup;
+
+  /// After the host was blocked: the meet-up has left the lists.
+  final VoidCallback? onBlocked;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return PopupMenuButton<bool>(
+      key: ValueKey<String>('meet.menu.${meetup.id}'),
+      tooltip: l10n.meetMore,
+      icon: Icon(Icons.more_vert_rounded, color: color),
+      onSelected: (bool toBlock) async {
+        final blocked = await showMeetupReportSheet(
+          context,
+          meetup,
+          toBlock: toBlock,
+        );
+        if (blocked) onBlocked?.call();
+      },
+      itemBuilder: (_) => <PopupMenuEntry<bool>>[
+        PopupMenuItem<bool>(
+          key: const ValueKey<String>('meet.menu.report'),
+          value: false,
+          child: Text(l10n.meetupReport),
+        ),
+        PopupMenuItem<bool>(
+          key: const ValueKey<String>('meet.menu.block'),
+          value: true,
+          child: Text(l10n.meetupBlockHost),
+        ),
+      ],
+    );
+  }
+}
+
 /// Blocks after a confirmation. True when the block went through. Blocking
 /// is immediate, symmetric and never shown to the other person.
 Future<bool> blockMeetProfile(
   BuildContext context,
-  WidgetRef ref,
   String profileId,
   String name,
 ) async {
   final l10n = AppLocalizations.of(context);
+  // Held from before the question: the sheet it was asked from is gone by the
+  // time of the answer, and a block that was confirmed must happen.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void say(String message) => messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
   final yes = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -267,33 +413,44 @@ Future<bool> blockMeetProfile(
       ],
     ),
   );
-  if (yes != true || !context.mounted) return false;
-  final done = await runMeetIntent<bool>(
-    context,
-    ref,
-    MeetIntents.block(profileId),
-    (key) async {
-      await ref
-          .read(meetSafetyRepositoryProvider)
-          .block(profileId, idempotencyKey: key);
-      return true;
-    },
-  );
-  if (done != true) return false;
-  _afterBlock(ref);
-  if (context.mounted) showMeetMessage(context, l10n.meetBlockedDone(name));
+  if (yes != true) return false;
+  final keys = container.read(idempotencyKeysProvider);
+  final intent = MeetIntents.block(profileId);
+  try {
+    await container
+        .read(meetSafetyRepositoryProvider)
+        .block(profileId, idempotencyKey: keys.forIntent(intent));
+    keys.done(intent);
+  } on Object catch (error) {
+    if (meetAccessChanged(error)) container.invalidate(meetAccessProvider);
+    say(localizedError(l10n, error));
+    return false;
+  }
+  _afterBlock(container);
+  say(l10n.meetBlockedDone(name));
   return true;
 }
 
-void _afterBlock(WidgetRef ref) {
-  ref
+/// Somebody blocked leaves every list, those of meet-ups too.
+void _afterBlock(ProviderContainer container) {
+  container
     ..invalidate(meetDailySetProvider)
     ..invalidate(meetMatchesProvider)
     ..invalidate(meetConversationsProvider)
     ..invalidate(meetLikesProvider)
+    ..invalidate(meetLikesReceivedProvider)
+    ..invalidate(meetVisitorsProvider)
+    ..invalidate(meetReachInboxProvider)
+    ..invalidate(meetReachSentProvider)
+    ..invalidate(meetNearbyProvider)
+    ..invalidate(meetFeaturedProvider)
+    ..invalidate(meetStackProvider)
     ..invalidate(meetStatusRingProvider)
+    // Explore keeps lists of its own, and leaves out whoever is in here.
     ..invalidate(meetBlockedProvider)
-    ..invalidate(meetAccessProvider);
+    ..invalidate(meetAccessProvider)
+    ..invalidate(myMeetupsProvider)
+    ..invalidate(nearbyMeetupsProvider);
 }
 
 /// The report sheet. Reasons start with the four that matter most; "Also
@@ -304,18 +461,101 @@ Future<bool> showMeetReportSheet(
   required String? subjectId,
   String? profileId,
   String? name,
+  String? details,
 }) async {
+  final l10n = AppLocalizations.of(context);
+  final aboutNobody = subjectKind == MeetSubjectKind.none;
+  final aboutPhoto = subjectKind == MeetSubjectKind.photo;
   final blocked = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => MeetFrame(
       child: _ReportSheet(
-        subjectKind: subjectKind,
-        subjectId: subjectId,
-        profileId: profileId,
-        name: name,
+        title: aboutNobody
+            ? l10n.meetChildSafetyConcern
+            : aboutPhoto
+            ? l10n.meetReportPhoto
+            : name == null
+            ? l10n.meetReport
+            : l10n.meetReportTitle(name),
+        about: aboutPhoto ? name : null,
+        note: l10n.meetReportConfirm,
+        details: details,
+        // A concern about nobody in particular is a child-safety one: the
+        // server takes no other reason for it.
+        onlyReason: aboutNobody ? MeetReportReason.childSafety : null,
+        blockLabel: profileId == null || aboutNobody
+            ? null
+            : l10n.meetReportAlsoBlock,
+        intent: (reason, details, block) => MeetIntents.report(
+          subjectKind.wire,
+          subjectId,
+          reason: reason.wire,
+          details: details,
+          block: block,
+        ),
+        send: (ref, reason, details, block, key) => ref
+            .read(meetSafetyRepositoryProvider)
+            .report(
+              subjectKind: subjectKind,
+              subjectId: aboutNobody ? null : subjectId,
+              reason: reason,
+              details: details,
+              block: block,
+              idempotencyKey: key,
+            ),
       ),
+    ),
+  );
+  return blocked ?? false;
+}
+
+/// The same sheet for a meet-up. True when its host ended up blocked.
+/// [toBlock] is for somebody who asked to block the host: the block is not a
+/// choice there, and the reason goes to the team with it.
+///
+/// Not in a [MeetFrame]: people without the full Meet open it too, and the
+/// sheet takes the theme of the page it opens from.
+Future<bool> showMeetupReportSheet(
+  BuildContext context,
+  Meetup meetup, {
+  bool toBlock = false,
+}) async {
+  final l10n = AppLocalizations.of(context);
+  final blocked = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _ReportSheet(
+      title: toBlock ? l10n.meetupBlockHost : l10n.meetupReport,
+      about: meetup.title,
+      why: toBlock ? l10n.meetupBlockWhy : null,
+      note: l10n.meetupReportNote,
+      reasonLabel: (reason) => reason == MeetReportReason.fakeOrImpersonation
+          ? l10n.meetupReportFake
+          : MeetLabels.reportReason(l10n, reason),
+      blockLabel: toBlock ? null : l10n.meetupReportAlsoBlock,
+      blockNote: l10n.meetupBlockNote,
+      alwaysBlock: toBlock,
+      sendLabel: toBlock ? l10n.meetupBlockSend : null,
+      sentAndBlocked: l10n.meetupReportSentBlocked,
+      intent: (reason, details, block) => MeetIntents.report(
+        'meetup',
+        meetup.id,
+        reason: reason.wire,
+        details: details,
+        block: block,
+      ),
+      send: (ref, reason, details, block, key) => ref
+          .read(meetupRepositoryProvider)
+          .reportMeetup(
+            meetup.id,
+            reason: reason,
+            details: details,
+            block: block,
+            idempotencyKey: key,
+          ),
     ),
   );
   return blocked ?? false;
@@ -323,26 +563,72 @@ Future<bool> showMeetReportSheet(
 
 class _ReportSheet extends ConsumerStatefulWidget {
   const _ReportSheet({
-    required this.subjectKind,
-    required this.subjectId,
-    required this.profileId,
-    required this.name,
+    required this.title,
+    required this.note,
+    required this.intent,
+    required this.send,
+    this.about,
+    this.why,
+    this.details,
+    this.onlyReason,
+    this.reasonLabel,
+    this.blockLabel,
+    this.blockNote,
+    this.alwaysBlock = false,
+    this.sendLabel,
+    this.sentAndBlocked,
   });
 
-  final MeetSubjectKind subjectKind;
-  final String? subjectId;
-  final String? profileId;
-  final String? name;
+  final String title;
+
+  /// Under the title: what is being reported, and why the sheet asks.
+  final String? about;
+  final String? why;
+
+  /// What the box for details starts with.
+  final String? details;
+
+  /// What happens with a report, beside the button that sends it.
+  final String note;
+
+  /// The one reason there can be: the choice is not shown.
+  final MeetReportReason? onlyReason;
+  final String Function(MeetReportReason reason)? reasonLabel;
+
+  /// The "Also block" switch, on to begin with, and what to know about the
+  /// block. Null: no switch.
+  final String? blockLabel;
+  final String? blockNote;
+  final bool alwaysBlock;
+  final String? sendLabel;
+
+  /// Said instead of [AppLocalizations.meetReportSent] once somebody was
+  /// blocked with it.
+  final String? sentAndBlocked;
+
+  final String Function(MeetReportReason reason, String? details, bool block)
+  intent;
+  final Future<MeetReportReceipt> Function(
+    WidgetRef ref,
+    MeetReportReason reason,
+    String? details,
+    bool block,
+    String key,
+  )
+  send;
 
   @override
   ConsumerState<_ReportSheet> createState() => _ReportSheetState();
 }
 
 class _ReportSheetState extends ConsumerState<_ReportSheet> {
-  MeetReportReason? _reason;
+  late MeetReportReason? _reason = widget.onlyReason;
   bool _block = true;
   bool _busy = false;
-  final TextEditingController _details = TextEditingController();
+  String? _error;
+  late final TextEditingController _details = TextEditingController(
+    text: widget.details,
+  );
 
   @override
   void dispose() {
@@ -350,45 +636,73 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
     super.dispose();
   }
 
-  bool get _canBlock =>
-      widget.profileId != null && widget.subjectKind != MeetSubjectKind.none;
-
   Future<void> _send() async {
     final reason = _reason;
     if (reason == null) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     final l10n = AppLocalizations.of(context);
-    final block = _block && _canBlock;
-    final receipt = await runMeetIntent<MeetReportReceipt>(
-      context,
-      ref,
-      MeetIntents.report(widget.subjectKind.wire, widget.subjectId),
-      (key) => ref
-          .read(meetSafetyRepositoryProvider)
-          .report(
-            subjectKind: widget.subjectKind,
-            subjectId: widget.subjectKind == MeetSubjectKind.none
-                ? null
-                : widget.subjectId,
-            reason: reason,
-            details: _details.text.trim().isEmpty ? null : _details.text.trim(),
-            block: block,
-            idempotencyKey: key,
-          ),
-    );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (receipt == null) return;
-    if (block) _afterBlock(ref);
-    showMeetMessage(context, l10n.meetReportConfirm);
-    Navigator.of(context).pop(block);
+    final text = _details.text.trim();
+    final details = text.isEmpty ? null : text;
+    final block = widget.alwaysBlock || (widget.blockLabel != null && _block);
+    final intent = widget.intent(reason, details, block);
+    final keys = ref.read(idempotencyKeysProvider);
+    // Held from before the wait. The sheet can be swiped away while a report
+    // is on its way, and what became of it must still be said and shown.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    void say(String message) => messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+    try {
+      final receipt = await widget.send(
+        ref,
+        reason,
+        details,
+        block,
+        keys.forIntent(intent),
+      );
+      keys.done(intent);
+      if (receipt.blocked) _afterBlock(container);
+      say(
+        (receipt.blocked ? widget.sentAndBlocked : null) ?? l10n.meetReportSent,
+      );
+      if (mounted) {
+        Navigator.of(context).pop(receipt.blocked);
+      } else if (receipt.blocked) {
+        // Nobody told the page under the sheet to close: it finds out itself.
+        container.invalidate(meetupProvider);
+      }
+    } on Object catch (error) {
+      if (meetAccessChanged(error)) container.invalidate(meetAccessProvider);
+      final message = _errorText(l10n, error);
+      // Inside the sheet while it is open: a snack bar is drawn behind it.
+      if (mounted) {
+        setState(() => _error = message);
+      } else {
+        say(message);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
+
+  /// Both limits on reports are for the day, so "in a moment" would be wrong.
+  static String _errorText(AppLocalizations l10n, Object error) =>
+      error is AppError &&
+          (error.code == ErrorCodes.rateLimited ||
+              error.code == ErrorCodes.meetRateLimited)
+      ? l10n.meetReportLimit
+      : localizedError(l10n, error);
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final name = widget.name;
+    final (about, why, error) = (widget.about, widget.why, _error);
+    final (blockLabel, blockNote) = (widget.blockLabel, widget.blockNote);
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -403,26 +717,34 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
             SSpacing.lg,
           ),
           children: <Widget>[
-            Text(
-              name == null
-                  ? l10n.meetChildSafetyConcern
-                  : l10n.meetReportTitle(name),
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: SSpacing.sm),
-            Wrap(
-              spacing: SSpacing.sm,
-              runSpacing: SSpacing.sm,
-              children: <Widget>[
-                for (final r in MeetReportReason.values)
-                  ChoiceChip(
-                    key: ValueKey<String>('meet.report.${r.wire}'),
-                    label: Text(MeetLabels.reportReason(l10n, r)),
-                    selected: _reason == r,
-                    onSelected: (_) => setState(() => _reason = r),
-                  ),
-              ],
-            ),
+            Text(widget.title, style: theme.textTheme.titleLarge),
+            if (about != null) ...<Widget>[
+              const SizedBox(height: SSpacing.xs),
+              Text(about, style: theme.textTheme.titleSmall),
+            ],
+            if (why != null) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(why, style: theme.textTheme.bodyMedium),
+            ],
+            if (widget.onlyReason == null) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Wrap(
+                spacing: SSpacing.sm,
+                runSpacing: SSpacing.sm,
+                children: <Widget>[
+                  for (final r in MeetReportReason.values)
+                    ChoiceChip(
+                      key: ValueKey<String>('meet.report.${r.wire}'),
+                      label: Text(
+                        widget.reasonLabel?.call(r) ??
+                            MeetLabels.reportReason(l10n, r),
+                      ),
+                      selected: _reason == r,
+                      onSelected: (_) => setState(() => _reason = r),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: SSpacing.md),
             TextField(
               controller: _details,
@@ -431,24 +753,38 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
               minLines: 1,
               decoration: InputDecoration(hintText: l10n.meetReportDetailsHint),
             ),
-            if (_canBlock)
+            if (blockLabel != null)
               SwitchListTile(
                 key: const ValueKey<String>('meet.report.block'),
                 contentPadding: EdgeInsets.zero,
-                title: Text(l10n.meetReportAlsoBlock),
+                title: Text(blockLabel),
+                subtitle: blockNote == null ? null : Text(blockNote),
                 value: _block,
                 onChanged: (bool v) => setState(() => _block = v),
               ),
             Text(
-              l10n.meetReportConfirm,
+              widget.note,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+            if (error != null) ...<Widget>[
+              const SizedBox(height: SSpacing.md),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  key: const ValueKey<String>('meet.report.error'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: SSpacing.md),
             SButton(
               key: const ValueKey<String>('meet.report.send'),
-              label: l10n.meetReportSend,
+              label: widget.sendLabel ?? l10n.meetReportSend,
               loading: _busy,
               onPressed: _reason == null ? null : _send,
             ),
@@ -483,8 +819,8 @@ Future<void> showMeetPersonActions(
   context: context,
   showDragHandle: true,
   builder: (sheetContext) => MeetFrame(
-    child: Consumer(
-      builder: (context, ref, _) {
+    child: Builder(
+      builder: (context) {
         final l10n = AppLocalizations.of(context);
         return SafeArea(
           child: Column(
@@ -527,7 +863,7 @@ Future<void> showMeetPersonActions(
                 title: Text(l10n.meetBlock),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  unawaited(blockMeetProfile(context, ref, profileId, name));
+                  unawaited(blockMeetProfile(context, profileId, name));
                 },
               ),
             ],
@@ -547,8 +883,6 @@ String newMeetDraftId() =>
     '${_draftRandom.nextInt(1 << 30).toRadixString(36)}'
     '${_draftRandom.nextInt(1 << 30).toRadixString(36)}';
 
-/// Sets the approximate area from the device, after saying plainly what is
-/// kept (about 5 km, never the exact spot). True when it was saved.
 /// Says why location is still missing and what fixes it. True: try again.
 Future<bool?> _askForLocationAgain(
   BuildContext context,
@@ -598,6 +932,8 @@ Future<bool?> _askForLocationAgain(
   );
 }
 
+/// Sets the approximate area from the device, after saying plainly what is
+/// kept (about 5 km, never the exact spot). True when it was saved.
 Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
   final l10n = AppLocalizations.of(context);
   final go = await showDialog<bool>(
@@ -685,6 +1021,7 @@ Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
           lng: point.longitude,
           idempotencyKey: key,
         ),
+    say: <String, String>{ErrorCodes.meetRateLimited: l10n.meetAreaOften},
   );
   if (result == null) return false;
   ref

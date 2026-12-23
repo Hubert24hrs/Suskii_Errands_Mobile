@@ -15,6 +15,9 @@ const int _meetStatusesPerDay = 3;
 const int _meetFreeRoundsPerDay = 5;
 const Duration _meetMatchWindow = Duration(hours: 24);
 
+/// How long an under-18 answer is given before the date may be tried again.
+const Duration _meetRefusalWindow = Duration(days: 30);
+
 abstract class _MockMeetRepo extends _MockRepo {
   _MockMeetRepo(super.db, super.behavior);
 
@@ -32,6 +35,19 @@ abstract class _MockMeetRepo extends _MockRepo {
       _mine ?? (throw const AppError(ErrorCodes.meetProfileIncomplete));
 
   DateTime get _now => serverNow();
+
+  /// The caller's eligibility as `meet_get_state` tells it: a refusal lasts
+  /// 30 days and then reads as [MeetEligibility.none]. That only allows
+  /// another check-in: [_require] refuses until one passes.
+  MeetEligibility get _eligibility {
+    final status = meet.eligibility[_uid] ?? MeetEligibility.none;
+    final since = meet.refusedAt[_uid];
+    return status == MeetEligibility.refused &&
+            since != null &&
+            !_now.isBefore(since.add(_meetRefusalWindow))
+        ? MeetEligibility.none
+        : status;
+  }
 
   /// `private.meet_require_access`: Meet on, eligible, current guidelines,
   /// not suspended, the feature on and (when asked) an active profile.
@@ -158,6 +174,22 @@ abstract class _MockMeetRepo extends _MockRepo {
 
   void _changed(String what) => meet.changes.add(what);
 
+  /// What the inbox of requests holds, which is also what the badge counts.
+  Iterable<MockMeetReach> _pendingRequestsTo(String me) => meet.reach.where(
+    (r) =>
+        r.to == me &&
+        r.status == 'pending' &&
+        r.expiresAt.isAfter(_now) &&
+        _reachable(me, r.from),
+  );
+
+  /// The server's page size: more than a hundred is refused, not cut short.
+  void _checkLimit(int limit) {
+    if (limit < 1 || limit > 100) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+  }
+
   /// [read] at once and again on every Meet change: the mock's stand-in for
   /// a stream that re-reads on a broadcast.
   Stream<T> _watch<T>(Future<T> Function() read) {
@@ -210,7 +242,7 @@ class MockMeetAccessRepository extends _MockMeetRepo
     return MeetState(
       v5: true,
       features: <String>[for (final f in meet.features) f.wire],
-      eligibility: meet.eligibility[_uid] ?? MeetEligibility.none,
+      eligibility: _eligibility,
       guidelines: MeetGuidelines(
         requiredVersion: meet.guidelinesVersion,
         acceptedVersion: meet.acceptedGuidelines[_uid],
@@ -259,6 +291,7 @@ class MockMeetAccessRepository extends _MockMeetRepo
                         m.liveAt(_now),
                   )
                   .length,
+              requests: _pendingRequestsTo(me).length,
             ),
     );
   }
@@ -292,19 +325,28 @@ class MockMeetAccessRepository extends _MockMeetRepo
         age--;
       }
       if (age > 99) throw const AppError(ErrorCodes.invalidArgument);
-      final current = meet.eligibility[_uid];
-      if (current != null && current != MeetEligibility.none) {
-        throw const AppError(ErrorCodes.meetAgeAlreadySet);
-      }
       if (guidelinesVersion != meet.guidelinesVersion) {
         throw const AppError(ErrorCodes.meetGuidelinesOutdated);
+      }
+      switch (_eligibility) {
+        case MeetEligibility.eligible:
+          throw const AppError(ErrorCodes.meetAgeAlreadySet);
+        case MeetEligibility.refused:
+          // Whatever the date says now, and the 30 days do not start again.
+          return const MeetCheckInResult(status: MeetCheckInStatus.refused);
+        case MeetEligibility.unavailable:
+          return const MeetCheckInResult(status: MeetCheckInStatus.unavailable);
+        case MeetEligibility.none:
+          break;
       }
       if (age < 18) {
         // Recorded, never the date, and answered rather than raised (D24).
         meet.eligibility[_uid] = MeetEligibility.refused;
+        meet.refusedAt[_uid] = _now;
         return const MeetCheckInResult(status: MeetCheckInStatus.refused);
       }
       meet.eligibility[_uid] = MeetEligibility.eligible;
+      meet.refusedAt.remove(_uid);
       meet.acceptedGuidelines[_uid] = guidelinesVersion;
       meet.ages[_uid] = age;
       return MeetCheckInResult(status: MeetCheckInStatus.eligible, age: age);
@@ -540,11 +582,19 @@ class MockMeetProfileRepository extends _MockMeetRepo
     if (!meet.locationConsent.contains(_uid)) {
       throw const AppError(ErrorCodes.consentRequired);
     }
+    // Free to correct until the profile is live, then once every 6 hours.
+    final setAt = p.areaSetAt;
+    if (p.status == MeetProfileStatus.active &&
+        setAt != null &&
+        setAt.isAfter(_now.subtract(const Duration(hours: 6)))) {
+      throw const AppError(ErrorCodes.meetRateLimited);
+    }
     p
       ..areaLabel = lat > 6.3 && lat < 6.8 && lng > 3.0 && lng < 3.7
           ? 'Lekki, Lagos'
           : 'Abuja, FCT'
-      ..cityCode = 'LOS';
+      ..cityCode = 'LOS'
+      ..areaSetAt = _now;
     return MeetAreaResult(areaLabel: p.areaLabel, cityCode: p.cityCode);
   }, argsHash: '${lat.toStringAsFixed(1)}|${lng.toStringAsFixed(1)}');
 
@@ -1069,6 +1119,7 @@ class MockMeetChatRepository extends _MockMeetRepo
   }) async {
     await gate();
     _require(feature: MeetFeature.chat);
+    _checkLimit(limit);
     final me = _mine?.profileId;
     if (me == null) return const <MeetConversation>[];
     DateTime activity(MockMeetConversation c) =>
@@ -1123,17 +1174,18 @@ class MockMeetChatRepository extends _MockMeetRepo
       body == null ? null : (body.length > 80 ? body.substring(0, 80) : body);
 
   @override
-  Stream<List<MeetConversation>> watchConversations() =>
-      _watch(() => conversations());
+  Stream<List<MeetConversation>> watchConversations({int limit = 30}) =>
+      _watch(() => newestMeetConversations(this, limit));
 
   @override
   Future<MeetMessagePage> messages(
     String conversationId, {
     int? beforeId,
-    int limit = 50,
+    int limit = kMeetMessagePage,
   }) async {
     await gate();
     _require(feature: MeetFeature.chat);
+    _checkLimit(limit);
     final me = _me.profileId;
     final c = _conversation(conversationId);
     final peer = meet.people[c.other(me)];
@@ -1809,7 +1861,14 @@ class MockMeetSafetyRepository extends _MockMeetRepo
     required String idempotencyKey,
   }) => idempotent('meet_report', idempotencyKey, () async {
     await gate();
-    _require(safety: true);
+    // A child-safety concern that names nobody needs no Meet of one's own,
+    // only Meet open here.
+    if (subjectKind == MeetSubjectKind.none &&
+        reason == MeetReportReason.childSafety) {
+      if (!meet.v5) throw const AppError(ErrorCodes.featureUnavailable);
+    } else {
+      _require(safety: true);
+    }
     if ((subjectKind == MeetSubjectKind.none) != (subjectId == null) ||
         (subjectKind == MeetSubjectKind.none &&
             reason != MeetReportReason.childSafety) ||
@@ -1833,6 +1892,11 @@ class MockMeetSafetyRepository extends _MockMeetRepo
             .firstOrNull
             ?.profileId;
       case MeetSubjectKind.message:
+        subject = meet.conversations.values
+            .expand((c) => c.messages)
+            .where((m) => '${m.id}' == subjectId)
+            .firstOrNull
+            ?.sender;
       case MeetSubjectKind.prompt:
       case MeetSubjectKind.gameAnswer:
         subject = null;
@@ -1850,6 +1914,7 @@ class MockMeetSafetyRepository extends _MockMeetRepo
       'subject_kind': subjectKind.wire,
       'subject_id': subjectId,
       'reason': reason.wire,
+      'details': details,
     });
     if (subject != null && reason.childSafetyPriority) {
       // An immediate discovery hold (D16): reversible, not a sanction.
@@ -1858,8 +1923,45 @@ class MockMeetSafetyRepository extends _MockMeetRepo
     if (block && subject != null && me != null && subject != me) {
       _block(me, subject);
     }
-    return MeetReportReceipt(reportId: id);
+    return MeetReportReceipt(
+      reportId: id,
+      blocked: block && subjectKind != MeetSubjectKind.none,
+    );
   }, argsHash: '${subjectKind.wire}|$subjectId|${reason.wire}|$details|$block');
+
+  @override
+  Future<List<MeetEndedChat>> endedChats() async {
+    await gate();
+    _require(safety: true);
+    final me = _mine?.profileId;
+    if (me == null) return const <MeetEndedChat>[];
+    final ended = <MeetEndedChat>[];
+    for (final c in meet.conversations.values.where((c) => c.has(me))) {
+      final peer = c.other(me);
+      if (c.status == MeetConversationStatus.open && _reachable(me, peer)) {
+        continue;
+      }
+      final last = c.messages
+          .where((m) => m.sender == peer && !m.removed)
+          .lastOrNull;
+      // They never wrote: there is nothing of theirs in it to report.
+      if (last == null) continue;
+      ended.add(
+        MeetEndedChat(
+          conversationId: c.id,
+          profileId: peer,
+          firstName: meet.people[peer]?.firstName,
+          // The demo does not keep when a chat ended.
+          endedAt: last.at,
+          messageId: last.id,
+          preview: last.kind == MeetMessageKind.game
+              ? null
+              : MockMeetChatRepository._preview(last.body),
+        ),
+      );
+    }
+    return ended..sort((a, b) => b.endedAt.compareTo(a.endedAt));
+  }
 
   @override
   Future<void> block(String profileId, {required String idempotencyKey}) =>
@@ -1916,6 +2018,12 @@ class MockMeetSafetyRepository extends _MockMeetRepo
             waiting.status == VerificationPoseStatus.submitted) {
           return waiting.copyWith(expiresAt: null);
         }
+        final times = meet.poseTimes.putIfAbsent(_uid, () => <DateTime>[]);
+        final dayAgo = _now.subtract(const Duration(hours: 24));
+        if (times.where((t) => t.isAfter(dayAgo)).length >= 5) {
+          throw const AppError(ErrorCodes.meetRateLimited);
+        }
+        times.add(_now);
         final pose = VerificationPose(
           verificationId: randomUuidV4(math.Random()),
           poseKey: 'thumb_up',
@@ -1950,4 +2058,10 @@ class MockMeetSafetyRepository extends _MockMeetRepo
     meet.poses[_uid] = pose.copyWith(status: VerificationPoseStatus.submitted);
     return VerificationPoseStatus.submitted;
   }, argsHash: '$verificationId|$selfiePath');
+
+  @override
+  Future<List<AppNotification>> accountNotices() async {
+    await gate();
+    return <AppNotification>[...?meet.accountNotices[_uid]?.reversed];
+  }
 }

@@ -5,8 +5,9 @@ import 'supabase_gateway.dart';
 
 /// Suskii Meet over Supabase. Every read and write is a function
 /// (`list_meetups`, `get_meetup`, `my_meetups`, `create_meetup`,
-/// `join_meetup`, `leave_meetup`, `cancel_meetup`, `meetup_attendees`); the
-/// tables have no client grant, so visibility rules live in one place.
+/// `join_meetup`, `leave_meetup`, `cancel_meetup`, `meetup_attendees`,
+/// `report_meetup`); the tables have no client grant, so visibility rules
+/// live in one place.
 class SupabaseMeetupRepository implements MeetupRepository {
   SupabaseMeetupRepository(this._gateway);
 
@@ -107,6 +108,29 @@ class SupabaseMeetupRepository implements MeetupRepository {
           ),
         )
         .toList(growable: false);
+  }
+
+  @override
+  Future<MeetReportReceipt> reportMeetup(
+    String meetupId, {
+    required MeetReportReason reason,
+    String? details,
+    bool block = true,
+    required String idempotencyKey,
+  }) async {
+    final row = Map<String, dynamic>.from(
+      await _gateway.rpc('report_meetup', <String, Object?>{
+        'p_idempotency_key': idempotencyKey,
+        'p_meetup_id': meetupId,
+        'p_reason_code': reason.wire,
+        'p_details': details,
+        'p_block': block,
+      }) as Map<dynamic, dynamic>,
+    );
+    return MeetReportReceipt(
+      reportId: row['report_id'] as String,
+      blocked: row['blocked'] == true,
+    );
   }
 }
 

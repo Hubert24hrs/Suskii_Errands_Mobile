@@ -8,6 +8,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
 import '../customer/open_dispute_sheet.dart';
@@ -24,6 +25,7 @@ class GoodsReceiptCard extends ConsumerStatefulWidget {
   const GoodsReceiptCard({
     required this.jobId,
     required this.status,
+    required this.handedOver,
     this.highlight = false,
     this.onFiled,
     super.key,
@@ -31,6 +33,10 @@ class GoodsReceiptCard extends ConsumerStatefulWidget {
 
   final String jobId;
   final JobStatus status;
+
+  /// Seen by the worker a business gave the job to. The server reimburses
+  /// the business, so no line may promise the worker that money.
+  final bool handedOver;
 
   /// The server refused to complete the job for want of this receipt.
   final bool highlight;
@@ -78,6 +84,7 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
       showDragHandle: true,
       builder: (_) => _GoodsReceiptSheet(
         float: goods.float,
+        handedOver: widget.handedOver,
         allowTopUp: goods.topUp == null,
         topUpMaxBps:
             ref.read(bootstrapProvider).value?.floatTopUpMaxBps ?? 10000,
@@ -114,6 +121,7 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
     final reimbursed = goods.reimbursed;
     final receiptPath = goods.receiptPath;
     final note = theme.textTheme.bodySmall;
+    final handedOver = widget.handedOver;
 
     return Card(
       key: const Key('goods-receipt-card'),
@@ -142,12 +150,13 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
             ],
             const SizedBox(height: SSpacing.sm),
             if (!goods.receiptFiled && topUp == null)
-              Text(
-                widget.status == JobStatus.confirmed
-                    ? l10n.goodsProviderIntroConfirmed
-                    : l10n.goodsProviderIntro,
-                style: note,
-              ),
+              Text(switch (widget.status) {
+                JobStatus.confirmed when handedOver =>
+                  l10n.goodsWorkerIntroConfirmed,
+                JobStatus.confirmed => l10n.goodsProviderIntroConfirmed,
+                _ when handedOver => l10n.goodsWorkerIntro,
+                _ => l10n.goodsProviderIntro,
+              }, style: note),
             if (widget.highlight && !goods.receiptFiled && topUp == null)
               Padding(
                 padding: const EdgeInsets.only(top: SSpacing.xs),
@@ -162,11 +171,22 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
             ],
             if (goods.isReleased && reimbursed != null)
               Text(
-                l10n.goodsReleasedProvider(reimbursed.format(locale: locale)),
+                handedOver
+                    ? l10n.goodsWorkerReleased(
+                        reimbursed.format(locale: locale),
+                      )
+                    : l10n.goodsReleasedProvider(
+                        reimbursed.format(locale: locale),
+                      ),
                 style: note,
               )
             else if (goods.awaitingApproval) ...<Widget>[
-              Text(l10n.goodsAwaitingCustomerApproval, style: note),
+              Text(
+                handedOver
+                    ? l10n.goodsWorkerAwaitingApproval
+                    : l10n.goodsAwaitingCustomerApproval,
+                style: note,
+              ),
               const SizedBox(height: SSpacing.xs),
               Text(goodsAutoApproveNote(context, ref, goods), style: note),
             ],
@@ -211,7 +231,7 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
         Text(
           l10n.goodsTopUpRequestedProvider(
             amount,
-            goodsDateTime(context, topUp.respondBy),
+            localDateTime(context, topUp.respondBy),
           ),
           style: note,
         ),
@@ -220,7 +240,12 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
       if (outcome != null) Text(outcome, style: note),
       if (topUp.endedUnpaid) ...<Widget>[
         const SizedBox(height: SSpacing.xs),
-        Text(l10n.goodsTopUpUnpaidProvider(float, amount), style: note),
+        Text(
+          widget.handedOver
+              ? l10n.goodsWorkerTopUpUnpaid(float, amount)
+              : l10n.goodsTopUpUnpaidProvider(float, amount),
+          style: note,
+        ),
       ],
       if (canDispute) ...<Widget>[
         const SizedBox(height: SSpacing.sm),
@@ -323,6 +348,7 @@ typedef _Submit = Future<String?> Function(
 class _GoodsReceiptSheet extends StatefulWidget {
   const _GoodsReceiptSheet({
     required this.float,
+    required this.handedOver,
     required this.allowTopUp,
     required this.topUpMaxBps,
     required this.submit,
@@ -331,6 +357,7 @@ class _GoodsReceiptSheet extends StatefulWidget {
   });
 
   final Money float;
+  final bool handedOver;
   final bool allowTopUp;
 
   /// `request_float_top_up` refuses more than this share of the float above
@@ -491,6 +518,8 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
                   ? l10n.goodsTopUpOnlyOnce(float)
                   : blocked
                   ? l10n.errFloatTopUpTooLarge
+                  : widget.handedOver
+                  ? l10n.goodsWorkerOverFloatNote(float)
                   : l10n.goodsOverFloatNote(float),
               style: blocked ? error : note,
             ),
@@ -538,12 +567,8 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
               padding: const EdgeInsets.only(top: SSpacing.xs),
               child: Text(_photoError!, style: error),
             ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: SSpacing.sm),
-              child: Text(_error!, key: const Key('goods-error'), style: error),
-            ),
           const SizedBox(height: SSpacing.lg),
+          SInlineError(message: _error),
           SButton(
             key: const Key('goods-submit'),
             label: over ? l10n.goodsSubmitTopUp : l10n.goodsSubmitReceipt,

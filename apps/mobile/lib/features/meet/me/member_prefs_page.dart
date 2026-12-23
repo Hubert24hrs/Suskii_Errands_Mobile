@@ -11,7 +11,8 @@ import '../common/meet_perks.dart';
 
 /// Membership preferences: browse privately, show the VIP badge, accept
 /// direct requests, and the chat theme. A choice the caller's tier does not
-/// include is refused by the server and opens the paywall.
+/// include is refused by the server and opens the paywall; with no plans on
+/// sale the VIP ones are not there.
 class MeetMemberPrefsPage extends ConsumerWidget {
   const MeetMemberPrefsPage({super.key});
 
@@ -33,6 +34,8 @@ class MeetMemberPrefsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(meetMemberPrefsProvider);
+    final badgeOn = ref.watch(meetPerkInReachProvider(MeetPerks.vipBadge));
+    final themesOn = ref.watch(meetPerkInReachProvider(MeetPerks.chatThemes));
     return Scaffold(
       backgroundColor: context.meetColors.background,
       appBar: AppBar(title: Text(l10n.meetPrefsTitle)),
@@ -49,13 +52,14 @@ class MeetMemberPrefsPage extends ConsumerWidget {
               onChanged: (v) =>
                   _set(context, ref, MeetMemberPrefsPatch(browsePrivately: v)),
             ),
-            SwitchListTile(
-              key: const ValueKey<String>('meet.prefs.badge'),
-              title: Text(l10n.meetPrefsShowBadge),
-              value: p.showVipBadge,
-              onChanged: (v) =>
-                  _set(context, ref, MeetMemberPrefsPatch(showVipBadge: v)),
-            ),
+            if (badgeOn)
+              SwitchListTile(
+                key: const ValueKey<String>('meet.prefs.badge'),
+                title: Text(l10n.meetPrefsShowBadge),
+                value: p.showVipBadge,
+                onChanged: (v) =>
+                    _set(context, ref, MeetMemberPrefsPatch(showVipBadge: v)),
+              ),
             SwitchListTile(
               key: const ValueKey<String>('meet.prefs.requests'),
               title: Text(l10n.meetPrefsAllowRequests),
@@ -63,27 +67,31 @@ class MeetMemberPrefsPage extends ConsumerWidget {
               onChanged: (v) =>
                   _set(context, ref, MeetMemberPrefsPatch(allowRequests: v)),
             ),
-            ListTile(title: Text(l10n.meetPrefsTheme)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: SSpacing.gutter),
-              child: Wrap(
-                spacing: SSpacing.sm,
-                runSpacing: SSpacing.sm,
-                children: <Widget>[
-                  for (final t in p.themes)
-                    ChoiceChip(
-                      key: ValueKey<String>('meet.prefs.theme.$t'),
-                      label: Text(MeetExLabels.theme(l10n, t)),
-                      selected: p.chatTheme == t,
-                      onSelected: (_) => _set(
-                        context,
-                        ref,
-                        MeetMemberPrefsPatch(chatTheme: t),
+            if (themesOn) ...<Widget>[
+              ListTile(title: Text(l10n.meetPrefsTheme)),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SSpacing.gutter,
+                ),
+                child: Wrap(
+                  spacing: SSpacing.sm,
+                  runSpacing: SSpacing.sm,
+                  children: <Widget>[
+                    for (final t in p.themes)
+                      ChoiceChip(
+                        key: ValueKey<String>('meet.prefs.theme.$t'),
+                        label: Text(MeetExLabels.theme(l10n, t)),
+                        selected: p.chatTheme == t,
+                        onSelected: (_) => _set(
+                          context,
+                          ref,
+                          MeetMemberPrefsPatch(chatTheme: t),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
@@ -396,6 +397,17 @@ final bootstrapProvider = FutureProvider<AppBootstrap>((ref) async {
   }
 }, retry: _bootstrapRetry);
 
+/// The rule for every provider without one of its own. Riverpod reads a failed
+/// provider again, ten times over 38 seconds, and its page shows loading all
+/// the while. That suits a connection that dropped or a session being renewed;
+/// a refusal is the same answer the tenth time, so the page says it at once.
+Duration? appRetry(int retryCount, Object error) =>
+    error is AppError &&
+        error.code != ErrorCodes.network &&
+        error.code != ErrorCodes.unauthenticated
+    ? null
+    : ProviderContainer.defaultRetry(retryCount, error);
+
 /// Riverpod retries a failed provider up to ten times, and while it waits
 /// the provider reads as loading, so the router holds the splash. For a
 /// backend that never answers that is eleven bootstrap deadlines, over four
@@ -405,10 +417,14 @@ final bootstrapProvider = FutureProvider<AppBootstrap>((ref) async {
 /// Only the cold start: a refetch keeps its previous value, the router never
 /// leaves the current screen for it, and nothing would offer a Retry, so a
 /// refetch after sign-in that hits a blip must still recover on its own.
-Duration? _bootstrapRetry(int retryCount, Object error) =>
-    error is _ColdStartNetworkError
-    ? null
-    : ProviderContainer.defaultRetry(retryCount, error);
+///
+/// A closed country is the server's answer, not a blip: asking again only
+/// held the splash for over half a minute.
+Duration? _bootstrapRetry(int retryCount, Object error) => switch (error) {
+  _ColdStartNetworkError() ||
+  AppError(code: ErrorCodes.countryDisabled) => null,
+  _ => ProviderContainer.defaultRetry(retryCount, error),
+};
 
 /// Whether a bootstrap has ever loaded in this container. The retry policy
 /// sees only the error, so the provider marks the cold-start one instead.
@@ -500,12 +516,29 @@ final nearbyRequestsProvider = StreamProvider<List<JobRequest>>(
   (ref) => ref.watch(providerRepositoryProvider).watchNearbyRequests(),
 );
 
-/// The signed-in provider's own offers across all requests (M8.6).
-final myOffersProvider = FutureProvider<List<Offer>>(
-  (ref) => ref.watch(providerRepositoryProvider).getMyOffers(),
+/// The signed-in provider's own offers across all requests (M8.6). Read
+/// afresh whenever a screen opens it and live while one shows it, so a
+/// customer's counter arrives before it lapses; nothing polls otherwise.
+final myOffersProvider = StreamProvider.autoDispose<List<Offer>>(
+  (ref) => ref.watch(providerRepositoryProvider).watchMyOffers(),
 );
 
-/// Active jobs assigned to the signed-in provider (M8.6).
+/// What those offers are about, by request.
+final myOfferRequestsProvider =
+    FutureProvider.autoDispose<Map<String, OfferRequest>>((ref) async {
+      final rows = await ref
+          .watch(providerRepositoryProvider)
+          .getMyOfferRequests();
+      // A payment moves the errand on and changes nothing about the offer, so
+      // while one is waited for this looks again by itself.
+      if (ref.mounted && rows.any((r) => r.status.awaitsPayment)) {
+        final again = Timer(const Duration(seconds: 15), ref.invalidateSelf);
+        ref.onDispose(again.cancel);
+      }
+      return <String, OfferRequest>{for (final r in rows) r.requestId: r};
+    });
+
+/// Active jobs of the signed-in provider (M8.6), from the accepted offer on.
 final providerJobsProvider = StreamProvider<List<JobRequest>>(
   (ref) => ref.watch(providerRepositoryProvider).watchMyJobs(),
 );
@@ -516,9 +549,10 @@ final providerJobsHistoryProvider = FutureProvider<List<JobRequest>>(
 );
 
 /// Proofs attached to a job (M8.6 job execution).
-final jobProofsProvider = FutureProvider.family<List<Proof>, String>(
-  (ref, jobId) => ref.watch(jobProgressRepositoryProvider).getProofs(jobId),
-);
+final jobProofsProvider = FutureProvider.autoDispose
+    .family<List<Proof>, String>(
+      (ref, jobId) => ref.watch(jobProgressRepositoryProvider).getProofs(jobId),
+    );
 
 /// A proof photo's bytes, by storage path. Read through the authenticated
 /// object endpoint, so the `job-proofs` policy decides on every fetch and no
@@ -554,6 +588,18 @@ final chatPhotoProvider = FutureProvider.autoDispose.family<Uint8List?, String>(
     return gateway.authenticatedObject('chat-media', path);
   },
 );
+
+/// A photo the customer put on their request, read as proof photos are:
+/// through the authenticated object endpoint, where the `request-media`
+/// policy lets in the customer, the providers the errand is offered to and
+/// the one who took it. Null on the mock backend, which has no storage.
+final requestPhotoProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, path) async {
+      ref.watch(sessionUserIdProvider);
+      final gateway = ref.watch(supabaseGatewayProvider);
+      if (gateway == null) return null;
+      return gateway.authenticatedObject('request-media', path);
+    });
 
 final walletSummaryProvider = FutureProvider<WalletSummary>(
   (ref) => ref.watch(walletRepositoryProvider).getSummary(),
@@ -594,11 +640,20 @@ final offersProvider = StreamProvider.family<List<Offer>, String>(
 
 /// Server-ranked live offers for the board (`rank_offers`). Rows are in
 /// server score order — displayed as-is, never re-sorted client-side (it is
-/// not a price sort).
-final rankedOffersProvider = FutureProvider.family<List<RankedOffer>, String>(
-  (ref, requestId) =>
-      ref.watch(offerRepositoryProvider).getRankedOffers(requestId),
-);
+/// not a price sort). It ranks the offers there are when it is asked, so it
+/// is asked again whenever one comes, is answered or lapses.
+final rankedOffersProvider = FutureProvider.autoDispose
+    .family<List<RankedOffer>, String>((ref, requestId) async {
+      final repository = ref.watch(offerRepositoryProvider);
+      await ref.watch(
+        offersProvider(requestId).selectAsync(
+          (offers) =>
+              <String>[for (final o in offers) '${o.id} ${o.status.name}']
+                  .join(','),
+        ),
+      );
+      return repository.getRankedOffers(requestId);
+    });
 
 /// Advisory price band per category — a hint next to the preferred-price
 /// field, never used to set a price. Keyed by (category, urgency); a null
@@ -651,13 +706,22 @@ final chatMessagesProvider = StreamProvider.autoDispose
       (ref, jobId) => ref.watch(chatRepositoryProvider).watchMessages(jobId),
     );
 
-final providerLocationProvider = StreamProvider.family<GeoPoint, String>(
-  (ref, jobId) =>
-      ref.watch(trackingRepositoryProvider).watchProviderLocation(jobId),
-);
+// autoDispose: it holds the job's channel and asks the server while a page
+// shows it, and not for the rest of the session.
+final providerLocationProvider = StreamProvider.autoDispose
+    .family<LivePosition, String>(
+      (ref, jobId) =>
+          ref.watch(trackingRepositoryProvider).watchProviderLocation(jobId),
+    );
 
 final activeSosProvider = StreamProvider.family<SosAlert?, String>(
   (ref, jobId) => ref.watch(safetyRepositoryProvider).watchActiveSos(jobId),
+);
+
+/// Whether the signed-in person has blocked somebody. Only their own block:
+/// that somebody blocked them is not told, and shows as a refused message.
+final hasBlockedProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, userId) => ref.watch(safetyRepositoryProvider).hasBlocked(userId),
 );
 
 /// The business a request was placed for (null for a personal request).
@@ -792,10 +856,6 @@ final organizationRepositoryProvider = Provider<OrganizationRepository>((ref) {
   );
 });
 
-final availabilityProvider = FutureProvider<List<AvailabilitySlot>>(
-  (ref) => ref.watch(providerToolsRepositoryProvider).getAvailability(),
-);
-
 final earningsGoalProvider = FutureProvider<EarningsGoal?>(
   (ref) => ref.watch(providerToolsRepositoryProvider).getEarningsGoal(),
 );
@@ -808,7 +868,10 @@ final providerInsightsProvider = FutureProvider<ProviderInsights>(
   (ref) => ref.watch(providerToolsRepositoryProvider).getInsights(),
 );
 
-final myOrganizationProvider = FutureProvider<Organization?>(
+/// The business console's own reads are not kept between visits: a job
+/// waiting to be handed out, or a member who has just joined, has to be there
+/// the next time the page is opened.
+final myOrganizationProvider = FutureProvider.autoDispose<Organization?>(
   (ref) => ref.watch(organizationRepositoryProvider).getMyOrganization(),
 );
 
@@ -817,19 +880,20 @@ final myBusinessAccountsProvider = FutureProvider<List<BusinessAccount>>(
   (ref) => ref.watch(organizationRepositoryProvider).getMyBusinessAccounts(),
 );
 
-final myOrgInvitationsProvider = FutureProvider<List<OrgInvitation>>(
-  (ref) => ref.watch(organizationRepositoryProvider).getMyInvitations(),
-);
+final myOrgInvitationsProvider =
+    FutureProvider.autoDispose<List<OrgInvitation>>(
+      (ref) => ref.watch(organizationRepositoryProvider).getMyInvitations(),
+    );
 
-final orgMembersProvider = FutureProvider<List<OrgMember>>(
+final orgMembersProvider = FutureProvider.autoDispose<List<OrgMember>>(
   (ref) => ref.watch(organizationRepositoryProvider).getMembers(),
 );
 
-final orgVehiclesProvider = FutureProvider<List<Vehicle>>(
+final orgVehiclesProvider = FutureProvider.autoDispose<List<Vehicle>>(
   (ref) => ref.watch(organizationRepositoryProvider).getVehicles(),
 );
 
-final orgAssignableJobsProvider = FutureProvider<List<JobRequest>>(
+final orgAssignableJobsProvider = FutureProvider.autoDispose<List<JobRequest>>(
   (ref) => ref.watch(organizationRepositoryProvider).getAssignableJobs(),
 );
 

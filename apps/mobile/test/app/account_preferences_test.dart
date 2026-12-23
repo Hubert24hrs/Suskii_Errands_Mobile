@@ -10,7 +10,6 @@ import 'package:suskii_mobile/app/preferences.dart';
 void main() {
   const backend = 'https://new-ref.supabase.co';
   const deviceKeys = <String, Object>{
-    'welcome_seen': true,
     'country_code': 'NG',
     'locale': 'en',
     'theme_mode': 'dark',

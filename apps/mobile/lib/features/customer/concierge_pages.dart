@@ -31,7 +31,7 @@ const Map<String, ConciergePage> conciergePages = <String, ConciergePage>{
   ),
   'new_request': ConciergePage(AppRoutes.customerRequestsNew, 'New request'),
   'wallet': ConciergePage(AppRoutes.customerWallet, 'Wallet'),
-  'referrals': ConciergePage(AppRoutes.customerReferrals, 'Referrals'),
+  'referrals': ConciergePage(AppRoutes.customerReferrals, 'Invite friends'),
   'promos': ConciergePage(AppRoutes.customerPromos, 'Promos'),
   'disputes': ConciergePage(AppRoutes.disputes, 'Disputes'),
   'support': ConciergePage(AppRoutes.customerSupport, 'Help centre'),

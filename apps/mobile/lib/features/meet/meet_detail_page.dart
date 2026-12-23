@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_core/suskii_core.dart';
@@ -7,10 +8,16 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
+import 'common/meet_common.dart';
+import 'gate/meet_gate_page.dart';
 import 'meet_labels.dart';
 
 /// One meet-up: what, when, where, who is going (for the host and the people
-/// going), and the one action that fits — join, leave or cancel.
+/// going), and the one action that fits — join, leave or cancel. Anybody but
+/// the host can report it or block its host from the menu, in Meet or not.
+/// Looking asks for nothing; joining asks somebody Meet is open to for their
+/// date of birth, once.
 class MeetDetailPage extends ConsumerStatefulWidget {
   const MeetDetailPage({required this.meetupId, super.key});
 
@@ -44,7 +51,6 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
     });
     try {
       await action();
-      _refresh();
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -53,16 +59,25 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
   }
 
   Future<void> _join() => _run(() async {
-    _joinKey ??= newIdempotencyKey();
-    await ref
-        .read(meetupRepositoryProvider)
-        .joinMeetup(widget.meetupId, idempotencyKey: _joinKey!);
+    final key = _joinKey ??= newIdempotencyKey();
+    final going = await afterMeetAge(
+      context,
+      ref,
+      () => ref
+          .read(meetupRepositoryProvider)
+          .joinMeetup(widget.meetupId, idempotencyKey: key),
+    );
+    // Not joined. Nothing is read again: to somebody under 18 the server now
+    // answers that there is no such meet-up.
+    if (going == null) return;
     _joinKey = null;
+    _refresh();
   });
 
-  Future<void> _leave() => _run(
-    () => ref.read(meetupRepositoryProvider).leaveMeetup(widget.meetupId),
-  );
+  Future<void> _leave() => _run(() async {
+    await ref.read(meetupRepositoryProvider).leaveMeetup(widget.meetupId);
+    _refresh();
+  });
 
   Future<void> _cancel() async {
     final l10n = AppLocalizations.of(context);
@@ -89,6 +104,7 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
       await ref
           .read(meetupRepositoryProvider)
           .cancelMeetup(widget.meetupId, idempotencyKey: _cancelKey!);
+      _refresh();
     });
   }
 
@@ -96,9 +112,33 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final meetup = ref.watch(meetupProvider(widget.meetupId));
+    final read = ref.watch(meetupProvider(widget.meetupId));
+    final failure = read.error;
+    // Gone is gone, whatever was read before: taken down, or its host blocked.
+    // Any other failure leaves what is already on the page.
+    final gone =
+        failure is AppError && failure.code == ErrorCodes.meetupNotFound;
+    final shown = gone ? null : read.value;
+    // Said at once: while Riverpod goes on trying, `when` shows a spinner.
+    final AsyncValue<Meetup> meetup = shown != null
+        ? AsyncData<Meetup>(shown)
+        : failure != null
+        ? AsyncError<Meetup>(failure, read.stackTrace ?? StackTrace.empty)
+        : read;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.meetTitle)),
+      appBar: AppBar(
+        title: Text(l10n.meetTitle),
+        actions: <Widget>[
+          if (shown != null && !shown.isHost)
+            MeetupMenu(
+              meetup: shown,
+              // Left before anything reads it again: it is gone for them.
+              onBlocked: () {
+                if (mounted) context.leave(AppRoutes.meet);
+              },
+            ),
+        ],
+      ),
       body: meetup.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, _) => SErrorState(
@@ -108,8 +148,9 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
           onRetry: _refresh,
         ),
         data: (Meetup m) {
-          final now = DateTime.now();
-          final canSeeAttendees = m.isHost || m.isAttending;
+          final now = clock.now();
+          final over = !m.endsAt.isAfter(now);
+          final canSeeAttendees = !m.isCancelled && (m.isHost || m.isAttending);
           final error = _error;
           return ListView(
             padding: const EdgeInsets.all(SSpacing.gutter),
@@ -128,13 +169,16 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
               ),
               const SizedBox(height: SSpacing.lg),
               Text(m.title, style: theme.textTheme.headlineSmall),
-              const SizedBox(height: SSpacing.xs),
-              Text(
-                l10n.meetHostedBy(m.hostFirstName),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+              // One our team took down comes without its host's name.
+              if (m.hostFirstName.isNotEmpty) ...<Widget>[
+                const SizedBox(height: SSpacing.xs),
+                Text(
+                  l10n.meetHostedBy(m.hostFirstName),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
+              ],
               if (m.isCancelled) ...<Widget>[
                 const SizedBox(height: SSpacing.md),
                 Text(
@@ -143,6 +187,11 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
                     color: theme.colorScheme.error,
                   ),
                 ),
+                const SizedBox(height: SSpacing.xs),
+                Text(l10n.meetCancelledBody, style: theme.textTheme.bodyLarge),
+              ] else if (over) ...<Widget>[
+                const SizedBox(height: SSpacing.md),
+                Text(l10n.meetFinished, style: theme.textTheme.titleMedium),
               ],
               const SizedBox(height: SSpacing.lg),
               ListTile(
@@ -155,14 +204,19 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
                 leading: const Icon(Icons.place_outlined),
                 title: Text(m.venueName),
               ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.groups_outlined),
-                title: Text(l10n.meetGoing(m.attendeeCount)),
-                subtitle: Text(
-                  m.isFull ? l10n.meetFull : l10n.meetSpotsLeft(m.spotsLeft),
+              if (!m.isCancelled)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.groups_outlined),
+                  title: Text(l10n.meetGoing(m.attendeeCount)),
+                  subtitle: over
+                      ? null
+                      : Text(
+                          m.isFull
+                              ? l10n.meetFull
+                              : l10n.meetSpotsLeft(m.spotsLeft),
+                        ),
                 ),
-              ),
               if (m.description.isNotEmpty) ...<Widget>[
                 const SizedBox(height: SSpacing.sm),
                 Text(m.description, style: theme.textTheme.bodyLarge),
@@ -185,7 +239,7 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
                   loading: _busy,
                   onPressed: _busy ? null : _join,
                 )
-              else if (m.isAttending && !m.isCancelled)
+              else if (m.isAttending && !m.isCancelled && !over)
                 SButton(
                   key: const ValueKey<String>('meet.leave'),
                   label: l10n.meetLeave,
@@ -193,7 +247,7 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
                   loading: _busy,
                   onPressed: _busy ? null : _leave,
                 )
-              else if (m.isHost && !m.isCancelled && m.endsAt.isAfter(now))
+              else if (m.isHost && !m.isCancelled && !over)
                 SButton(
                   key: const ValueKey<String>('meet.cancel'),
                   label: l10n.meetCancel,

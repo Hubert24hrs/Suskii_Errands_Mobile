@@ -6,6 +6,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/labels.dart';
 import '../../app/providers.dart';
 
 /// Statuses in which the goods money is worth showing: from the work
@@ -19,14 +20,6 @@ const Set<JobStatus> goodsMoneyStates = <JobStatus>{
   JobStatus.closed,
   JobStatus.disputed,
 };
-
-/// A server time as a person reads it: the date and the time of day.
-String goodsDateTime(BuildContext context, DateTime at) {
-  final material = MaterialLocalizations.of(context);
-  final local = at.toLocal();
-  return '${material.formatMediumDate(local)}, '
-      '${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
-}
 
 /// When the server approves a receipt nobody has: a rule until the job is
 /// marked complete, then a date counted from the later of completion and
@@ -45,7 +38,7 @@ String goodsAutoApproveNote(
   if (!due.isAfter(ref.watch(serverClockProvider).now())) {
     return l10n.goodsAutoApproveSoon;
   }
-  return l10n.goodsAutoApproveOn(goodsDateTime(context, due));
+  return l10n.goodsAutoApproveOn(localDateTime(context, due));
 }
 
 /// What happened to a top-up, in a line, for the states that need no
@@ -119,14 +112,16 @@ class GoodsReceiptPhoto extends ConsumerWidget {
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => placeholder,
           );
+    final open = loaded == null ? null : () => _showFullScreen(context, loaded);
     return Semantics(
       button: loaded != null,
       label: l10n.goodsReceiptPhotoOpen,
+      onTap: open,
       excludeSemantics: true,
       child: InkWell(
         key: const Key('goods-receipt-photo'),
         borderRadius: BorderRadius.circular(SRadius.sm),
-        onTap: loaded == null ? null : () => _showFullScreen(context, loaded),
+        onTap: open,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(SRadius.sm),
           child: SizedBox.square(dimension: _size, child: picture),

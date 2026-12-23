@@ -42,6 +42,28 @@ class SupabasePlacesRepository implements PlacesRepository {
     return label is String && label.trim().isNotEmpty ? label.trim() : null;
   }
 
+  @override
+  Future<FoundAddress?> searchAddress(
+    String text, {
+    required String countryCode,
+    String? language,
+  }) async {
+    final answer = await _gateway.invokeFunction('geocode', <String, Object?>{
+      'address': addressSearchText(text),
+      'country_code': countryCode.toUpperCase(),
+      'language': ?language,
+    });
+    final label = answer['label'];
+    final lat = answer['lat'];
+    final lng = answer['lng'];
+    if (label is! String || label.trim().isEmpty) return null;
+    if (lat is! num || lng is! num) return null;
+    return FoundAddress(
+      label: label.trim(),
+      point: GeoPoint(latitude: lat.toDouble(), longitude: lng.toDouble()),
+    );
+  }
+
   static HomePlace _place(Map<String, dynamic> row) => HomePlace(
     id: row['place_id'] as String,
     label: row['label'] as String,

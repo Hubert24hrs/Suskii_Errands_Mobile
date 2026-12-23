@@ -14,6 +14,14 @@ String localizedError(AppLocalizations l10n, Object error) {
   return _specific(l10n, code) ?? _family(l10n, code);
 }
 
+/// [error] after an ID number was sent. The server refuses one that cannot
+/// be right with the code of any malformed request, which says nothing about
+/// the number.
+String idNumberError(AppLocalizations l10n, Object error) =>
+    error is AppError && error.code == ErrorCodes.invalidArgument
+    ? l10n.errIdNumberRefused
+    : localizedError(l10n, error);
+
 String? _specific(AppLocalizations l10n, String code) => switch (code) {
   ErrorCodes.network => l10n.errNetwork,
   ErrorCodes.forceUpdateRequired => l10n.errForceUpdateRequired,
@@ -42,6 +50,9 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   ErrorCodes.invalidCredentials => l10n.errInvalidCredentials,
   ErrorCodes.emailNotConfirmed => l10n.errEmailNotConfirmed,
   ErrorCodes.weakPassword => l10n.errWeakPassword,
+  ErrorCodes.samePassword => l10n.errSamePassword,
+  ErrorCodes.emailNotSent => l10n.errEmailNotSent,
+  ErrorCodes.secondFactorRequired => l10n.errStaffPassword,
   ErrorCodes.verificationFailed => l10n.errVerificationFailed,
   ErrorCodes.featureUnavailable => l10n.errFeatureUnavailable,
   ErrorCodes.meetupFull => l10n.errMeetupFull,
@@ -110,10 +121,10 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   'ERR_IDENTITY_ALREADY_REGISTERED' => l10n.errIdentityAlreadyRegistered,
   'ERR_TRUSTED_CONTACT_LIMIT' => l10n.errTrustedContactLimit,
   'ERR_NO_ITEM_FLOAT' => l10n.errNoItemFloat,
-  'ERR_REFERRAL_CODE_NOT_FOUND' => l10n.errReferralCodeNotFound,
-  'ERR_REFERRAL_ALREADY_ATTRIBUTED' => l10n.errReferralAlreadyAttributed,
-  'ERR_REFERRAL_SELF' => l10n.errReferralSelf,
-  'ERR_REFERRAL_TOO_LATE' => l10n.errReferralTooLate,
+  ErrorCodes.referralCodeNotFound => l10n.errReferralCodeNotFound,
+  ErrorCodes.referralAlreadyAttributed => l10n.errReferralAlreadyAttributed,
+  ErrorCodes.referralSelf => l10n.errReferralSelf,
+  ErrorCodes.referralTooLate => l10n.errReferralTooLate,
   'ERR_DISPUTE_ALREADY_OPEN' => l10n.errDisputeAlreadyOpen,
   'ERR_DISPUTE_WINDOW_CLOSED' => l10n.errDisputeWindowClosed,
   ErrorCodes.disputeNotFound => l10n.errDisputeNotFound,

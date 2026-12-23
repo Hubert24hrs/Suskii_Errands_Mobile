@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
@@ -9,19 +10,48 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
-import '../../app/labels.dart';
+import '../../app/idempotency_keys.dart';
 import '../../app/providers.dart';
+import '../../app/reload_cached.dart';
 import '../../app/router.dart';
 import '../../app/secure_screen.dart';
+import '../shared/transaction_tile.dart';
 
 /// Customer wallet (M5): server-computed balances, transaction history and a
 /// withdrawal request. Withdrawals are server-decided (KYC + name-matched
 /// payout account enforced there).
-class WalletPage extends ConsumerWidget {
+class WalletPage extends ConsumerStatefulWidget {
   const WalletPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WalletPage> createState() => _WalletPageState();
+}
+
+class _WalletPageState extends ConsumerState<WalletPage> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+    _lifecycle = AppLifecycleListener(onShow: _reload);
+  }
+
+  /// An alert about money opens this page, so it may not show the balance of
+  /// the last visit.
+  void _reload() => ref.reloadCached(<ProviderBase<Object?>>[
+    walletSummaryProvider,
+    walletTransactionsProvider,
+  ]);
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).languageCode;
@@ -123,29 +153,7 @@ class WalletPage extends ConsumerWidget {
                 return Column(
                   children: <Widget>[
                     for (final WalletTransaction txn in data)
-                      Card(
-                        child: ListTile(
-                          leading: Icon(
-                            txn.amount.isNegative
-                                ? Icons.arrow_upward
-                                : Icons.arrow_downward,
-                            color: txn.amount.isNegative
-                                ? theme.colorScheme.error
-                                : theme.colorScheme.primary,
-                          ),
-                          title: Text(
-                            transactionLabel(l10n, txn.descriptionKey),
-                          ),
-                          subtitle: Text(
-                            MaterialLocalizations.of(context)
-                                .formatShortDate(txn.createdAt),
-                          ),
-                          trailing: Text(
-                            txn.amount.format(locale: locale),
-                            style: theme.textTheme.titleSmall,
-                          ),
-                        ),
-                      ),
+                      TransactionTile(transaction: txn),
                   ],
                 );
               },
@@ -194,10 +202,7 @@ class WithdrawSheet extends ConsumerStatefulWidget {
 class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
   final TextEditingController _amount = TextEditingController();
   bool _busy = false;
-
-  /// One key per withdrawal intent (M3.14): kept on failure so a retried
-  /// request replays instead of double-withdrawing.
-  String? _withdrawKey;
+  String? _error;
 
   Money? get _parsed {
     final major = double.tryParse(_amount.text.trim());
@@ -208,20 +213,27 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
   Future<void> _submit() async {
     final amount = _parsed;
     if (amount == null) return;
-    setState(() => _busy = true);
+    // Kept apart from this sheet: pulled down while it sends, it must still
+    // leave the page behind it right.
+    final container = ProviderScope.containerOf(context, listen: false);
+    // One key per amount asked for (M3.14), and not this sheet's own: closed
+    // after a lost answer and opened again, it would send the money twice.
+    final keys = ref.read(idempotencyKeysProvider);
+    final intent =
+        'withdraw:${widget.onSubmit == null ? 'wallet' : 'referral'}'
+        ':${amount.minorUnits}:${amount.currencyCode}';
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      _withdrawKey ??= newIdempotencyKey();
       final submit =
           widget.onSubmit ??
           (Money a, String key) => ref
               .read(walletRepositoryProvider)
               .requestWithdrawal(a, idempotencyKey: key);
-      final sent = await submit(amount, _withdrawKey!);
-      _withdrawKey = null;
-      ref
-        ..invalidate(walletSummaryProvider)
-        ..invalidate(walletTransactionsProvider)
-        ..invalidate(referralSummaryProvider);
+      final sent = await submit(amount, keys.forIntent(intent));
+      keys.done(intent);
       if (mounted) {
         final l10n = AppLocalizations.of(context);
         Navigator.of(context).pop();
@@ -235,16 +247,25 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
       }
     } on Object catch (error) {
       if (error is AppError && error.code == ErrorCodes.payoutAccountNotFound) {
-        ref.invalidate(payoutAccountsProvider);
+        container.invalidate(payoutAccountsProvider);
+      }
+      // The first one went to another payout account. This says so once, and
+      // the next try is a new withdrawal rather than the same refusal.
+      if (error is AppError && error.code == ErrorCodes.idempotencyKeyReused) {
+        keys.done(intent);
       }
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
+      // After a failure too: it may have gone through with only the answer
+      // lost, and then the page behind shows it.
+      container
+        ..invalidate(walletSummaryProvider)
+        ..invalidate(walletTransactionsProvider)
+        ..invalidate(referralSummaryProvider);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -282,54 +303,57 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
           right: SSpacing.lg,
           bottom: MediaQuery.of(context).viewInsets.bottom + SSpacing.lg,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(l10n.walletWithdrawTitle, style: theme.textTheme.titleLarge),
-            const SizedBox(height: SSpacing.md),
-            if (noAccount) ...<Widget>[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(SSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        hasUsableAccount
-                            ? l10n.walletDefaultAccountNotReady
-                            : l10n.walletNoPayoutAccount,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: SSpacing.sm),
-                      SButton(
-                        key: const Key('withdraw-payout-accounts'),
-                        label: l10n.walletManagePayoutAccounts,
-                        variant: SButtonVariant.secondary,
-                        icon: Icons.account_balance_outlined,
-                        onPressed: _openPayoutAccounts,
-                      ),
-                    ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(l10n.walletWithdrawTitle, style: theme.textTheme.titleLarge),
+              const SizedBox(height: SSpacing.md),
+              if (noAccount) ...<Widget>[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(SSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          hasUsableAccount
+                              ? l10n.walletDefaultAccountNotReady
+                              : l10n.walletNoPayoutAccount,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: SSpacing.sm),
+                        SButton(
+                          key: const Key('withdraw-payout-accounts'),
+                          label: l10n.walletManagePayoutAccounts,
+                          variant: SButtonVariant.secondary,
+                          icon: Icons.account_balance_outlined,
+                          onPressed: _openPayoutAccounts,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
+                const SizedBox(height: SSpacing.md),
+              ],
+              STextField(
+                label: '${l10n.walletWithdrawAmount} (${widget.currencyCode})',
+                controller: _amount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: (_) => setState(() => _error = null),
               ),
-              const SizedBox(height: SSpacing.md),
+              const SizedBox(height: SSpacing.lg),
+              SInlineError(message: _error),
+              SButton(
+                label: l10n.walletWithdrawCta,
+                loading: _busy,
+                onPressed: _busy || _parsed == null ? null : _submit,
+              ),
             ],
-            STextField(
-              label: '${l10n.walletWithdrawAmount} (${widget.currencyCode})',
-              controller: _amount,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: SSpacing.lg),
-            SButton(
-              label: l10n.walletWithdrawCta,
-              loading: _busy,
-              onPressed: _busy || _parsed == null ? null : _submit,
-            ),
-          ],
+          ),
         ),
       ),
     );

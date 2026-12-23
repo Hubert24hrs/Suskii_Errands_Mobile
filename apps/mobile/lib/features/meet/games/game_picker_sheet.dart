@@ -72,7 +72,13 @@ class _PickerState extends ConsumerState<_Picker> {
                     key: ValueKey<String>('meet.game.${g.key}'),
                     leading: const Icon(Icons.casino_outlined),
                     title: Text(MeetLabels.gameTitle(l10n, g.key)),
-                    subtitle: g.available ? null : Text(l10n.meetGameLocked),
+                    subtitle: g.available
+                        ? null
+                        : Text(
+                            g.lockedReason == 'daily_limit'
+                                ? l10n.errMeetDailyLimit
+                                : l10n.meetGameLocked,
+                          ),
                     enabled: g.available && _starting == null,
                     trailing: _starting == g.key
                         ? const SizedBox.square(

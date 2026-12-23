@@ -9,11 +9,14 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/labels.dart';
 import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../shared/business_registration_form.dart';
 import '../shared/service_picker.dart';
+import 'request_draft.dart';
+import 'request_photo_picker.dart';
 
 /// Optional prefill when the concierge hands off to the form (A.3) or the
 /// home category grid preselects a category. Money arrives as minor units
@@ -28,6 +31,7 @@ class CreateRequestPrefill {
     this.pickupLandmark,
     this.destinationLabel,
     this.urgency,
+    this.scheduledAt,
     this.preferredPriceMinor,
   });
 
@@ -39,6 +43,7 @@ class CreateRequestPrefill {
   final String? pickupLandmark;
   final String? destinationLabel;
   final Urgency? urgency;
+  final DateTime? scheduledAt;
 
   /// In minor units of the country's currency.
   final int? preferredPriceMinor;
@@ -78,11 +83,10 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   /// The business picked; null means "the only one there is", if exactly
   /// one can order.
   String? _orgId;
-  bool _invoiceRequired = false;
 
-  /// One key per business-details intent, dropped whenever the business
-  /// fields change: a different business or PO is a new intent.
-  String? _businessKey;
+  /// One key per set of business details on one draft: a different business,
+  /// PO or draft is a new intent.
+  final IdempotencyKeys _businessKeys = IdempotencyKeys();
 
   /// What the draft last carried (draft id + details), so a retried publish
   /// does not send the same details twice and a draft switched back to
@@ -99,9 +103,10 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   int? _declaredValueMinor;
   bool _moreOpen = false;
   bool _busy = false;
-  String? _draftId;
-  String? _createKey;
-  String? _publishKey;
+  final RequestDraft _draft = RequestDraft();
+  late final RequestPhotoUploads _photos = RequestPhotoUploads(
+    () => ref.read(mediaUploadRepositoryProvider),
+  );
 
   @override
   void initState() {
@@ -124,6 +129,13 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       _landmarkController.text = prefill.pickupLandmark ?? '';
       _destinationController.text = prefill.destinationLabel ?? '';
       _urgency = prefill.urgency ?? _urgency;
+      // Handed over in UTC; the form works on the phone's clock. A time that
+      // has passed is left for the customer to choose again.
+      final scheduledAt = prefill.scheduledAt?.toLocal();
+      if (scheduledAt != null && scheduledAt.isAfter(DateTime.now())) {
+        _urgency = Urgency.standard;
+        _scheduledAt = scheduledAt;
+      }
       final priceMinor = prefill.preferredPriceMinor;
       if (priceMinor != null && priceMinor > 0) {
         _priceMinor = priceMinor;
@@ -169,10 +181,15 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     };
   }
 
-  /// The text "Use my location" or the home address last put in the pickup
-  /// field. The field is filled again only while it still says that (or
+  /// What the map or the saved home put in the pickup field for the spot the
+  /// pin is on. The field is filled again only while it still says that (or
   /// nothing), so a typed address is never overwritten.
   String? _autoPickupLabel;
+
+  /// The address of the spot the pin is on, from the saved home, a search or
+  /// the map, when there is one. The field may say something else: what is
+  /// typed stays.
+  String? _pinAddress;
 
   /// The saved home address is the default pickup (2026-12-01): applied
   /// once, and only while the person has not set a pickup themselves. A
@@ -184,6 +201,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     final named = _pickupController.text.trim().isNotEmpty;
     setState(() {
       _pickupPoint = home.point;
+      _pinAddress = home.label;
+      _startedAt = home;
       if (!named) {
         _pickupController.text = home.label;
         _autoPickupLabel = home.label;
@@ -191,14 +210,51 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     });
   }
 
+  /// The saved home, when this form put the pin there by itself.
+  HomePlace? _startedAt;
+
+  /// Where the pin is, while the field names another place, or that it is for
+  /// the customer to check where the map has no address for it. Matching and
+  /// the provider's way there go by the pin, so they are told. At home is as
+  /// near as [PinAddressLookup] takes for the same spot: a phone's map comes
+  /// to rest a hair beside where it was put.
+  String? _pinNotice(AppLocalizations l10n) {
+    final pin = _pickupPoint;
+    final text = _pickupController.text.trim();
+    if (pin == null ||
+        text.isEmpty ||
+        text == _autoPickupLabel ||
+        _pickupWaiting) {
+      return null;
+    }
+    final at = _pinAddress;
+    if (at != null && text.contains(at.trim())) return null;
+    final home = _startedAt;
+    if (home != null && metresBetween(pin, home.point) < 25) {
+      return text.contains(home.label.trim())
+          ? null
+          : l10n.createPinStillAtHome;
+    }
+    return at == null ? l10n.createPinCheck : l10n.createPinIsAt(at);
+  }
+
+  /// An address the customer searched for by name is the pickup now,
+  /// whatever the field said of the last pin.
+  void _foundPickup(String label) => setState(() {
+    _noPickupAddress = false;
+    _pinAddress = streetAddress(label);
+    _pickupController.text = label;
+    _autoPickupLabel = label;
+  });
+
   void _fillPickupLabel(String label) {
     final current = _pickupController.text.trim();
-    if (current.isNotEmpty && current != _autoPickupLabel) return;
-    if (current == label) return;
+    final typed = current.isNotEmpty && current != _autoPickupLabel;
     setState(() {
-      _pickupController.text = label;
-      _autoPickupLabel = label;
-      _createKey = null;
+      _noPickupAddress = false;
+      _pinAddress = streetAddress(label);
+      _autoPickupLabel = typed ? null : label;
+      if (!typed && current != label) _pickupController.text = label;
     });
     // Said once, when the field first fills; a pin moved after that just
     // updates the address under it.
@@ -206,6 +262,25 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       showSToast(context, AppLocalizations.of(context).mapAddressFilled);
     }
   }
+
+  /// No address was found where the pin is, so it is for the customer to
+  /// type; the home address, or one found before, is about another spot.
+  bool _noPickupAddress = false;
+
+  /// The address of the spot the pin has moved to, or the place searched for,
+  /// is still on its way.
+  bool _pickupWaiting = false;
+
+  void _pickupHasNoAddress(bool left) => setState(() {
+    if (left) {
+      _pinAddress = null;
+      if (_pickupController.text.trim() == _autoPickupLabel) {
+        _pickupController.clear();
+      }
+      _autoPickupLabel = null;
+    }
+    _noPickupAddress = true;
+  });
 
   @override
   void dispose() {
@@ -221,6 +296,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     _costCenterController.dispose();
     _contactNameController.dispose();
     _contactPhoneController.dispose();
+    _photos.dispose();
     super.dispose();
   }
 
@@ -233,6 +309,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       _descriptionController.text.trim().isNotEmpty &&
       _pickupController.text.trim().isNotEmpty &&
       _pickupPoint != null &&
+      // What it says of the pin comes with the pin's address.
+      !_pickupWaiting &&
       _categoryId != null &&
       (!_isCustom || _customCategoryController.text.trim().isNotEmpty) &&
       (!_forBusiness || _selectedBusiness != null);
@@ -251,7 +329,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     return orderable.where((a) => a.organizationId == picked).firstOrNull;
   }
 
-  void _businessChanged() => setState(() => _businessKey = null);
+  /// `setState` for the business part below, which is an extension.
+  void _edit(VoidCallback change) => setState(change);
 
   String? _text(TextEditingController c) {
     final value = c.text.trim();
@@ -265,7 +344,6 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           costCenter: _text(_costCenterController),
           onsiteContactName: _text(_contactNameController),
           onsiteContactPhone: _text(_contactPhoneController),
-          invoiceRequired: _invoiceRequired,
         )
       : const RequestBusinessDetails();
 
@@ -275,20 +353,25 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     final details = _businessDetails();
     final signature = '$draftId|$details';
     if (signature == _appliedBusiness) return;
-    if (!_forBusiness && _appliedBusiness == null) return;
-    _businessKey ??= newIdempotencyKey();
+    if (!_forBusiness &&
+        !(_appliedBusiness?.startsWith('$draftId|') ?? false)) {
+      return;
+    }
     await ref
         .read(requestRepositoryProvider)
         .setRequestBusinessDetails(
           draftId,
           details,
-          idempotencyKey: _businessKey!,
+          idempotencyKey: _businessKeys.forIntent(signature),
         );
     _appliedBusiness = signature;
-    _businessKey = null;
+    _businessKeys.done(signature);
   }
 
-  Money? _money(int? minor) => minor == null ? null : Money(minor, _currency);
+  /// A typed zero is no amount: the server refuses a budget, goods money or a
+  /// declared value of nothing.
+  Money? _money(int? minor) =>
+      minor == null || minor == 0 ? null : Money(minor, _currency);
 
   CreateRequestInput _input() {
     final landmark = _landmarkController.text.trim();
@@ -312,6 +395,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       preferredPrice: _money(_priceMinor),
       itemFloat: _money(_itemFloatMinor),
       declaredValue: _money(_declaredValueMinor),
+      mediaPaths: _photos.paths,
     );
   }
 
@@ -335,39 +419,59 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     }
   }
 
-  Future<JobRequest> _ensureDraft() async {
-    final existing = _draftId;
-    if (existing != null) {
-      return ref.read(requestRepositoryProvider).watchJob(existing).first;
+  /// The id of a draft that says what the form says now, business included.
+  Future<String> _saved() async {
+    final id = await _draft.ensure(
+      ref.read(requestRepositoryProvider),
+      _input(),
+    );
+    await _applyBusiness(id);
+    return id;
+  }
+
+  /// Waits for photos still on their way. When one does not arrive the
+  /// customer is told first; pressing again posts without it. The form is
+  /// open meanwhile: a pin moved since may not have its address yet.
+  Future<bool> _photosReady() async {
+    final arrived = await _photos.settled();
+    if (!mounted) return false;
+    if (!arrived) {
+      showSToast(
+        context,
+        AppLocalizations.of(context).createPhotoNotSent,
+        isError: true,
+      );
     }
-    // One key per intent, kept in state so a retried publish replays the
-    // same create instead of making a second draft.
-    _createKey ??= newIdempotencyKey();
-    final draft = await ref
-        .read(requestRepositoryProvider)
-        .createRequest(_input(), idempotencyKey: _createKey!);
-    _draftId = draft.id;
-    return draft;
+    return arrived && _valid;
+  }
+
+  /// The server refuses a schedule that is not ahead of it, in the same words
+  /// as any other mistake; a form left open can reach that by itself.
+  bool _refusePastSchedule(DateTime? at) {
+    if (at == null || at.isAfter(DateTime.now())) return false;
+    showSToast(
+      context,
+      AppLocalizations.of(context).createSchedulePast,
+      isError: true,
+    );
+    return true;
   }
 
   Future<void> _saveDraft() => _run(() async {
-    final draft = await _ensureDraft();
-    await _applyBusiness(draft.id);
+    if (!await _photosReady() || _refusePastSchedule(_scheduledAt)) return;
+    final id = await _saved();
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createDraftSavedToast);
       // Replace, not push: the form's job is done, and Back should not land on
       // a filled-in copy of an errand that already exists.
-      context.pushReplacement(AppRoutes.customerRequestDetailPath(draft.id));
+      context.pushReplacement(AppRoutes.customerRequestDetailPath(id));
     }
   });
 
   Future<void> _publish() => _run(() async {
-    final draft = await _ensureDraft();
-    await _applyBusiness(draft.id);
-    _publishKey ??= newIdempotencyKey();
-    final published = await ref
-        .read(requestRepositoryProvider)
-        .publishRequest(draft.id, idempotencyKey: _publishKey!);
+    if (!await _photosReady() || _refusePastSchedule(_scheduledAt)) return;
+    await _saved();
+    final published = await _draft.publish(ref.read(requestRepositoryProvider));
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createPublishedToast);
       context.pushReplacement(
@@ -378,27 +482,36 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
 
   Future<void> _pickSchedule() async {
     final now = DateTime.now();
+    final last = now.add(const Duration(days: 90));
+    // Open on the time already chosen (or handed over), where the picker can
+    // show it.
+    final chosen = _scheduledAt;
+    final start = chosen != null && chosen.isAfter(now) && chosen.isBefore(last)
+        ? chosen
+        : now;
     final date = await showDatePicker(
       context: context,
       firstDate: now,
-      lastDate: now.add(const Duration(days: 90)),
-      initialDate: now,
+      lastDate: last,
+      initialDate: start,
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.now(),
+      initialTime: TimeOfDay.fromDateTime(start),
     );
-    if (time == null) return;
+    if (time == null || !mounted) return;
+    final at = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    if (_refusePastSchedule(at)) return;
     setState(() {
       _urgency = Urgency.standard;
-      _scheduledAt = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
-      );
+      _scheduledAt = at;
     });
   }
 
@@ -454,6 +567,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     );
   }
 
+  /// The text fields stop where the server does (the checks on `requests`):
+  /// its refusal names no field.
   Widget _buildForm(AppLocalizations l10n, List<ServiceCategory> cats) {
     final theme = Theme.of(context);
     return ListView(
@@ -474,10 +589,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
             ),
           ],
           selected: <bool>{_forBusiness},
-          onSelectionChanged: (Set<bool> selection) {
-            _forBusiness = selection.first;
-            _businessChanged();
-          },
+          onSelectionChanged: (Set<bool> selection) =>
+              setState(() => _forBusiness = selection.first),
         ),
         if (_forBusiness) ...<Widget>[
           const SizedBox(height: SSpacing.md),
@@ -496,6 +609,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           STextField(
             label: l10n.createCustomCategoryLabel,
             controller: _customCategoryController,
+            maxLength: 80,
             onChanged: (_) => setState(() {}),
           ),
         ],
@@ -505,27 +619,51 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           hint: l10n.createDescriptionHint,
           controller: _descriptionController,
           maxLines: 3,
+          maxLength: 2000,
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: SSpacing.md),
+        RequestPhotoPicker(uploads: _photos, enabled: !_busy),
+        const SizedBox(height: SSpacing.lg),
         STextField(
           label: l10n.createPickupLabel,
           hint: l10n.createPickupHint,
           controller: _pickupController,
+          maxLength: 200,
           onChanged: (_) => setState(() {}),
         ),
+        if (_noPickupAddress &&
+            _pickupController.text.trim().isEmpty) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          Text(l10n.addressNoStreet, style: theme.textTheme.bodySmall),
+        ],
+        if (_pinNotice(l10n) case final String notice) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              notice,
+              key: const ValueKey<String>('create.pinNotice'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: SSpacing.sm),
         Text(l10n.mapPickupTitle, style: theme.textTheme.titleSmall),
         const SizedBox(height: SSpacing.sm),
         _PickupWithNearby(
+          // What comes and goes above it in this list must not load the map
+          // again.
+          key: const ValueKey<String>('create.pickupMap'),
           point: _pickupPoint,
           categoryId: _isCustom ? null : _categoryId,
+          onWaiting: (bool waiting) => setState(() => _pickupWaiting = waiting),
+          onNoAddress: _pickupHasNoAddress,
           onAddress: _fillPickupLabel,
-          onChanged: (GeoPoint p) => setState(() {
-            _pickupPoint = p;
-            // A moved pin is a different request: a fresh key, not a replay.
-            _createKey = null;
-          }),
+          onFound: _foundPickup,
+          onChanged: (GeoPoint p) => setState(() => _pickupPoint = p),
         ),
         const SizedBox(height: SSpacing.lg),
         Text(l10n.createWhenLabel, style: theme.textTheme.titleSmall),
@@ -557,8 +695,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
               label: Text(
                 _scheduledAt == null
                     ? l10n.createWhenSchedule
-                    : '${MaterialLocalizations.of(context).formatMediumDate(_scheduledAt!)}, '
-                          '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(_scheduledAt!))}',
+                    : localDateTime(context, _scheduledAt!),
               ),
               selected: _when == _When.schedule,
               onSelected: (_) => _pickSchedule(),
@@ -600,11 +737,13 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
               STextField(
                 label: l10n.createDestinationLabel,
                 controller: _destinationController,
+                maxLength: 200,
               ),
               const SizedBox(height: SSpacing.md),
               STextField(
                 label: l10n.createLandmarkLabel,
                 controller: _landmarkController,
+                maxLength: 300,
               ),
               const SizedBox(height: SSpacing.md),
               SMoneyField(
@@ -649,8 +788,7 @@ extension on _CreateRequestPageState {
     );
     if (id == null || !mounted) return;
     showSToast(context, AppLocalizations.of(context).businessRegistered);
-    _orgId = id;
-    _businessChanged();
+    _edit(() => _orgId = id);
   }
 
   Widget _buildBusiness(AppLocalizations l10n, ThemeData theme) {
@@ -721,10 +859,7 @@ extension on _CreateRequestPageState {
                       enabled: a.canOrder,
                     ),
                 ],
-                onSelected: (String? id) {
-                  _orgId = id;
-                  _businessChanged();
-                },
+                onSelected: (String? id) => _edit(() => _orgId = id),
               ),
             ),
             if (selected == null) ...<Widget>[
@@ -736,16 +871,6 @@ extension on _CreateRequestPageState {
                 ),
               ),
             ],
-            SwitchListTile(
-              key: const ValueKey<String>('create.business.invoice'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.createBusinessInvoice),
-              value: _invoiceRequired,
-              onChanged: (bool value) {
-                _invoiceRequired = value;
-                _businessChanged();
-              },
-            ),
             Theme(
               data: theme.copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
@@ -765,26 +890,22 @@ extension on _CreateRequestPageState {
                     key: const ValueKey<String>('create.business.po'),
                     label: l10n.createBusinessPo,
                     controller: _poController,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                   STextField(
                     label: l10n.createBusinessCostCenter,
                     controller: _costCenterController,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                   STextField(
                     label: l10n.createBusinessContactName,
                     controller: _contactNameController,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                   STextField(
                     label: l10n.createBusinessContactPhone,
                     controller: _contactPhoneController,
                     keyboardType: TextInputType.phone,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                 ],
@@ -873,12 +994,19 @@ class _PickupWithNearby extends ConsumerWidget {
     required this.categoryId,
     required this.onChanged,
     required this.onAddress,
+    required this.onFound,
+    required this.onNoAddress,
+    required this.onWaiting,
+    super.key,
   });
 
   final GeoPoint? point;
   final String? categoryId;
   final ValueChanged<GeoPoint> onChanged;
   final ValueChanged<String> onAddress;
+  final ValueChanged<String> onFound;
+  final ValueChanged<bool> onNoAddress;
+  final ValueChanged<bool> onWaiting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -903,8 +1031,12 @@ class _PickupWithNearby extends ConsumerWidget {
         PickupMap(
           point: p,
           areas: summary?.areas ?? const <NearbyArea>[],
+          showSearch: true,
           onChanged: onChanged,
           onAddress: onAddress,
+          onFound: onFound,
+          onNoAddress: onNoAddress,
+          onWaiting: onWaiting,
           // The saved home comes first; without one, the phone's position
           // when location is already allowed.
           startFromLastKnown: home.hasValue && home.value == null,

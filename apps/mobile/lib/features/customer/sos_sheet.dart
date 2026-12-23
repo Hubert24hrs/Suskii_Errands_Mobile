@@ -15,6 +15,29 @@ import '../../app/feature_switches.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 
+/// SOS is there from the agreed price on, for both sides of the errand. The
+/// server takes one from anybody on the job whatever its state, so it does
+/// not wait for the payment the way writing and calling do, and it stays when
+/// a dispute is opened, which may be while the two are together.
+const Set<JobStatus> sosStates = <JobStatus>{
+  JobStatus.agreed,
+  JobStatus.paymentPending,
+  JobStatus.paidHeld,
+  JobStatus.assigned,
+  JobStatus.enRoute,
+  JobStatus.arrived,
+  JobStatus.inProgress,
+  JobStatus.completedByProvider,
+  JobStatus.disputed,
+};
+
+/// Whether [userId] may send an SOS about [job]. A colleague sees an errand
+/// of their business without being on it, and the server takes an alert about
+/// an errand only from somebody who is. While the app cannot say who is
+/// looking, the button is there.
+bool mayRaiseSos(JobRequest job, String? userId) =>
+    userId == null || userId.isEmpty || job.hasOnIt(userId);
+
 /// SOS bottom sheet (M4): confirm, then `raise_sos`. The server records the
 /// incident and puts it on Suskii's safety console. Nothing is sent to a
 /// partner or to a trusted contact, and the other person on the errand learns
@@ -26,20 +49,52 @@ import '../../app/providers.dart';
 /// cannot be read or is known. A failed send is reported on the sheet itself,
 /// because a toast would be drawn under it. Everything except the action
 /// scrolls, so the largest text sizes lose neither. The live-trip share
-/// action shows only while the server's switch is on (feature_switches.dart).
-Future<void> showSosSheet(BuildContext context, String jobId) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (BuildContext context) => SosSheet(jobId: jobId),
-  );
+/// action shows only while the server's switch is on (feature_switches.dart)
+/// and the errand is one it makes a link for ([canShareTrip]).
+///
+/// The sheet can be closed while an alert is on its way. One that then fails
+/// opens it again to say so, over whatever page is there by then.
+Future<void> showSosSheet(
+  BuildContext context,
+  String jobId, {
+  required bool canShareTrip,
+}) {
+  final root = Navigator.of(context, rootNavigator: true);
+  Future<void> open(BuildContext over, {required bool failed}) =>
+      showModalBottomSheet<void>(
+        context: over,
+        useRootNavigator: failed,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => SosSheet(
+          jobId: jobId,
+          canShareTrip: canShareTrip,
+          sendFailed: failed,
+          onFailedUnseen: () {
+            if (root.mounted) unawaited(open(root.context, failed: true));
+          },
+        ),
+      );
+  return open(context, failed: false);
 }
 
 class SosSheet extends ConsumerStatefulWidget {
-  const SosSheet({required this.jobId, super.key});
+  const SosSheet({
+    required this.jobId,
+    required this.canShareTrip,
+    this.sendFailed = false,
+    this.onFailedUnseen,
+    super.key,
+  });
 
   final String jobId;
+  final bool canShareTrip;
+
+  /// Opened again for an alert that failed after the sheet was closed.
+  final bool sendFailed;
+
+  /// An alert failed, and the sheet it was sent from is no longer there.
+  final VoidCallback? onFailedUnseen;
 
   @override
   ConsumerState<SosSheet> createState() => _SosSheetState();
@@ -68,12 +123,26 @@ class _SosSheetState extends ConsumerState<SosSheet> {
   /// The number the phone could not open its dialler for.
   String? _dialFailed;
 
+  /// How sharing the trip went: what to say, and whether it is a failure.
+  String? _shareNote;
+  bool _shareFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Unless the alert had arrived after all, and the status says so.
+    _sendFailed =
+        widget.sendFailed &&
+        ref.read(activeSosProvider(widget.jobId)).value == null;
+  }
+
   Future<void> _trigger() async {
     // Read before the first await: the send goes on if the sheet is closed
     // while it is under way.
     final safety = ref.read(safetyRepositoryProvider);
     final location = ref.read(deviceLocationProvider);
     final jobId = widget.jobId;
+    final failedUnseen = widget.onFailedUnseen;
     setState(() {
       _busy = true;
       _sendFailed = false;
@@ -98,7 +167,10 @@ class _SosSheetState extends ConsumerState<SosSheet> {
             : null;
       });
     } on Object {
-      if (!mounted) return;
+      if (!mounted) {
+        failedUnseen?.call();
+        return;
+      }
       if (ref.read(activeSosProvider(jobId)).value != null) {
         // The status shows this person's alert open, which is what the
         // press asked for, whether this attempt reached the server late or
@@ -160,24 +232,28 @@ class _SosSheetState extends ConsumerState<SosSheet> {
       copied = false;
     }
     if (mounted) {
-      showSToast(
-        context,
-        copied ? AppLocalizations.of(context).sosTripShared : share.url,
+      setState(
+        () => _shareNote = copied
+            ? AppLocalizations.of(context).sosTripShared
+            : share.url,
       );
     }
   });
 
   Future<void> _run(Future<void> Function() action) async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _shareNote = null;
+      _shareFailed = false;
+    });
     try {
       await action();
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
+        setState(() {
+          _shareNote = localizedError(AppLocalizations.of(context), error);
+          _shareFailed = true;
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -295,7 +371,7 @@ class _SosSheetState extends ConsumerState<SosSheet> {
     final boot = ref.watch(bootstrapProvider).value;
     final numbers =
         boot?.countryPack.emergencyNumbers ?? const <EmergencyNumber>[];
-    final shareOn = boot?.tripShareOn ?? false;
+    final shareOn = widget.canShareTrip && (boot?.tripShareOn ?? false);
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -333,6 +409,16 @@ class _SosSheetState extends ConsumerState<SosSheet> {
             ),
             if (active != null && shareOn) ...<Widget>[
               const SizedBox(height: SSpacing.md),
+              if (_shareFailed)
+                SInlineError(message: _shareNote)
+              else if (_shareNote != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: SSpacing.md),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(_shareNote!, style: theme.textTheme.bodyMedium),
+                  ),
+                ),
               SButton(
                 label: l10n.sosShareTrip,
                 variant: SButtonVariant.secondary,

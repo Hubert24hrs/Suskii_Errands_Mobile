@@ -3,13 +3,13 @@ import 'package:suskii_domain/suskii_domain.dart';
 
 import 'supabase_gateway.dart';
 import 'supabase_mappers.dart';
-import 'supabase_request_repository.dart';
 
 /// JobProgressRepository over Supabase: the provider's status transitions,
 /// completion confirmation, handover PINs and proofs all go through the
 /// contract RPCs (the server owns the state machine, PIN attempt limits and
-/// proof gating). Entity-returning mutations re-select the request row,
-/// which the requests/jobs embeds make a single read.
+/// proof gating). The two steps answer nothing: the errand's own stream shows
+/// where it is now, and a read that failed afterwards would report a step
+/// that was taken as one that was not.
 class SupabaseJobProgressRepository implements JobProgressRepository {
   SupabaseJobProgressRepository(this._gateway);
 
@@ -20,29 +20,29 @@ class SupabaseJobProgressRepository implements JobProgressRepository {
       'device_captured_at, server_received_at';
 
   @override
-  Future<JobRequest> requestStatusChange(
+  Future<void> requestStatusChange(
     String jobId,
     JobStatus target, {
     required String idempotencyKey,
     GeoPoint? location,
     String? reasonCode,
-  }) => _reloadAfter('set_job_status', <String, Object?>{
+  }) => _gateway.rpc('set_job_status', <String, Object?>{
     'p_idempotency_key': idempotencyKey,
     'p_request_id': jobId,
     'p_target': jobStatusToWire(target),
     'p_reason_code': reasonCode,
     'p_lat': location?.latitude,
     'p_lng': location?.longitude,
-  }, jobId);
+  });
 
   @override
-  Future<JobRequest> confirmCompletion(
+  Future<void> confirmCompletion(
     String jobId, {
     required String idempotencyKey,
-  }) => _reloadAfter('confirm_completion', <String, Object?>{
+  }) => _gateway.rpc('confirm_completion', <String, Object?>{
     'p_idempotency_key': idempotencyKey,
     'p_request_id': jobId,
-  }, jobId);
+  });
 
   @override
   Future<PriceBreakdown?> getJobEarnings(String jobId) async {
@@ -52,17 +52,6 @@ class SupabaseJobProgressRepository implements JobProgressRepository {
       }) as List<dynamic>,
     );
     return rows.isEmpty ? null : breakdownFromJobRow(rows.first);
-  }
-
-  Future<JobRequest> _reloadAfter(
-    String function,
-    Map<String, Object?> args,
-    String jobId,
-  ) async {
-    await _gateway.rpc(function, args);
-    final updated = await loadJobRequestRow(_gateway, jobId);
-    if (updated == null) throw const AppError(ErrorCodes.unknown);
-    return updated;
   }
 
   @override
@@ -108,7 +97,7 @@ class SupabaseJobProgressRepository implements JobProgressRepository {
       'p_request_id': jobId,
       'p_kind': kind.name,
       'p_storage_path': storagePath,
-      'p_device_captured_at': capturedAt?.toIso8601String(),
+      'p_device_captured_at': capturedAt?.toUtc().toIso8601String(),
       'p_lat': lat,
       'p_lng': lng,
     });

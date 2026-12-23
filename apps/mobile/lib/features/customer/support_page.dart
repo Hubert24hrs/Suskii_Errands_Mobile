@@ -66,10 +66,7 @@ class SupportPage extends ConsumerWidget {
                   child: ListTile(
                     leading: const Icon(Icons.confirmation_number_outlined),
                     title: Text(ticket.subject),
-                    subtitle: Text(
-                      MaterialLocalizations.of(context)
-                          .formatShortDate(ticket.createdAt),
-                    ),
+                    subtitle: Text(localDate(context, ticket.createdAt)),
                     trailing: Chip(
                       label: Text(
                         ticketStatusLabel(l10n, ticket.status),
@@ -89,46 +86,88 @@ class SupportPage extends ConsumerWidget {
   }
 }
 
-/// New-ticket sheet: subject + body, one idempotency key per intent.
-Future<void> showNewTicketSheet(BuildContext context) {
+/// A ticket that was typed and not sent yet, with its idempotency key.
+class TicketDraft {
+  String subject = '';
+  String body = '';
+
+  /// One key per ticket (M3.14). Kept with the words, so sending them again
+  /// after a lost answer does not open a second ticket.
+  final IntentKey key = IntentKey();
+
+  void clear() {
+    subject = '';
+    body = '';
+    key.done();
+  }
+}
+
+/// Outlives the sheet, so a ticket that could not be sent is still there when
+/// the person opens it again (C1), and ends with their session. One for each
+/// errand help is asked about, and one for everything else (null).
+final ticketDraftProvider = Provider.family<TicketDraft, String?>((ref, _) {
+  ref.watch(sessionUserIdProvider);
+  return TicketDraft();
+});
+
+/// New-ticket sheet: subject + body, one idempotency key per intent. Opened
+/// from an errand, the ticket names it and starts with [subject].
+Future<void> showNewTicketSheet(
+  BuildContext context, {
+  String? jobId,
+  String subject = '',
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (BuildContext context) => const NewTicketSheet(),
+    builder: (BuildContext context) =>
+        NewTicketSheet(jobId: jobId, subject: subject),
   );
 }
 
 class NewTicketSheet extends ConsumerStatefulWidget {
-  const NewTicketSheet({super.key});
+  const NewTicketSheet({this.jobId, this.subject = '', super.key});
+
+  final String? jobId;
+  final String subject;
 
   @override
   ConsumerState<NewTicketSheet> createState() => _NewTicketSheetState();
 }
 
 class _NewTicketSheetState extends ConsumerState<NewTicketSheet> {
-  final TextEditingController _subject = TextEditingController();
-  final TextEditingController _body = TextEditingController();
+  late final TicketDraft _draft = ref.read(ticketDraftProvider(widget.jobId));
+  late final TextEditingController _subject = TextEditingController(
+    text: _draft.subject.isEmpty ? widget.subject : _draft.subject,
+  );
+  late final TextEditingController _body = TextEditingController(
+    text: _draft.body,
+  );
   bool _busy = false;
-
-  /// One key per ticket intent (M3.14).
-  String? _ticketKey;
+  String? _error;
 
   Future<void> _submit() async {
     final subject = _subject.text.trim();
     final body = _body.text.trim();
-    if (subject.isEmpty || body.isEmpty) return;
-    setState(() => _busy = true);
+    if (subject.isEmpty || body.isEmpty) {
+      setState(() => _error = AppLocalizations.of(context).supportMissing);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      _ticketKey ??= newIdempotencyKey();
       await ref
           .read(supportRepositoryProvider)
           .createTicket(
             subject: subject,
             body: body,
-            idempotencyKey: _ticketKey!,
+            idempotencyKey: _draft.key.of((subject, body)),
+            jobId: widget.jobId,
           );
-      _ticketKey = null;
+      _draft.clear();
       if (mounted) {
         final l10n = AppLocalizations.of(context);
         Navigator.of(context).pop();
@@ -136,15 +175,20 @@ class _NewTicketSheetState extends ConsumerState<NewTicketSheet> {
       }
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _edited(String _) {
+    _draft
+      ..subject = _subject.text
+      ..body = _body.text;
+    if (_error != null) setState(() => _error = null);
   }
 
   @override
@@ -169,16 +213,31 @@ class _NewTicketSheetState extends ConsumerState<NewTicketSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(l10n.supportNewTicket, style: theme.textTheme.titleLarge),
+            Text(
+              widget.jobId == null ? l10n.supportNewTicket : l10n.jobHelpCta,
+              style: theme.textTheme.titleLarge,
+            ),
+            if (widget.jobId != null) ...<Widget>[
+              const SizedBox(height: SSpacing.xs),
+              Text(l10n.supportErrandNote, style: theme.textTheme.bodySmall),
+            ],
             const SizedBox(height: SSpacing.md),
-            STextField(label: l10n.supportSubjectHint, controller: _subject),
+            STextField(
+              label: l10n.supportSubjectHint,
+              controller: _subject,
+              maxLength: supportSubjectMax,
+              onChanged: _edited,
+            ),
             const SizedBox(height: SSpacing.md),
             STextField(
               label: l10n.supportBodyHint,
               controller: _body,
               maxLines: 4,
+              maxLength: supportBodyMax,
+              onChanged: _edited,
             ),
             const SizedBox(height: SSpacing.lg),
+            SInlineError(message: _error),
             SButton(
               label: l10n.supportCreateCta,
               loading: _busy,

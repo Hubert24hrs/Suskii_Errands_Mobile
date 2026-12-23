@@ -35,10 +35,36 @@ JobRequest _request({String? picked}) => JobRequest(
   pickedThreadId: picked,
 );
 
-Future<void> _pump(WidgetTester tester, {String? picked}) async {
+AppBootstrap _boot({required bool askSuskii}) => AppBootstrap(
+  countryPack: const CountryPack(
+    countryCode: 'NG',
+    status: CountryStatus.live,
+    currencyCode: 'NGN',
+    supportedLanguages: <String>['en'],
+    defaultLanguage: 'en',
+    launchCities: <String>[],
+    emergencyNumbers: <EmergencyNumber>[],
+    offerTtlSeconds: 600,
+    maxNegotiationRounds: 5,
+  ),
+  featureFlags: <String, bool>{'concierge.text': askSuskii},
+  voiceLanguages: const <String, bool>{},
+  minSupportedAppVersion: '0.1.0',
+  unreadNotifications: 0,
+  serverTime: DateTime.utc(2026, 12, 22),
+);
+
+Future<void> _pump(
+  WidgetTester tester, {
+  String? picked,
+  bool askSuskii = true,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        bootstrapProvider.overrideWith(
+          (ref) async => _boot(askSuskii: askSuskii),
+        ),
         offersProvider('r1').overrideWith(
           (ref) => Stream<List<Offer>>.value(<Offer>[
             _offer('a', 't-a', 'Ada Stores', UserMode.customer),
@@ -84,5 +110,16 @@ void main() {
     await _pump(tester);
     expect(find.byKey(const ValueKey<String>('offers.picked')), findsNothing);
     expect(find.byKey(const ValueKey<String>('offers.onHold.b')), findsNothing);
+  });
+
+  // C8, D3: while it is switched off the server refuses every conversation.
+  testWidgets('Ask Suskii is offered only while it is on', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    await _pump(tester);
+    expect(find.text(l10n.offersAskConcierge), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pump(tester, askSuskii: false);
+    expect(find.textContaining('Bola Errands'), findsWidgets);
+    expect(find.text(l10n.offersAskConcierge), findsNothing);
   });
 }

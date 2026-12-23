@@ -9,9 +9,12 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/device_location.dart';
 import '../../app/error_l10n.dart';
+import '../../app/external_links.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
+import '../shared/map_link.dart';
 import '../shared/photo_viewer.dart';
+import '../shared/report_or_block.dart';
 
 /// Job-scoped chat (M4). Text, photo, location and system messages with read
 /// receipts; typing indicators and AI moderation are server-side and arrive
@@ -30,9 +33,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _busy = false;
 
   /// The typed message's key (M3.14): kept on failure so a retried send
-  /// replays instead of duplicating the message. A photo or a location is
-  /// its own intent with its own key, so it never touches this one.
-  String? _sendKey;
+  /// replays instead of duplicating the message, and replaced once the text
+  /// is edited. A photo or a location is its own intent with its own key, so
+  /// it never touches this one.
+  final IntentKey _sendKey = IntentKey();
 
   /// Sends one message under [key]. False when it failed, after saying why.
   Future<bool> _deliver({
@@ -75,9 +79,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _sendText() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    final key = _sendKey ??= newIdempotencyKey();
-    if (await _deliver(key: key, type: ChatMessageType.text, text: text)) {
-      _sendKey = null;
+    if (await _deliver(
+      key: _sendKey.of(text),
+      type: ChatMessageType.text,
+      text: text,
+    )) {
+      _sendKey.done();
       _controller.clear();
     }
   }
@@ -177,8 +184,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (data != null) _markRead(data, myId);
       },
     );
+    final job = ref.watch(requestDetailProvider(widget.jobId)).value;
+    final other = job?.otherSideOf(ref.watch(sessionUserIdProvider));
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.chatTitle)),
+      appBar: AppBar(
+        title: Text(l10n.chatTitle),
+        actions: <Widget>[
+          if (job != null && other != null)
+            IconButton(
+              icon: const Icon(Icons.flag_outlined),
+              tooltip: reportOrBlockLabel(l10n, other),
+              onPressed: () =>
+                  showReportOrBlockSheet(context, job: job, other: other),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: <Widget>[
@@ -207,7 +227,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           message: data[index],
                           isMine: data[index].senderId == myId,
                           readLabel: l10n.chatRead,
-                          locationLabel: l10n.chatLocationShared,
                         ),
                   );
                 },
@@ -216,42 +235,46 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.all(SSpacing.sm),
-              child: Row(
-                children: <Widget>[
-                  IconButton(
-                    icon: const Icon(Icons.photo_outlined),
-                    tooltip: l10n.chatSendPhoto,
-                    onPressed: _busy ? null : _sendPhoto,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.place_outlined),
-                    tooltip: l10n.chatSendLocation,
-                    onPressed: _busy ? null : _shareLocation,
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendText(),
-                      decoration: InputDecoration(
-                        hintText: l10n.chatInputHint,
-                        border: InputBorder.none,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.send_rounded),
-                    tooltip: l10n.chatSend,
-                    onPressed: _busy ? null : _sendText,
-                  ),
-                ],
-              ),
+              child: job != null && other != null && hasBlockedOther(ref, other)
+                  ? BlockedNotice(job: job, other: other)
+                  : _messageBox(l10n),
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _messageBox(AppLocalizations l10n) => Row(
+    children: <Widget>[
+      IconButton(
+        icon: const Icon(Icons.photo_outlined),
+        tooltip: l10n.chatSendPhoto,
+        onPressed: _busy ? null : _sendPhoto,
+      ),
+      IconButton(
+        icon: const Icon(Icons.place_outlined),
+        tooltip: l10n.chatSendLocation,
+        onPressed: _busy ? null : _shareLocation,
+      ),
+      Expanded(
+        child: TextField(
+          controller: _controller,
+          textInputAction: TextInputAction.send,
+          onSubmitted: (_) => _sendText(),
+          decoration: InputDecoration(
+            hintText: l10n.chatInputHint,
+            border: InputBorder.none,
+          ),
+        ),
+      ),
+      IconButton(
+        icon: const Icon(Icons.send_rounded),
+        tooltip: l10n.chatSend,
+        onPressed: _busy ? null : _sendText,
+      ),
+    ],
+  );
 }
 
 class _MessageTile extends StatelessWidget {
@@ -259,16 +282,11 @@ class _MessageTile extends StatelessWidget {
     required this.message,
     required this.isMine,
     required this.readLabel,
-    required this.locationLabel,
   });
 
   final ChatMessage message;
   final bool isMine;
   final String readLabel;
-
-  /// A location message whose point did not survive the wire, which once
-  /// read "null, null" (audit 2026-12-19b, A.17).
-  final String locationLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +296,9 @@ class _MessageTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: SSpacing.sm),
         child: Center(
           child: Text(
-            message.text ?? '',
+            // The server leaves a missed call without words, so that each
+            // app can say it in its own language (`record_missed_call`).
+            message.text ?? AppLocalizations.of(context).chatMissedCall,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),
@@ -308,7 +328,7 @@ class _MessageTile extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            _body(theme),
+            _body(AppLocalizations.of(context), theme),
             if (isMine && message.readAt != null)
               Padding(
                 padding: const EdgeInsets.only(top: SSpacing.xs),
@@ -320,7 +340,10 @@ class _MessageTile extends StatelessWidget {
     );
   }
 
-  Widget _body(ThemeData theme) => switch (message.type) {
+  Widget _body(
+    AppLocalizations l10n,
+    ThemeData theme,
+  ) => switch (message.type) {
     ChatMessageType.text || ChatMessageType.system => Text(
       message.text ?? '',
       style: theme.textTheme.bodyMedium,
@@ -342,12 +365,21 @@ class _MessageTile extends StatelessWidget {
       children: <Widget>[
         const Icon(Icons.place_outlined, size: 18),
         const SizedBox(width: SSpacing.xs),
-        Text(switch (message.location) {
-          final GeoPoint at =>
-            '${at.latitude.toStringAsFixed(4)}, '
-                '${at.longitude.toStringAsFixed(4)}',
-          null => locationLabel,
-        }, style: theme.textTheme.bodyMedium),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(l10n.chatLocationShared, style: theme.textTheme.bodyMedium),
+              // Null when the point did not survive the wire, which once read
+              // "null, null" (audit 2026-12-19b, A.17).
+              if (message.location case final GeoPoint at)
+                MapLink(
+                  label: l10n.openInGoogleMaps,
+                  url: mapDirectionsUrl(at),
+                ),
+            ],
+          ),
+        ),
       ],
     ),
     ChatMessageType.offerCard => Row(
@@ -410,14 +442,16 @@ class _ChatPhoto extends ConsumerWidget {
     } else {
       picture = placeholder(broken: bytes == null || bytes.hasError);
     }
+    final open = loaded == null ? null : () => showPhotoViewer(context, loaded);
     return Semantics(
       button: loaded != null,
       label: l10n.chatPhotoOpen,
+      onTap: open,
       excludeSemantics: true,
       child: InkWell(
         key: const ValueKey<String>('chat.photo'),
         borderRadius: BorderRadius.circular(SRadius.sm),
-        onTap: loaded == null ? null : () => showPhotoViewer(context, loaded),
+        onTap: open,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(SRadius.sm),
           child: SizedBox.square(dimension: _size, child: picture),

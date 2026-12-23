@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
@@ -23,10 +22,11 @@ class MeetEntryPage extends ConsumerWidget {
     final state = access.value;
     if (state != null && state.v5) {
       // Pushed from the errands home before the answer came: go (not push)
-      // into Meet, so the shell replaces this page.
+      // into Meet, so the shell replaces this page. A chat or a match held
+      // in [from] has no tabs, and opens over them.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
-        context.go(
+        ref.read(goOnProvider)(
           meetRedirect(AppRoutes.meet, state, from: from) ?? meetLanding(state),
         );
       });

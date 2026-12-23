@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_mobile/app/push_notifications.dart';
 import 'package:suskii_mobile/app/router.dart';
@@ -13,6 +14,7 @@ class FakeMessaging implements PushMessaging {
   Map<String, String>? launch;
   final refreshes = StreamController<String>.broadcast();
   final tapped = StreamController<Map<String, String>>.broadcast();
+  final arrived = StreamController<Map<String, String>>.broadcast();
 
   @override
   Future<bool> requestPermission() async {
@@ -37,6 +39,9 @@ class FakeMessaging implements PushMessaging {
 
   @override
   Stream<Map<String, String>> get taps => tapped.stream;
+
+  @override
+  Stream<Map<String, String>> get arrivals => arrived.stream;
 }
 
 const id = '6f1c2a9e-1b2c-4d3e-8f90-123456789abc';
@@ -108,9 +113,18 @@ void main() {
         routeForPushLink('/referrals', UserMode.customer),
         AppRoutes.customerReferrals,
       );
+      // A reply from support, and what staff decided about the account: each
+      // opens in the mode the person is in (V1).
+      for (final mode in UserMode.values) {
+        expect(routeForPushLink('/support/$id', mode), '/customer/support/$id');
+      }
       expect(
-        routeForPushLink('/support/$id', UserMode.customer),
-        '/customer/support/$id',
+        routeForPushLink('/account', UserMode.customer),
+        AppRoutes.customerProfile,
+      );
+      expect(
+        routeForPushLink('/account', UserMode.provider),
+        AppRoutes.providerProfile,
       );
       expect(
         routeForPushLink('/provider/jobs/$id', UserMode.provider),
@@ -139,6 +153,11 @@ void main() {
           routeForPushLink('/meet/likes?tab=requests', mode),
           AppRoutes.meetLikes,
         );
+        // A message request (meet_send_reach_request).
+        expect(
+          routeForPushLink('/meet/requests', mode),
+          AppRoutes.meetRequests,
+        );
         expect(
           routeForPushLink('/meet/statuses/$id', mode),
           '/meet/statuses/$id',
@@ -162,6 +181,31 @@ void main() {
         expect(routeForPushLink('/meet/chats', mode), AppRoutes.meet);
       }
     });
+
+    test(
+      'what only a provider can open is never the way in for a customer',
+      () {
+        // Followed in customer mode only when the app could not switch, because
+        // the person is not a provider (V6).
+        for (final (String link, String page) in <(String, String)>[
+          // Money a referral earned, or a payout account of theirs.
+          ('/earnings', AppRoutes.customerWallet),
+          ('/offers', AppRoutes.customerHome),
+          ('/business', AppRoutes.customerHome),
+          ('/provider/jobs/$id', AppRoutes.customerHome),
+          ('/provider/requests/$id', AppRoutes.customerHome),
+          // Being checked comes before being a provider.
+          ('/provider/documents', AppRoutes.providerKyc),
+        ]) {
+          expect(routeForPushLink(link, UserMode.customer), page, reason: link);
+        }
+        // What the server sends a provider for a new errand nearby.
+        expect(
+          routeForPushLink('/provider/requests/$id', UserMode.provider),
+          AppRoutes.providerFeed,
+        );
+      },
+    );
 
     test('a verification decision opens the provider checklist', () {
       // decide_kyc_step links to /verify, and the only steps a person can
@@ -245,6 +289,21 @@ void main() {
       await r.dispose();
     });
 
+    test('a failed registration does not lose the launch', () async {
+      messaging.launch = {'deep_link': '/jobs/$id'};
+      final r = PushRegistration(
+        messaging: messaging,
+        prefs: prefs,
+        register: (_, _) => throw const AppError(ErrorCodes.network),
+        navigate: navigated.add,
+      );
+      await expectLater(r.signedIn(), throwsA(isA<AppError>()));
+      expect(navigated, [
+        {'deep_link': '/jobs/$id'},
+      ]);
+      await r.dispose();
+    });
+
     test(
       'a launch is followed once, not again after signing out and in',
       () async {
@@ -267,6 +326,27 @@ void main() {
       messaging.tapped.add({'deep_link': '/earnings'});
       await Future<void>.delayed(Duration.zero);
       expect(navigated.single['deep_link'], '/earnings');
+      await r.dispose();
+    });
+
+    test('one that comes while the app is open is handed on once', () async {
+      final said = <Map<String, String>>[];
+      final r = PushRegistration(
+        messaging: messaging,
+        prefs: prefs,
+        register: (_, _) async {},
+        navigate: navigated.add,
+        announce: said.add,
+      );
+      await r.signedIn();
+      await r.signedOut();
+      await r.signedIn();
+      messaging.arrived.add({'kind': 'offer_received'});
+      await Future<void>.delayed(Duration.zero);
+      expect(said, [
+        {'kind': 'offer_received'},
+      ]);
+      expect(navigated, isEmpty);
       await r.dispose();
     });
 
