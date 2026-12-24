@@ -416,8 +416,12 @@ test.describe('console: what staff read and can press', () => {
     await expect(card.getByRole('button', { name: 'Copy: Mobile money number' })).toBeVisible();
     await expect(card.getByText(/Nobody has checked the name/)).toBeVisible();
 
+    // The first payout ever recorded had not been sent: the page was read as if it moved the money.
+    await expect(card.getByText(/^Suskii moves no money here\./)).toBeVisible();
     const sent = card.getByRole('button', { name: 'I have sent it' });
     await expect(sent).toBeDisabled();
+    await card.getByLabel(/Reference on the receipt/).fill('payment for errand');
+    await expect(card.getByText(/^This does not look like a number from a receipt\./)).toBeVisible();
     await card.getByLabel(/Reference on the receipt/).fill('0780000002');
     await expect(card.getByText(/This looks like the account number/)).toBeVisible();
     await card.getByLabel(/Reference on the receipt/).fill('MP261222.1100');
@@ -426,6 +430,9 @@ test.describe('console: what staff read and can press', () => {
     await expect(card.getByRole('alert')).toHaveText('Write only an amount, for example 100.');
     await expect(sent).toBeDisabled();
     await card.getByLabel(/Charge you paid/).fill('100');
+    // Everything is filled in, and it still waits for the tick.
+    await expect(sent).toBeDisabled();
+    await card.getByRole('checkbox', { name: /^RWF 4,500 has left our account\./ }).check();
     await sent.click();
     const confirm = page.getByRole('dialog', { name: 'Record this payment?' });
     await expect(confirm.getByText(/You sent RWF 4,500 to Aline Uwase, reference MP261222\.1100, and paid a charge of RWF 100/)).toBeVisible();
@@ -501,6 +508,8 @@ test.describe('console: what staff read and can press', () => {
     await expect(card.getByText(/^Ask Tomi Balogun first\. They took this on .* and may have sent it\.$/)).toBeVisible();
     await expect(card.getByRole('button', { name: 'Show the number' })).toHaveCount(0);
     await card.getByLabel(/Reference on the receipt/).fill('FT26356123');
+    await expect(card.getByRole('button', { name: 'I have sent it' })).toBeDisabled();
+    await card.getByRole('checkbox', { name: /^₦12,500\.00 has left our account\./ }).check();
     await card.getByRole('button', { name: 'I have sent it' }).click();
     await page.getByRole('dialog', { name: 'Record this payment?' }).getByRole('button', { name: 'Yes, it is sent' }).click();
     await enterCode(page);
