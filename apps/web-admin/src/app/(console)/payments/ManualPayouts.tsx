@@ -13,6 +13,7 @@ import {
   chargeMinor,
   cleanReference,
   looksLikeAccountNumber,
+  looksLikeWords,
   NAME_SEEN_MAX,
   NAME_SEEN_MIN,
   NOTE_MAX,
@@ -315,6 +316,7 @@ function RecordForm({
 }) {
   const [reference, setReference] = useState('');
   const [fee, setFee] = useState('');
+  const [sent, setSent] = useState(false);
   const exponent = exponentOf(payout.amount.currency);
   const feeMinor = chargeMinor(fee, exponent);
 
@@ -350,15 +352,31 @@ function RecordForm({
           {t.after.referenceIsNumber}
         </p>
       ) : null}
+      {looksLikeWords(reference) ? (
+        <p role="alert" className="text-body-small text-warning dark:text-warning-dark">
+          {t.after.referenceNoNumber}
+        </p>
+      ) : null}
       {feeMinor === null ? (
         <p role="alert" className={errorClass}>
           {fill(t.after.feeInvalid, { example: exponent === 0 ? '100' : '26.88' })}
         </p>
       ) : null}
+      <label className={`flex items-start gap-sm ${bodyClass}`}>
+        <input
+          type="checkbox"
+          checked={sent}
+          onChange={(e) => setSent(e.target.checked)}
+          className="mt-1"
+        />
+        {fill(t.after.sentTick, {
+          amount: formatMoney(payout.amount.amountMinor, payout.amount.currency),
+        })}
+      </label>
       <div className="flex flex-wrap gap-md">
         <button
           type="button"
-          disabled={!referenceOk(reference) || feeMinor === null}
+          disabled={!sent || !referenceOk(reference) || feeMinor === null}
           onClick={() => onOutcome('paid', cleanReference(reference), feeMinor ?? 0)}
           className={primaryButton}
         >
@@ -512,6 +530,9 @@ function PayoutCard({
         </p>
       ) : null}
 
+      {state === 'free' || state === 'mine' ? (
+        <p className="text-body-small text-warning dark:text-warning-dark">{t.movesNothing}</p>
+      ) : null}
       {state === 'free' ? (
         <div>
           <button

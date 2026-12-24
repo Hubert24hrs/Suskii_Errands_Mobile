@@ -1885,7 +1885,7 @@ const en = {
     byHand: {
       title: 'Pay providers by hand',
       intro:
-        "Flutterwave does not send money for us yet. Send each of these from the company's bank account or mobile money, then record it here. The one waiting longest is at the top.",
+        "Flutterwave does not send money for us yet, and this page does not send any either. Send each of these yourself from the company's bank account or mobile money, then record it here. The one waiting longest is at the top.",
       introOver:
         'New payouts go through Flutterwave again. Only the ones listed here, from before the change, are still paid by hand.',
       empty: 'Nobody is waiting to be paid.',
@@ -1917,6 +1917,8 @@ const en = {
         own_payout: 'This money is for you, so somebody else has to send it.',
       },
       takeCta: "I'm paying this now",
+      movesNothing:
+        'Suskii moves no money here. Send it yourself in the bank or mobile money app first. The buttons below only write down that you did.',
       mineSince: 'You are paying this since {time}.',
       takenBy: '{name} is paying this since {time}.',
       somebody: 'Somebody else',
@@ -1945,7 +1947,11 @@ const en = {
         unsure:
           'Not sure whether you sent it? Look in your bank or mobile money app first. Never send it twice.',
         reference: 'Reference on the receipt',
-        referenceHint: 'For mobile money this is the transaction ID. 4 to 100 characters.',
+        referenceHint:
+          'The number the bank gave this transfer: Session ID or Transaction No. For mobile money the transaction ID. 4 to 100 characters.',
+        referenceNoNumber:
+          'This does not look like a number from a receipt. Open the transfer in your bank or mobile money app and copy its Session ID or Transaction No.',
+        sentTick: '{amount} has left our account. I have seen it in the bank or mobile money app.',
         referenceIsNumber:
           'This looks like the account number. Write the reference from the receipt.',
         fee: 'Charge you paid for sending it',
