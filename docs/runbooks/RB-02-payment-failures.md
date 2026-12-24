@@ -29,7 +29,10 @@ role and `29_payments_test` asserts it. The only doors are `public.gateway_confi
 - Customers report paying and the job not starting.
 - `payment_pending` count climbing; the `payment-ttl` cron (`*/5 * * * *`) expiring more than it
   usually does.
-- `get_health()` shows `outbox_stuck` degraded, or `webhook_partition` unhealthy.
+- `get_health()` shows `outbox_stuck` degraded, or `webhook_partition` unhealthy. **It need not be about a
+  payment:** on 24 December 2026 one notice for the *email* channel, which nobody sends on production, was
+  tried eight times and kept it red until it was closed by hand. Look at `aggregate` and `event_type` of
+  the rows with eight attempts first. Since #280 such a notice is skipped instead.
 - `get_health()` shows `payment_exceptions` failing with `refunds_failed` or `refunds_held`, or the
   money alarm (`health?scope=money`) shows `refunds_waiting`: a customer is still owed a refund. See
   *A refund the gateway refused* and *A refund whose outcome is unknown* below.

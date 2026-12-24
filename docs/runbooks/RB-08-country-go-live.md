@@ -245,7 +245,7 @@ local staff with `propose_config_change('admin_user', …)` and the country in `
 | | |
 |---|---|
 | Applies to | **Not to production.** The owner's launch answers (2026-12-15) put production on a **new project built from the migrations**, and its users start fresh. That project already contains `20261215130000`, so every country is in the app from the start and nothing needs draining. This procedure is for **the live testers' backend** (`suskii-prod`, `slfbtdwzoijgzqszfufp`), which build 35 talks to. There Nigeria and Rwanda stay direct, with real direct jobs, **until launch day**. It also applies to **any other backend** that still has a direct country or an open direct job when `20261215130000` reaches it, staging included |
-| Last rehearsed | **Not yet rehearsed.** No step below has run anywhere. Rehearse it on staging **before** `feat/remove-direct-payment` is merged, because merging to `main` deploys to staging (below). To rehearse: put a country back to `direct`, make one direct job per open status, and run Phase A and the migration |
+| Last rehearsed | **Run for real on 24 December 2026**, lines e to h of *Phase B* between 17:00 and 18:44 UTC. The statements of lines e, f and h had been tried on staging the evening before, with their undo. What happened is in the *Rehearsal record* at the end. Phase A's 48 hours were not kept, by the owner's decision (OD-99): nothing was open there. *The older note:* Not yet rehearsed. No step below has run anywhere. Rehearse it on staging **before** `feat/remove-direct-payment` is merged, because merging to `main` deploys to staging (below). To rehearse: put a country back to `direct`, make one direct job per open status, and run Phase A and the migration |
 | Related | ADR-0051; HANDOVER §2 and §8; RB-13 (forced update); RB-14 (deploy); RB-15 (store release, declarations); `services/ai/README.md` (concierge eval gate); OD-12, OD-29, OD-33, OD-34, OD-72 |
 
 `20261215130000_remove_direct_payment` **refuses to run while a direct job is open**: one whose
@@ -350,6 +350,7 @@ backend, *the old backend* below, until line h.
   **State on 23 December:** the site went up at 13:14 UTC. Build 39, the store text, the forms and the
   reviewers' login went to Google at 17:13 and were approved by 17:29; they wait behind *Publish*. The
   deployed console still shows the old backend, and `web-customer` has not been built against production yet.
+  **Done on 24 December**, after *Publish*: the console at 19:00 UTC, behind Cloudflare Access as before.
 - **c. Somebody can pay providers in every open country** ([Rwanda below](#rwanda-on-the-day)):
   `payouts.by_hand` is on for the country, and the person who pays has opened *Payments* in the
   console (RB-04).
@@ -385,15 +386,20 @@ backend, *the old backend* below, until line h.
   child-safety report or a payout that waits on production reaches a person only through them, so Meet
   does not open and nothing is published before this has finished. **Tried on 23 December** without
   changing anything: `infra-prod` points at production, and the plan adds 11 parts, changes 2 and
-  replaces the 2 old checks. If the replacement of a check is refused, run *apply* again.
+  replaces the 2 old checks. If the replacement of a check is refused, run *apply* again. **Done on 24
+  December**, 17:07 UTC, in one run; at 17:24 all six checks had answers from production.
 - **f. Meet opens to everyone:** items 1, 6 and 7 of [its
   checklist](#opening-suskii-meet-to-everyone). What items 2 to 5 found is put right by now. Then its
-  paid plans, when their own list is complete.
+  paid plans, when their own list is complete. **Done on 24 December**, 17:12 and 17:13 UTC.
 - **g. Publish the app, and move the customer website to production with it** (step 6). Run step 1 once
-  more just before: it must still return no row.
+  more just before: it must still return no row. **Done on 24 December**: published 17:43 UTC, the website
+  at 17:52.
 - **h. The old backend asks for the update** (step 4), as soon as Google Play offers the new version to
   everybody and the customer website is on production. From then on its numbers are looked at once a
   day until it is deleted (OD-103; [*Who watches the old backend*](#who-watches-the-old-backend), item 4).
+  **Done on 24 December**, 18:44 UTC. Google Play's page showed the new version in both countries half an
+  hour after *Publish*. Read that page to its end (`</html>`): over a slow line it came cut off, and a
+  cut-off page looks like one without a version.
 - **i. The people on 1.5.0 get no email** (OD-98). The old version itself asks them to update, for 30
   days (line h).
 
@@ -869,3 +875,4 @@ in your country yet." (`20261222150500`; before it, neither app started for them
 | Date | Environment | What ran | Result |
 |---|---|---|---|
 | 2026-10-26 | **Staging** (`suskii-staging`) | One `DO` block that ends by raising its findings, so every write rolls back. A fake country `ZZ` inserted `disabled`, as a migration would; three temporary `super_admin`s (A proposes, B and C sign) with `aal2` and a TOTP `amr` entry; then: `live` straight away; cities and legal pages by insert; providers by proposal, first the development provider, then real ones; `beta`; `live`; back out to `beta` and `disabled` | Gaps at the start: all seven. `live` needs **2** signatures, `beta` and the backout **1** each. A reviewing their own change: `ERR_PERMISSION_DENIED`. The early `live` took B's signature, then C's hit `ERR_COUNTRY_PACK_INCOMPLETE`; the change stayed `pending` and the country `disabled`; C then rejected it. On the development provider the only gap left was `config.server.payment_providers.console_only`. A config proposal naming only `server` kept `client` (`accepted_id_types` still `["nin"]`): a proposal is a diff, as written. Then `ready`, `beta`, `live` (B again: refused as already signed; C with a TOTP ten minutes old: `ERR_REAUTH_REQUIRED`; C fresh: applied), and the backout to `disabled`. Version 7, six changes applied and one rejected, 58 audit rows. **Finding:** `countries.approved_by` was the proposer, A, on every step; fixed, and asserted in `36_admin_config_test` |
+| 2026-12-24 | **For real**: the previous backend and production | *Phase B*, lines e to h (UTC): 17:00 hiring stopped on the previous backend; 17:07 the alarms; 17:12 Meet, 17:13 its paid plans; 17:29 the payout of the first errand fell due; 17:43 *Publish*; 17:52 the customer website; 18:15 *Share live trip*; 18:44 the previous backend asks for the update; 19:00 the staff console on production | Everything held, and each step was read back before the next one. Four things to know next time. **(1)** Production's health check was red from 16:20 because of one notice that nobody can send (RB-02); it was closed by hand, with the owner's OK, and #280 repairs the cause. **(2)** The payout was recorded before the money had been sent, because the page was read as if its buttons moved it (RB-04, #281). The provider was the owner's own test account. **(3)** #281 was merged while its browser tests were red, and the deployment of the staff console was started with it. The deployment was cancelled before anybody approved it, and #282 repairs the tests. Read the checks in one step and merge in the next. **(4)** The internet at the owner's place was slow for some minutes: a cut-off page, or a command without an answer, says nothing about the system behind it |

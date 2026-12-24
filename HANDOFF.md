@@ -8064,3 +8064,30 @@ came out: a call whose page is left while it still connects goes on without a pa
 - **After *web-admin* points at production, the old backend has no console online any more.** One runs on the
   owner's PC for the thirty days (OD-103); they have signed in to it once.
 - **OD-105:** Resend stays on the free plan and becomes Pro when many people register.
+
+## 2026-12-24: 1.6.0 is public (Claude)
+
+**Published at 17:43 UTC**, in Nigeria and Rwanda, by the owner. The evening followed RB-08 *Phase B*, lines e
+to h, and each step was read back before the next one: the times are in RB-08's *Rehearsal record*. At the end
+all seven health checks were green and all six alarms had answers from production.
+
+**What came out on the way:**
+
+- **One notice held the health check red** (#280, live). The app and the website take a missing notice setting
+  for "on", and the first switch a person touches stores SMS and email as "on" too. Nobody sends notices that way on
+  production, so the worker tried eight times and left the event stuck. It now skips such a channel. The
+  other half belongs to the app and the website: store only what was chosen, and set the stored rows back
+  before SMS or email notices ever exist.
+- **The first payout was recorded before it was sent** (#281). The page is about real money and nothing on it
+  said that it moves none. It says so now, names the number to copy from the receipt, and waits for a tick.
+  The provider was the owner's own test account.
+- **#281 was merged while `web-smoke` was red. That was a mistake of mine.** The owner's yes was for "when
+  green". One command read the checks and merged, whatever they said; two browser tests in
+  `tests/web-smoke/admin-console.spec.ts` did not know the new tick, and I had only looked for tests in
+  `apps/web-admin/tests`. Nothing went online with it: the console's deployment was cancelled before anybody
+  approved it. #282 corrects the tests, with every check green and a new yes. **Read the checks in one step, and
+  merge in the next.** A change to a page of the console has its tests in both folders.
+
+**Where things run now:** everybody on production, the three websites included (the staff console since 19:00 UTC, behind Cloudflare Access). The previous backend asks for the
+update; its undo is a file on the owner's PC, tried on staging before. One errand was still waiting for offers
+there when it was switched.
