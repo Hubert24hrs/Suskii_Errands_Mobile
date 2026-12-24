@@ -84,7 +84,12 @@ class _CallPageState extends ConsumerState<CallPage> {
         widget.jobId,
         idempotencyKey: _callKey!,
       );
-      if (!mounted) return;
+      if (!mounted) {
+        // Left while it was still connecting, when there was no call to hang
+        // up yet. It would go on ringing, with the microphone on and no page.
+        unawaited(_adapter.endCall(session.sessionId));
+        return;
+      }
       _session = session;
       _events = _adapter.events(session.sessionId).listen((CallEvent event) {
         if (!mounted) return;
