@@ -141,4 +141,20 @@ export class ConsoleNotificationSender implements NotificationSender {
   }
 }
 
+/**
+ * The console senders a deployment starts with; a real sender replaces its channel's.
+ *
+ * In production only push gets one: it refuses there, so a deployment without FCM still fails
+ * loudly. SMS, email and WhatsApp have no vendor for notices yet, and both apps store SMS and email
+ * as on when somebody changes any other switch. A sender that refuses left every notice of a person
+ * with push off stuck after eight tries, and `outbox_stuck` red until somebody closed it by hand
+ * (24 December 2026). With no sender at all the worker records `no_sender_configured` and is done.
+ */
+export function consoleSenders(environment: string): Map<string, NotificationSender> {
+  const channels: readonly NotificationSender["channel"][] = environment === "production"
+    ? ["push"]
+    : ["push", "sms", "email", "whatsapp"];
+  return new Map(channels.map((channel) => [channel, new ConsoleNotificationSender(channel, environment)]));
+}
+
 export type SenderRegistry = ReadonlyMap<string, NotificationSender>;

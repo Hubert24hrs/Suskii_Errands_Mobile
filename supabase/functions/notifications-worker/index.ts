@@ -5,11 +5,7 @@ import { deploymentEnvironment } from "../_shared/environment.ts";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
-import {
-  ConsoleNotificationSender,
-  type NotificationSender,
-  type PushTarget,
-} from "../_shared/notifications/sender.ts";
+import { consoleSenders, type PushTarget } from "../_shared/notifications/sender.ts";
 import { FcmSender, parseServiceAccount } from "../_shared/notifications/fcm.ts";
 import { type ClaimedEvent, createNotificationsWorker } from "./handler.ts";
 
@@ -17,17 +13,13 @@ import { type ClaimedEvent, createNotificationsWorker } from "./handler.ts";
 // the `user` aggregate and sends what `private.notify` already decided to send.
 //
 // Push goes through FCM when `FCM_SERVICE_ACCOUNT_JSON` is set (Android; iOS waits on APNs and an
-// Apple account). Every other channel is still the console sender, which refuses to run in
-// production, so a deployment that never registered a real one fails loudly instead of quietly
-// dropping every job alert on the platform.
+// Apple account). Without it, push in production stays with the console sender, which refuses, so
+// that deployment fails loudly instead of quietly dropping every job alert on the platform. The
+// other channels have no sender in production yet: their notices are recorded as skipped.
 const environment = deploymentEnvironment(Deno.env.get("SUSKII_ENV"));
 const admin = createAdminClient();
 
-const senders = new Map<string, NotificationSender>(
-  (["push", "sms", "email", "whatsapp"] as const).map((
-    channel,
-  ) => [channel, new ConsoleNotificationSender(channel, environment)]),
-);
+const senders = consoleSenders(environment);
 const fcmServiceAccount = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
 if (fcmServiceAccount) {
   senders.set(

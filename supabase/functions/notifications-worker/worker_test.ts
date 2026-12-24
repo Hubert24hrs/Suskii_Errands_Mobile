@@ -1,6 +1,7 @@
 import { assertEquals } from "@std/assert";
 import {
   ConsoleNotificationSender,
+  consoleSenders,
   type NotificationMessage,
   type NotificationSender,
   payloadIsSafe,
@@ -163,6 +164,51 @@ Deno.test("the console sender refuses to run in production", async () => {
   const { deps: d, calls } = deps([notification(["push"])], { senders: senders("production") });
   await createNotificationsWorker(d)();
   assertEquals(calls[0], "push:failed:console:console_sender_disabled_in_production");
+});
+
+Deno.test("in production a person with push off is done after one try, not stuck", async () => {
+  // Both apps store sms and email as on when somebody turns push off; nothing sends either.
+  const { deps: d, calls } = deps([notification(["sms", "email"])], { senders: consoleSenders("production") });
+  const result = await createNotificationsWorker(d)();
+  assertEquals(calls, [
+    "sms:skipped:none:no_sender_configured",
+    "email:skipped:none:no_sender_configured",
+    "complete:1",
+  ]);
+  assertEquals(result.failed, 0);
+});
+
+Deno.test("in production somebody without the app is done after one try too", async () => {
+  const s = consoleSenders("production");
+  s.set("push", {
+    name: "fcm",
+    channel: "push",
+    send: () => Promise.resolve({ ok: false, provider: "fcm", reason: "no_registered_device" }),
+  });
+  const { deps: d, calls } = deps([notification(["push", "sms", "email"])], {
+    senders: s,
+    pushTargets: () => Promise.resolve([]),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, [
+    "push:skipped:fcm:no_registered_device",
+    "sms:skipped:none:no_sender_configured",
+    "email:skipped:none:no_sender_configured",
+    "complete:1",
+  ]);
+});
+
+Deno.test("in production a deployment without FCM still fails loudly", async () => {
+  const { deps: d, calls } = deps([notification(["push"])], { senders: consoleSenders("production") });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, [
+    "push:failed:console:console_sender_disabled_in_production",
+    "fail:1:ERR_NOTIFICATION_UNDELIVERED:true",
+  ]);
+});
+
+Deno.test("outside production every channel still has its console sender", () => {
+  assertEquals([...consoleSenders("staging").keys()], ["push", "sms", "email", "whatsapp"]);
 });
 
 Deno.test("another user event is completed, and said out loud", async () => {
