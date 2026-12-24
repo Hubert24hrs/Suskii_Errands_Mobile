@@ -37,6 +37,16 @@ export function referenceOk(text: string): boolean {
 }
 
 /**
+ * Whether what was typed is words, not a reference. The first payout ever recorded had none of the
+ * bank's number in it, because the money had not been sent (24 December 2026). Only a reason to
+ * warn, like the account number below: every receipt we know has five digits or more, but a payment
+ * that has been sent must always be recordable.
+ */
+export function looksLikeWords(text: string): boolean {
+  return referenceOk(text) && (text.match(/\d/g) ?? []).length < 5;
+}
+
+/**
  * Whether the reference typed in is really the account number, still on the clipboard from the copy
  * button. Only a reason to warn: a reference can look like this by chance, and a payment that has
  * been sent must always be recordable.

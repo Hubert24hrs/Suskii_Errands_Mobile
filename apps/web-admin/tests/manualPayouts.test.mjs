@@ -7,6 +7,7 @@ import {
   chargeMinor,
   cleanReference,
   looksLikeAccountNumber,
+  looksLikeWords,
   numberAtHome,
   payState,
   plainAmount,
@@ -195,6 +196,24 @@ test('the account number pasted as the reference is noticed, a real reference is
   const momo = { accountMasked: '********0002', rail: 'mobile_money' };
   assert.equal(looksLikeAccountNumber('0780000002', momo), true);
   assert.equal(looksLikeAccountNumber('250780000002', momo), true);
+});
+
+test('words instead of a receipt number are noticed, a real reference is not', () => {
+  assert.equal(looksLikeWords('payment for errand'), true);
+  assert.equal(looksLikeWords('sent 1350 today'), true);
+  assert.equal(looksLikeWords('FT26358ABCDE'), false);
+  assert.equal(looksLikeWords('000013261224183912000123456789'), false);
+  assert.equal(looksLikeWords('CI261224.1839.B12345'), false);
+  // Too short to record anyway: the button says so, not this.
+  assert.equal(looksLikeWords('ok'), false);
+});
+
+test('the page says that it moves no money, before and after', () => {
+  const words = dict.payments.byHand;
+  assert.match(words.intro, /this page does not send any/);
+  assert.match(words.movesNothing, /moves no money/);
+  assert.match(words.after.sentTick, /^\{amount\} has left our account\./);
+  assert.match(words.after.referenceHint, /Session ID/);
 });
 
 test('taking a payout says since when, and looking at an account does not', () => {
