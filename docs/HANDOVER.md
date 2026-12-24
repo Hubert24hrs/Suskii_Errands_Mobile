@@ -295,9 +295,11 @@ until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
    makes a new account that day. So staging sends none, and somebody looks at Resend's usage page
    during the day. The people on 1.5.0 get no email (OD-98). If it comes close to the
    limit shown there, change the plan to Pro on its billing page. Signing in with Google needs no
-   email. **Changed on 23 December (OD-104): everybody is told at once, so the owner changes the plan to
-   Pro in the afternoon before *Publish*.** On the free plan nobody could sign up with an email, or get a
-   new password, once the day's 100 emails were used.
+   email. **The plan stays the free one for now (OD-105, 24 December, instead of OD-104 the day before)
+   and becomes Pro when many people register.** Once the day's 100 emails are used, nobody can sign up
+   with an email or get a new password until midnight UTC. So count the day's emails from release day on,
+   and ask the owner at about 60. The message to new providers and customers says that "Continue with
+   Google" is the quickest way in.
 7. **Play's Data safety form says Yes to partial deletion**, because Meet opens with this release
    (`docs/store/play-data-safety.md`). Saved on 2026-12-23; it goes out with the release.
 8. **Meet**: RB-08, *Opening Suskii Meet to everyone*.

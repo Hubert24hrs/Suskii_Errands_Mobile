@@ -242,7 +242,7 @@ owner can answer. Each has a default in force today.
 | OD-80 | When in-app payment may start | Payment from 14 days after a notice to current users (terms decision D-O3, 2026-12-18) | **Answered 2026-12-21** (Resolved, below) | Owner | Before 1.6.0 is published | Release review 2026-12-21 |
 | OD-81 | What a provider must send to be verified | Since ADR-0062 (2026-12-20): the ID number, a photo of the document and a police clearance certificate, each checked by an officer. **No client records the `criminal_record_check` consent** that `submit_police_clearance` requires (found 2026-12-21; staging has never recorded one), so the police step could never be completed and nobody could be verified | **Answered 2026-12-21** (Resolved, below) | Owner | Before providers sign up on production | `20261012130000_sealed_pii.sql` (the consent check), `20261220160000_provider_verification_by_officer.sql` (the default steps) |
 
-## Raised while preparing build 39 (OD-82 to OD-104, 2026-12-22 and 2026-12-23)
+## Raised while preparing build 39 (OD-82 to OD-105, 2026-12-22 to 2026-12-24)
 
 | ID | Topic | Default we were building | Status | Owner | Needed by | Evidence |
 |---|---|---|---|---|---|---|
@@ -269,6 +269,7 @@ owner can answer. Each has a default in force today.
 | OD-102 | Whether the release waits for the first providers | Yes: a few approved providers in each open country first, or a customer's request gets no offer | **Answered 2026-12-23** (Resolved, below) | Owner | Before *Publish* | RB-08, *Phase B*, line d |
 | OD-103 | Who looks at the previous backend once nobody works there | Somebody, once more the day after line h | **Answered 2026-12-23** (Resolved, below) | Owner | Release day | RB-08, *Who watches the old backend* |
 | OD-104 | Which Resend plan sends the sign-up emails when everybody is told at once (replaces OD-88) | The free plan, changed when it comes close to its limit | **Answered 2026-12-23** (Resolved, below) | Owner | Before *Publish* | [Resend: quotas and limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits) [V], read 2026-12-22 |
+| OD-105 | Which Resend plan sends the sign-up emails from release day on (replaces OD-104) | The free plan, changed when it comes close to its limit | **Answered 2026-12-24** (Resolved, below) | Owner | Before *Publish* | [Resend: quotas and limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits) [V], read 2026-12-22 |
 
 ## Resolved
 
@@ -325,10 +326,11 @@ finished the same day (OD-04's top-up); OD-13's still waits on the identity vend
 | OD-102 | **No. The app is published on 24 December and everybody is told** (owner, 2026-12-23, who had been advised to have providers first). Nobody has signed up as a provider yet in either country. A request that nobody answers closes after 24 hours and says so, and nobody pays before accepting an offer | 2026-12-23 | RB-08, *Phase B*, line d: the applications are looked at several times a day. A new provider's way in was tried on a phone the same evening, and so was the alert for a new errand, which rings with the app closed (`docs/audit/AUDIT-2026-12-22.md`) |
 | OD-103 | **Its numbers are looked at once a day, for the 30 days it stays** (owner, 2026-12-23: "Yes, only numbers"). SOS alerts, support messages, reports, disputes and errands that are open there are counted. No name, address or message is read. When a number is not zero, the owner looks | 2026-12-23 | RB-08, *Who watches the old backend*, item 4 |
 | OD-104 | **Pro, from the afternoon of release day** (owner, 2026-12-23). It replaces OD-88: with everybody told at once (OD-102), the free plan's 100 emails a day could be used up on the first evening, and a sign-up by email cannot go on without its code | 2026-12-23 | The owner changes the plan on Resend's billing page before *Publish* (`docs/HANDOVER.md` section 8, item 6). No deploy is needed |
+| OD-105 | **The free plan for now, Pro when many people register** (owner, 2026-12-24). It replaces OD-104. The free plan sends 100 emails a day and 3,000 a month, staging included [V]. Once a day's emails are used, a sign-up by email gets no code until the next day (midnight UTC), and "Continue with Google" still works | 2026-12-24 | Nothing to deploy. From release day somebody counts the emails of the day, and at about 60 the owner is asked to change the plan (`docs/HANDOVER.md` section 8, item 6). Staging sends no email on release day |
 | OD-23, OD-56 | **What the app suggests as a price, for five services in Nigeria and in Rwanda** (owner, 2026-12-23, who chose the table as it stands in the country packs). A small errand reads NGN 1,500, 2,750 and 4,000, or RWF 1,000, 2,000 and 3,000, where the placeholders had made 25,500 "typical". They are hints [A]: no offer is refused because of them, and the hard maximums are still placeholders | 2026-12-23 | `20261223180000_price_hints_a_customer_can_use.sql`, `99_price_hints_test`; set on production by hand the same day at 17:16 UTC. The countries that are not open follow Nigeria's by the old factors. Once a service has fifty finished jobs in a city, its real prices take over (`price_bands`) |
 
 Still owed: **OD-24** (counsel signs the restricted list), **OD-18** (tax on referral payouts; referrals are off on production),
 the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, **OD-73** and **OD-76** (how long
 webhook events and dispute evidence are kept), and the remaining proposed rows, where silence means
 the default is built. OD-77 and OD-78 were answered on 2026-12-19, OD-79, OD-12, OD-80 and OD-81 on 2026-12-21, OD-82 to OD-90 on
-2026-12-22, OD-51 and OD-91 to OD-104 on 2026-12-23, with the suggested prices of OD-23 and OD-56.
+2026-12-22, OD-51 and OD-91 to OD-104 on 2026-12-23, with the suggested prices of OD-23 and OD-56, and OD-105 on 2026-12-24.

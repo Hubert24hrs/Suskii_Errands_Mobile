@@ -8050,3 +8050,17 @@ production with build 39 itself, also with the app closed. Nothing has to be rep
 commit of the release**: the staging app was some hours older than build 39, and one page had to be tried
 again. **Decisions OD-102 to OD-104:** the release does not wait for providers and everybody is told, the
 old backend's numbers are looked at once a day, and Resend goes to Pro before *Publish*.
+
+**24 December, before the release.** Calls between two devices were tried for the first time, in both
+directions, on production and on staging (`docs/audit/AUDIT-2026-12-22.md`, *Calls inside the app*). One fault
+came out: a call whose page is left while it still connects goes on without a page. It is repaired in #279 and
+**not in build 39**; merge it after *Publish*, and it is the reason for build 40.
+
+- **Nothing is uploaded to Google Play, not even for testers, while an approved release waits behind
+  *Publish*.** A new production release is only possible once the waiting one is out or thrown away, and an
+  upload sends every unsent change for review with it.
+- **"Please update" on the old backend can be undone.** The rehearsal on staging had shown that the undo did
+  not fit into one command; it does now, and the whole circle was run again.
+- **After *web-admin* points at production, the old backend has no console online any more.** One runs on the
+  owner's PC for the thirty days (OD-103); they have signed in to it once.
+- **OD-105:** Resend stays on the free plan and becomes Pro when many people register.
