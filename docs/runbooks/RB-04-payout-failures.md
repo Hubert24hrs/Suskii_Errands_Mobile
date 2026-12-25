@@ -390,11 +390,14 @@ waiting longest is at the top. For each one:
    console gives you (`SUSKII` and twelve characters): they tie the line on the statement to its payout.
 3. One payout is one transfer. Never put two together, never round, and never take the charge off the
    amount: the charge is ours.
-4. Say what happened:
+4. Say what happened. **The console moves no money.** Its buttons only write down what you did in the bank
+   or mobile money app: on 24 December 2026 the first payout of all was recorded as sent before anybody
+   had sent it. The page now says so, and *I have sent it* waits for a tick that the amount has left the
+   account (#281).
 
    | Button | When | What follows |
    |---|---|---|
-   | **I have sent it** | The money has left the account. Give the reference from the receipt and the charge | The provider reads that they have been paid |
+   | **I have sent it** | The money has left the account. Give the number the bank gave this transfer (*Session ID* or *Transaction No.*; for mobile money the transaction ID) and the charge | The provider reads that they have been paid |
    | **I did not send it** | Nothing left the account. Say why | It is back on the list for anybody |
    | **Wrong account, or another name** | The bank refused the account, or shows somebody else's name, and nothing was sent | The provider is asked for another account, and is paid only after they have changed it |
 

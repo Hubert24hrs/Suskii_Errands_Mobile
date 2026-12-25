@@ -8042,3 +8042,52 @@ fallback. **When a prompt grows, look at `ai.limits.concierge` too**, and run th
 
 **Decisions of the evening:** OD-98 to OD-101. **Not tried with real money:** a card, USSD, a refund, and any
 payment in Rwanda. **Not tried at all on production:** a call between two phones, *Restore purchases*.
+
+**Later the same evening.** The provider's side went through on a phone, on staging: a whole errand with the
+customer on the website, a withdrawal, and a new provider's way in. The alert for a new errand rang on
+production with build 39 itself, also with the app closed. Nothing has to be repaired before the release
+(`docs/audit/AUDIT-2026-12-22.md`). **Before a test on a phone, compare the commit of the app on it with the
+commit of the release**: the staging app was some hours older than build 39, and one page had to be tried
+again. **Decisions OD-102 to OD-104:** the release does not wait for providers and everybody is told, the
+old backend's numbers are looked at once a day, and Resend goes to Pro before *Publish*.
+
+**24 December, before the release.** Calls between two devices were tried for the first time, in both
+directions, on production and on staging (`docs/audit/AUDIT-2026-12-22.md`, *Calls inside the app*). One fault
+came out: a call whose page is left while it still connects goes on without a page. It is repaired in #279 and
+**not in build 39**; merge it after *Publish*, and it is the reason for build 40.
+
+- **Nothing is uploaded to Google Play, not even for testers, while an approved release waits behind
+  *Publish*.** A new production release is only possible once the waiting one is out or thrown away, and an
+  upload sends every unsent change for review with it.
+- **"Please update" on the old backend can be undone.** The rehearsal on staging had shown that the undo did
+  not fit into one command; it does now, and the whole circle was run again.
+- **After *web-admin* points at production, the old backend has no console online any more.** One runs on the
+  owner's PC for the thirty days (OD-103); they have signed in to it once.
+- **OD-105:** Resend stays on the free plan and becomes Pro when many people register.
+
+## 2026-12-24: 1.6.0 is public (Claude)
+
+**Published at 17:43 UTC**, in Nigeria and Rwanda, by the owner. The evening followed RB-08 *Phase B*, lines e
+to h, and each step was read back before the next one: the times are in RB-08's *Rehearsal record*. At the end
+all seven health checks were green and all six alarms had answers from production.
+
+**What came out on the way:**
+
+- **One notice held the health check red** (#280, live). The app and the website take a missing notice setting
+  for "on", and the first switch a person touches stores SMS and email as "on" too. Nobody sends notices that way on
+  production, so the worker tried eight times and left the event stuck. It now skips such a channel. The
+  other half belongs to the app and the website: store only what was chosen, and set the stored rows back
+  before SMS or email notices ever exist.
+- **The first payout was recorded before it was sent** (#281). The page is about real money and nothing on it
+  said that it moves none. It says so now, names the number to copy from the receipt, and waits for a tick.
+  The provider was the owner's own test account.
+- **#281 was merged while `web-smoke` was red. That was a mistake of mine.** The owner's yes was for "when
+  green". One command read the checks and merged, whatever they said; two browser tests in
+  `tests/web-smoke/admin-console.spec.ts` did not know the new tick, and I had only looked for tests in
+  `apps/web-admin/tests`. Nothing went online with it: the console's deployment was cancelled before anybody
+  approved it. #282 corrects the tests, with every check green and a new yes. **Read the checks in one step, and
+  merge in the next.** A change to a page of the console has its tests in both folders.
+
+**Where things run now:** everybody on production, the three websites included (the staff console since 19:00 UTC, behind Cloudflare Access). The previous backend asks for the
+update; its undo is a file on the owner's PC, tried on staging before. One errand was still waiting for offers
+there when it was switched.
