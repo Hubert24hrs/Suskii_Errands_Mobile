@@ -147,7 +147,7 @@ Case 3 below has a day, because it closes by itself as a rule. The alarm says ho
 currency and how old the oldest is, and names nobody: open *Finance*, *Payment exceptions*. It clears when
 the row is closed, so return the money first and close the row afterwards. **Do that the same day.** While a
 row is open the money alarm is already on, and a payout or a refund that gets stuck meanwhile sends no email of
-its own (RB-01). The same payment reported again
+its own: it only stands in the next day's reminder (RB-01). The same payment reported again
 does not open a closed row; one reported with a new reason does. `ops.unbooked_payment_alarm_hours` in
 `remote_config` changes the hour, and 0 turns the check off. An `unknown_reference` may be a payment on the
 company's Flutterwave account that has nothing to do with Suskii: find out whose it is before anything goes
@@ -170,8 +170,8 @@ means one of four cases:
    resolved automatically once a later report names the charge and the refund is made, so finance
    must not return that money by hand;
 4. a payment already refunded that is paid again. The row names no charge, and one payment can cause it
-   too: refunded after a cancellation, and only then reported to us (again). Here as well, return money
-   only if Flutterwave shows a second successful payment that has not gone back.
+   too: refunded, after a dispute for example, and only then reported to us (again). Here as well, return
+   money only if Flutterwave shows a second successful payment that has not gone back.
 
 The exceptions table is UNIQUE on (gateway, reference, kind), so a further distinct charge on the
 same reference writes no new row: check the gateway's dashboard for the reference too.
