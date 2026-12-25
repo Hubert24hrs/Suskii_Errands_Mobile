@@ -44,10 +44,19 @@ class LiveKitCallRoom implements CallRoom {
 
   @override
   Future<void> disconnect() async {
-    await _room.disconnect();
-    await _listener.dispose();
-    await _remote.close();
-    await _disconnected.close();
+    try {
+      // Without a connection the library waits ten seconds for its own goodbye
+      // and throws. With one it waits as long for the server's, and the
+      // microphone stays open meanwhile.
+      if (_room.connectionState != lk.ConnectionState.disconnected) {
+        await _room.disconnect().timeout(const Duration(seconds: 3));
+      }
+    } finally {
+      await _listener.dispose();
+      await _room.dispose();
+      await _remote.close();
+      await _disconnected.close();
+    }
   }
 
   @override
@@ -110,6 +119,11 @@ class LiveKitCallAdapter implements CallAdapter {
     return key;
   }
 
+  /// Whether [error] says the phone gave no microphone. Android answers with
+  /// plain text naming the browser call it stands for.
+  static bool _noMicrophone(Object error) =>
+      error is lk.TrackCreateException || '$error'.contains('getUserMedia');
+
   @override
   Future<CallSession> startCall(
     String jobId, {
@@ -137,11 +151,27 @@ class LiveKitCallAdapter implements CallAdapter {
           }
         }),
       )
-      ..add(room.disconnected.listen((_) => unawaited(endCall(callId))));
+      ..add(
+        room.disconnected.listen((_) {
+          // Until the room is joined this only says that one server refused,
+          // and the library may be trying the next. If none takes the call,
+          // connect throws.
+          if (call.joined) unawaited(endCall(callId));
+        }),
+      );
 
     try {
       await room.connect(answer['url'] as String, answer['token'] as String);
-      await room.setMicrophoneEnabled(enabled: true);
+      call.joined = true;
+      try {
+        await room.setMicrophoneEnabled(enabled: true);
+      } on Object catch (error) {
+        // Said as "something went wrong", nobody found the way out. The same
+        // step also publishes the sound, and a weak network is no reason to
+        // send somebody to the phone's settings.
+        if (!_noMicrophone(error)) rethrow;
+        throw const AppError(ErrorCodes.microphoneUnavailable);
+      }
     } on Object {
       await _finish(call, failed: true);
       // The caller's next attempt has to be a call of its own. Whoever was
@@ -222,6 +252,7 @@ class _LiveCall {
   final List<StreamSubscription<Object?>> subscriptions =
       <StreamSubscription<Object?>>[];
   Timer? ring;
+  bool joined = false;
   bool finished = false;
 
   void emit(CallState state) {

@@ -172,6 +172,34 @@ UserMode? _sideOf(String? link) =>
       _ => null,
     };
 
+/// The errand a job alert rang for (`/provider/requests/<id>`), or null.
+String? _alertedErrand(String? link) =>
+    switch (Uri.tryParse(link ?? '')?.pathSegments) {
+      ['provider', 'requests', final String id]
+          when RegExp(r'^[0-9a-fA-F-]{8,64}$').hasMatch(id) =>
+        id,
+      _ => null,
+    };
+
+/// The errand of the job alert just tapped, until the provider's list has
+/// opened it (provider_feed_page.dart).
+final alertedErrandProvider = NotifierProvider<AlertedErrand, String?>(
+  AlertedErrand.new,
+);
+
+class AlertedErrand extends Notifier<String?> {
+  @override
+  String? build() {
+    // The alert was meant for whoever was signed in.
+    ref.watch(sessionUserIdProvider);
+    return null;
+  }
+
+  void open(String errandId) => state = errandId;
+
+  void done() => state = null;
+}
+
 /// The app route for a server deep link (`private.notify`'s `p_deep_link`).
 /// Server links name the thing (`/jobs/<request id>`), not a screen, so the
 /// same push opens the customer or the provider view by the current mode.
@@ -408,6 +436,13 @@ class _PushTaps {
       _ref.read(modeControllerProvider),
       requestId: data['request_id'],
     );
+    final errand = _alertedErrand(link);
+    if (errand != null && route == AppRoutes.providerFeed) {
+      // The list on the phone can be older than the alert.
+      _ref
+        ..invalidate(nearbyRequestsProvider)
+        ..read(alertedErrandProvider.notifier).open(errand);
+    }
     if (_isOpen(route)) return;
     // A tap on one of the app's own notifications is the app's navigation:
     // a call notification answers the call (see InAppLaunch).

@@ -4518,8 +4518,8 @@ class MockSettingsRepository extends _MockRepo implements SettingsRepository {
 
   static const NotificationPreferences _defaultPrefs = NotificationPreferences(
     push: true,
-    sms: true,
-    email: true,
+    sms: false,
+    email: false,
     marketing: false,
   );
 

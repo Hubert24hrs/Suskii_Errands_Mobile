@@ -11,6 +11,7 @@ import 'package:suskii_mobile/app/meet_providers.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/push_notifications.dart';
 import 'package:suskii_mobile/app/router.dart';
+import 'package:suskii_mobile/features/provider/feed_request_sheet.dart';
 
 import '../support/harness.dart';
 
@@ -131,6 +132,43 @@ void main() {
       app.container.read(routerProvider).go(AppRoutes.customerHome);
       await settle(tester);
     }
+    await app.dispose(tester);
+  });
+
+  // The alert rang for one errand and opened the whole dashboard, where the
+  // provider had to find it again further down (2026-12-23).
+  testWidgets('a job alert opens the errand it rang for, once', (tester) async {
+    final app = await open(tester);
+    app.database.requests[_job] = app.database.requests['req-feed-1']!.copyWith(
+      id: _job,
+    );
+    await tap(tester, app, '/provider/requests/$_job');
+    expect(path(app), AppRoutes.providerFeed);
+    final sheet = tester.widget<FeedRequestSheet>(
+      find.byType(FeedRequestSheet),
+    );
+    expect(sheet.job.id, _job);
+
+    Navigator.of(tester.element(find.byType(FeedRequestSheet))).pop();
+    await settle(tester);
+    app.container.invalidate(nearbyRequestsProvider);
+    await settle(tester);
+    expect(find.byType(FeedRequestSheet), findsNothing);
+
+    // The same alert again, with the list already on the screen.
+    await tap(tester, app, '/provider/requests/$_job');
+    expect(find.byType(FeedRequestSheet), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('and says so when it is not in the list any more', (
+    tester,
+  ) async {
+    final app = await open(tester);
+    await tap(tester, app, '/provider/requests/$_job');
+    expect(path(app), AppRoutes.providerFeed);
+    expect(find.byType(FeedRequestSheet), findsNothing);
+    expect(find.text(l10n.alertedErrandGone), findsOneWidget);
     await app.dispose(tester);
   });
 

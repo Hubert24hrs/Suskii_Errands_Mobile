@@ -15,8 +15,13 @@ signs in or out or changes country, so a phone left open can go on showing the f
 The website asks on every page that uses one. App 1.5.0 and older hide nothing.
 
 Three switches change nothing on any device yet: `concierge.voice`, `calls.pstn_fallback` and
-`kyc.verification_entry`. **Nor does a forced update**: the app and the website receive
-`min_supported_app_version`, and neither has a screen that asks for the update (HANDOFF part 19, X.2).
+`kyc.verification_entry`. **Nor does raising `min_supported_app_version`**: the app and the website
+receive it, and no build compares it with its own version (HANDOFF part 19, X.2). What does make the app
+ask for the update is `get_bootstrap` answering `ERR_FORCE_UPDATE_REQUIRED` (RB-08, *The backends*).
+**That is for a backend that is being retired, never for the one people use:** it turns away every
+version, the newest one and the website included. From 1.6.1 it opens the page *Update Suskii* at once, with
+a button to Google Play. 1.5.0 and 1.6.0 say "Please update the app to continue" after about 45 seconds,
+with *Retry* as the only button.
 
 So a bad release is stopped by halting its rollout in the store (RB-15). A feature that has to stop on
 every phone at once is stopped on the server: `concierge.text`, `meet.v5` and the switches of Meet's
@@ -27,8 +32,8 @@ Re-checked on the `feat/remove-direct-payment` branch: both clients parse `min_s
 out of bootstrap, but no screen in `apps/mobile` or `apps/web-customer` acts on it. Build 35, the one
 live on Play, cannot pay in the app, and no build before that change can file a goods receipt, so after
 the cut-over their users must update. Raising the minimum version (step 3 below) is part of RB-08
-*Cut-over from direct to in-app*. It does nothing on a phone until a build with a blocking update
-screen (PRD SH-35, HANDOFF part 19 X.2) is in users' hands. Ship that screen in a build **before**
+*Cut-over from direct to in-app*. It does nothing on a phone until a build that compares the number with
+its own version (PRD SH-35, HANDOFF part 19 X.2) is in users' hands. Ship that in a build **before**
 the cut-over release if the cut-over is to rely on it. Until then: a store update, a push or email,
 and support. The same switch later retires the four `jobs` direct columns (ADR-0051 D1). Their
 contract migration may run only once `min_supported_app_version` is above every build that selects
@@ -40,7 +45,7 @@ them. Not rehearsed for this use.
 |---|---|---|---|
 | **Feature flag** (on/off, % rollout, per country) | `public.feature_flags` (`key`, `country_code` NULL = global, `enabled`, `rollout_pct`, `client_visible`) | `get_bootstrap()` → `feature_flags` | On the app's **next bootstrap**: when it next starts, or when somebody signs in or out or changes country. Coming back to an open app does not ask again. The website asks on every page that uses a switch. Server-side checks that read the flag take effect immediately |
 | **Remote config** (values) | `public.remote_config` (`key`, `country_code`, `value`, `client_visible`) | `get_bootstrap()` → `remote_config`, `min_supported_app_version` | Same |
-| **Forced update** | `remote_config` key `min_supported_app_version` = `{"android": "x.y.z", "ios": "x.y.z", "web": "x.y.z"}` | Bootstrap → blocking update screen (PRD SH-35), which **no build has yet** | Nothing changes on a device until one has |
+| **Forced update** | `remote_config` key `min_supported_app_version` = `{"android": "x.y.z", "ios": "x.y.z", "web": "x.y.z"}` | Bootstrap → blocking update screen (PRD SH-35). From 1.6.1 the app has the screen, and **no build compares the number yet** | Nothing changes on a device until one does |
 | **Country off** | `public.countries.status` | Bootstrap countries list; Before User Created Hook refuses phone sign-ups for non-live/beta countries | Immediately for sign-ups; next bootstrap for apps |
 
 A country row overrides the global row for the same key. Every change to these tables is written to the hash-chained `audit.log` by trigger, with the before and after values.
@@ -61,7 +66,7 @@ A country row overrides the global row for the same key. Every change to these t
 | `meet.discovery`, `meet.nearby`, `meet.chat`, `meet.statuses`, `meet.games`, `meet.photo_verification` | flags; each also needs `meet.v5` | **Enforced on the server**, that one part of Meet only | One part is misused or broken and the rest can stay |
 | `meet.vip` | flag; no row until it is first switched on | The page that sells plans is hidden. A plan somebody has bought goes on (RB-20) | Problems with the store or with prices |
 | `calls.pstn_fallback` | flag | Nothing: no build and no website reads it, and there is no masked phone call to fall back to yet | Telephony vendor problems or cost, once a number provider is contracted |
-| `min_supported_app_version` | remote config | Nothing yet: meant to block versions below it, but no build has the screen that asks for the update | Broken or insecure app release, once a build with that screen is in users' hands. Until then RB-15 |
+| `min_supported_app_version` | remote config | Nothing yet: meant to block versions below it, but no build compares it with its own version, 1.6.1 included | Broken or insecure app release, once a build that compares it is in users' hands. Until then RB-15 |
 | `ops.outbox_max_age_seconds` | remote config (server only) | Health outbox check skipped when absent | Health tuning |
 | `kyc.verification_entry` | flag | Nothing: no build and no website reads it. Meant to show "temporarily unavailable" in place of the way into verification | Identity vendor outage (RB-05), once a build reads it |
 

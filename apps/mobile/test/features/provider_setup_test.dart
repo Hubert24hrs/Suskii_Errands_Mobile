@@ -203,6 +203,47 @@ void main() {
     await app.dispose(tester);
   });
 
+  // "Verification in progress" for somebody nobody was checking, and the tap
+  // led back to the form they had filled in already (2026-12-25).
+  testWidgets('the profile leads from there to the documents', (tester) async {
+    final app = await signedIn(tester);
+    final db = app.database;
+    final me = app.behavior.currentUserId;
+    final status = find.widgetWithText(ListTile, l10n.providerStatusLabel);
+    for (final (ProviderStatus stand, String words, String page)
+        in <(ProviderStatus, String, String)>[
+          (
+            ProviderStatus.notRegistered,
+            l10n.providerStatusNotRegistered,
+            AppRoutes.providerOnboarding,
+          ),
+          (
+            ProviderStatus.pendingVerification,
+            l10n.providerStatusPendingVerification,
+            AppRoutes.providerKyc,
+          ),
+        ]) {
+      db.users[me] = db.users[me]!.copyWith(
+        providerVerification: VerificationStatus.unverified,
+        providerStatus: stand,
+      );
+      app.container.invalidate(bootstrapProvider);
+      await settle(tester);
+      await goTo(tester, app, AppRoutes.customerProfile);
+      expect(
+        find.descendant(of: status, matching: find.text(words)),
+        findsOneWidget,
+      );
+      await tapOn(tester, status);
+      expect(
+        app.container.read(routerProvider).state.uri.path,
+        page,
+        reason: stand.name,
+      );
+    }
+    await app.dispose(tester);
+  });
+
   // Signing up with an email never asked for a name, so a customer read "You're
   // negotiating with ." and an offer card with nobody on it.
   testWidgets('somebody without a name gives one before they can go on', (

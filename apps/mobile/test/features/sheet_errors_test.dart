@@ -105,7 +105,7 @@ void main() {
             builder: (_) => const AddPayoutAccountSheet(countryCode: 'NG'),
           ),
           fields: <String, String>{
-            l10n.payoutAccountNumberLabel: '0123456789',
+            l10n.payoutAccountNumberLabel: '0123456780',
             l10n.payoutHolderNameLabel: 'Adaeze Obi',
           },
           submit: l10n.payoutAddCta,
@@ -156,11 +156,53 @@ void main() {
     await settle(tester);
   }
 
+  /// The bank is the person's own choice, so the payout sheet names none.
+  Future<void> chooseBank(WidgetTester tester) async {
+    final box = find.byKey(const Key('payout-institution'));
+    if (box.evaluate().isEmpty) return;
+    await tester.ensureVisible(box);
+    await tester.tap(box);
+    await settle(tester);
+    await tester.tap(find.text('GTBank').last);
+    await settle(tester);
+  }
+
+  testWidgets('a payout account waits for a bank the person chose', (
+    tester,
+  ) async {
+    final app = await provider(tester);
+    unawaited(
+      showModalBottomSheet<bool>(
+        context: page(tester),
+        isScrollControlled: true,
+        builder: (_) => const AddPayoutAccountSheet(countryCode: 'NG'),
+      ),
+    );
+    await settle(tester);
+    expect(onSheet(find.text(l10n.payoutChooseBank)), findsOneWidget);
+    await enterInto(tester, l10n.payoutAccountNumberLabel, '0123456780');
+    await enterInto(tester, l10n.payoutHolderNameLabel, 'Adaeze Obi');
+
+    app.behavior.failNextCalls = 1;
+    await send(tester, l10n.payoutAddCta);
+    expect(app.behavior.failNextCalls, 1, reason: 'the server was not asked');
+    // The hint inside the box and the reason under it.
+    expect(onSheet(find.text(l10n.payoutChooseBank)), findsNWidgets(2));
+
+    app.behavior.failNextCalls = 0;
+    await chooseBank(tester);
+    expect(onSheet(find.text(l10n.payoutChooseBank)), findsNothing);
+    await send(tester, l10n.payoutAddCta);
+    expect(find.text(l10n.payoutAdded), findsOneWidget);
+    await app.dispose(tester);
+  });
+
   for (final MapEntry(key: name, value: form) in sheets.entries) {
     testWidgets('$name that is refused says so on its sheet', (tester) async {
       final app = await provider(tester);
       form.open(page(tester), app);
       await settle(tester);
+      await chooseBank(tester);
       for (final MapEntry(key: label, value: text) in form.fields.entries) {
         await enterInto(tester, label, text);
       }
@@ -192,6 +234,7 @@ void main() {
       form.open(page(tester), app);
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
       await settle(tester);
+      await chooseBank(tester);
       for (final MapEntry(key: label, value: text) in form.fields.entries) {
         await enterInto(tester, label, text);
       }

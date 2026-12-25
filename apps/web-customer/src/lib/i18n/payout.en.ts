@@ -32,6 +32,8 @@ const payoutEn = {
   railMobileMoney: 'Mobile money',
   institutionBank: 'Bank',
   institutionOperator: 'Mobile money provider',
+  chooseBank: 'Choose your bank',
+  chooseOperator: 'Choose your mobile money provider',
   accountNumberLabel: 'Account number',
   mobileNumberLabel: 'Mobile money number',
   accountNumberHintNg: '10 digits',

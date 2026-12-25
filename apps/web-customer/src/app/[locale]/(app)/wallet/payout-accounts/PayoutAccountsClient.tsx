@@ -302,7 +302,10 @@ function AddPayoutAccountForm({
   const rails = new Set<PayoutRail>(all.map((i) => i.rail));
   const currentRail: PayoutRail = rail !== null && rails.has(rail) ? rail : all[0].rail;
   const options = all.filter((i) => i.rail === currentRail);
-  const institution: PayoutInstitution = options.find((i) => i.code === institutionCode) ?? options[0];
+  // Nobody's bank is guessed: the first in the list was saved for whoever overlooked the box, and
+  // their money would have gone there. One choice only is no guess.
+  const institution: PayoutInstitution | undefined =
+    options.find((i) => i.code === institutionCode) ?? (options.length === 1 ? options[0] : undefined);
   const mobile = currentRail === 'mobile_money';
   const numberOk =
     canonicalPayoutAccountNumber({ countryCode, rail: currentRail, input: number }) !== null;
@@ -318,7 +321,7 @@ function AddPayoutAccountForm({
 
   const submit = async () => {
     setSubmitted(true);
-    if (!numberOk || !holderOk) return;
+    if (!institution || !numberOk || !holderOk) return;
     const key = addKey ?? newIdempotencyKey();
     setAddKey(key);
     setBusy(true);
@@ -397,8 +400,9 @@ function AddPayoutAccountForm({
           {mobile ? t.institutionOperator : t.institutionBank}
         </span>
         <select
-          value={institution.code}
+          value={institution?.code ?? ''}
           disabled={busy}
+          aria-invalid={submitted && !institution}
           onChange={(e) => {
             setInstitutionCode(e.target.value);
             changed();
@@ -406,12 +410,22 @@ function AddPayoutAccountForm({
           className={fieldClass}
           data-testid="payout-institution"
         >
+          {institution ? null : (
+            <option value="" disabled>
+              {mobile ? t.chooseOperator : t.chooseBank}
+            </option>
+          )}
           {options.map((i) => (
             <option key={i.code} value={i.code}>
               {i.name}
             </option>
           ))}
         </select>
+        {submitted && !institution ? (
+          <span className="text-body-small text-error dark:text-error-dark">
+            {mobile ? t.chooseOperator : t.chooseBank}
+          </span>
+        ) : null}
       </label>
 
       <label className="flex flex-col gap-xs">

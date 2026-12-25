@@ -699,7 +699,7 @@ export class MockSettingsRepository extends MockRepo {
   }
 
   private defaultPrefs(): NotificationPreferences {
-    return { push: true, sms: true, email: true, marketing: false };
+    return { push: true, sms: false, email: false, marketing: false };
   }
 
   async getNotificationPreferences(): Promise<NotificationPreferences> {

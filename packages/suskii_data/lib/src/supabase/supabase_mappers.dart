@@ -1296,8 +1296,11 @@ String? quietMinutesToWire(int? minutes) {
 
 /// Composes the flat domain preferences from `notification_preferences`
 /// rows: push/sms/email read the (channel, 'transactional') rows, marketing
-/// reads the ('push', 'marketing') row. Missing rows default to enabled
-/// (matching the mock defaults); quiet hours come from any row that has them.
+/// reads the ('push', 'marketing') row. Without a row the server sends pushes
+/// and nothing else, and nobody has agreed to offers: only push reads "on".
+/// Whatever reads "on" here is stored with the first change to any switch, so
+/// it must be true before anybody chose. Quiet hours come from any row that
+/// has them.
 NotificationPreferences notificationPreferencesFromRows(
   List<Map<String, dynamic>> rows,
 ) {
@@ -1307,7 +1310,7 @@ NotificationPreferences notificationPreferencesFromRows(
         return row['enabled'] as bool? ?? true;
       }
     }
-    return true;
+    return channel == 'push' && category != 'marketing';
   }
 
   int? quietStart;

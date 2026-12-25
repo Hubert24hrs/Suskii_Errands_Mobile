@@ -1,0 +1,7 @@
+What's new
+- Tap a new errand alert and that errand opens
+- Leaving a call while it connects now ends it, and Suskii tells you when it can't use the microphone
+- Choose your bank yourself when you add a payout account
+- Providers: your list now reaches errands up to 30 km away, and your profile says when your verification isn't finished
+
+Coming from version 1.5? Suskii has moved: please create your account again. Old activity does not carry over

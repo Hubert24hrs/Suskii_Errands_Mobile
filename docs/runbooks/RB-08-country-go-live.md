@@ -274,8 +274,8 @@ release day.
 
 **Known gap: there is no update prompt yet.** Neither app reads `min_supported_app_version` (RB-13).
 Build 35, the one live on Play, predates the in-app checkout (#164, 2026-12-09) and cannot pay in the
-app. No build before this change can file a float receipt. Until a build that shows a blocking update
-screen is in users' hands, step 6 below changes nothing on their phones. Plan for a store update, a push
+app. No build before this change can file a float receipt. Until a build that compares the number with its
+own version is in users' hands, step 6 below changes nothing on their phones. Plan for a store update, a push
 or email to active users, and support. Do not assume the forced update works.
 
 ### Phase A: stop new direct hires and drain (start at least 48 hours ahead)
@@ -513,8 +513,8 @@ Ask Suskii is not in the order. It goes on when the steps in RB-11 are done, bef
    - **Then the app and the customer website together** (line g). Publish the new build (RB-15) and run
      `web-deploy` for `web-customer`: from here on people make their accounts on production. When
      Google Play offers the build to everybody, raise `min_supported_app_version` to it (RB-13), never
-     above a version that is available in the stores. See the known gap above: until the update screen
-     exists, tell users to update.
+     above a version that is available in the stores. See the known gap above: until a build compares
+     the number with its own version, tell users to update.
    - **No email to the people on 1.5.0** (OD-98, 2026-12-23). Their old version asks for the update, and
      the new one's sign-in page says, after a password has failed, that an old account does not work
      there. So support will be asked, and answers that **people create their account again**. The words

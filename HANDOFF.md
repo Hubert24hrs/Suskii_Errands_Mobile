@@ -8091,3 +8091,44 @@ all seven health checks were green and all six alarms had answers from productio
 **Where things run now:** everybody on production, the three websites included (the staff console since 19:00 UTC, behind Cloudflare Access). The previous backend asks for the
 update; its undo is a file on the owner's PC, tried on staging before. One errand was still waiting for offers
 there when it was switched.
+
+## 2026-12-25: version 1.6.1 (Claude)
+
+**#278 (the papers) and #279 (a call left while it connects) are on `main` since 09:05 UTC**, on the owner's OK, and
+all four checks of `c5a3d32c` are green. The ₦1,350 of the first job was sent by hand and arrived, by the owner's word. A
+scheduled task on the owner's PC looks at the previous backend's numbers, production's health and the day's
+sign-up emails every morning (OD-103, OD-105).
+
+**Branch `fix/app-1-6-1`:** the table is in `docs/audit/AUDIT-2026-12-22.md`, *Version 1.6.1, prepared on 25
+December*. **Three of the ten are on the customer website too** (bank, notice settings, the provider's list), and go
+online only with `web-deploy` for `web-customer`, not with build 40. What to know when working on it:
+
+- **`_bootstrapRetry` in `providers.dart` now stops for `ERR_FORCE_UPDATE_REQUIRED`** as it did for a closed
+  country. The page then leads to Google Play first; *Retry* stays underneath, for a rule that was lifted.
+- **`alertedErrandProvider`** holds the errand a tapped alert named, until the provider's list has loaded.
+  It belongs to the signed-in person and is used once. An errand that is not in the list is as a rule
+  taken. It can also be open and out of the list's reach, with the provider's own offer on it, so the words don't
+  say "closed" but lead to *My offers*.
+- **A refused microphone is recognised by its cause.** `setMicrophoneEnabled` also publishes the sound, so it can fail
+  because of the network. Only a `TrackCreateException` or Android's "getUserMedia" text is blamed on the phone.
+- **No bank is preselected**, in the app and on the website. Tests that add a payout account have to choose one.
+- **Both clients ask `provider_feed` for 30 km**, the last step of `matching_radius_ladder_m`, and for 50 rows, so that
+  nearer errands don't push out one that was alerted. The server's defaults (5 km, 20 rows) stay for 1.6.0. If the
+  ladder ever grows, the two constants (`_feedRadiusM`, `FEED_RADIUS_M`) grow with it.
+- **What reads "on" in the notice settings before anybody chose is stored with the first change to any switch.** So the
+  mappers of both clients answer "on" for push alone. Offers need consent (privacy policy), and no page shows
+  the SMS and email switches while nothing sends either.
+- **Closing a call's room no longer waits for the library when there is no connection**, and three seconds at most when
+  there is one. `Room.disconnect()` waits ten seconds for a goodbye and then throws, which skipped `dispose()`.
+- **"Disconnected" ends a call only once the room is joined** (`_LiveCall.joined`). The library says it when the first
+  server refuses and then goes on to the next one (`canFailOverToAnotherRegion`). Taken for the end, it hung the
+  call up as an ordinary one, and the server told the other person of a missed call. Seen with the library itself and
+  a server on the PC that refuses; when no server takes the call, `connect` throws, and it counts as failed.
+- **The profile's provider status decides where its tap leads**: the form for somebody who has not registered, the page
+  for the documents for everybody else. The server's `pending_verification` also covers documents that were sent
+  without *Submit for review*, so the words are "Finish your verification", not "Send your ID".
+- `ERR_MICROPHONE_UNAVAILABLE` is new in the contracts, client-only.
+
+**Also done: a list of the platform's security measures for the owner.** 168 candidate points from the code were
+checked a second time against it, 16 went out as doubles or unproven, and the figures were read on production. What the
+same check would add next is with the owner, and not in this public repository.

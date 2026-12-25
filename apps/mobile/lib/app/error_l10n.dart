@@ -52,6 +52,7 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   ErrorCodes.weakPassword => l10n.errWeakPassword,
   ErrorCodes.samePassword => l10n.errSamePassword,
   ErrorCodes.emailNotSent => l10n.errEmailNotSent,
+  ErrorCodes.microphoneUnavailable => l10n.errMicrophoneUnavailable,
   ErrorCodes.secondFactorRequired => l10n.errStaffPassword,
   ErrorCodes.verificationFailed => l10n.errVerificationFailed,
   ErrorCodes.featureUnavailable => l10n.errFeatureUnavailable,

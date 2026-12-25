@@ -2,15 +2,25 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:livekit_client/livekit_client.dart' show TrackPublishException;
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_mobile/app/livekit_call_adapter.dart';
 
 class _FakeRoom implements CallRoom {
-  _FakeRoom({this.alreadyThere = 0, this.failConnect = false});
+  _FakeRoom({
+    this.alreadyThere = 0,
+    this.failConnect = false,
+    this.firstServerRefuses = false,
+    this.microphoneError,
+  });
 
   int alreadyThere;
   final bool failConnect;
+
+  /// The library then says "disconnected" once and goes on to the next server.
+  final bool firstServerRefuses;
+  final Object? microphoneError;
   String? url;
   String? token;
   bool? microphone;
@@ -22,14 +32,21 @@ class _FakeRoom implements CallRoom {
 
   @override
   Future<void> connect(String url, String token) async {
+    if (firstServerRefuses) {
+      disconnectedController.add(null);
+      await pumpEventQueue();
+    }
     if (failConnect) throw StateError('no network');
     this.url = url;
     this.token = token;
   }
 
   @override
-  Future<void> setMicrophoneEnabled({required bool enabled}) async =>
-      microphone = enabled;
+  Future<void> setMicrophoneEnabled({required bool enabled}) async {
+    final error = microphoneError;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
+    microphone = enabled;
+  }
 
   @override
   Future<void> disconnect() async => disconnectedCalled = true;
@@ -155,6 +172,71 @@ void main() {
       throwsStateError,
     );
     expect(rpcArgs.single['p_failed'], isTrue);
+  });
+
+  // Seen with the library itself: hung up as an ordinary call that ended, the
+  // person being rung was told of a missed call while this phone was joining.
+  test('the first server refusing is not the end of the call', () async {
+    room = _FakeRoom(firstServerRefuses: true);
+    final a = adapter();
+    final session = await a.startCall(job, idempotencyKey: 'key-call-0000010');
+    expect(rpcArgs, isEmpty);
+    expect((await a.events(session.sessionId).first).state, CallState.ringing);
+
+    // Once joined, the same words do mean that the call is over.
+    room.disconnectedController.add(null);
+    await pumpEventQueue();
+    expect(rpcArgs.single.containsKey('p_failed'), isFalse);
+  });
+
+  test('when no server takes the call, it failed', () async {
+    room = _FakeRoom(firstServerRefuses: true, failConnect: true);
+    await expectLater(
+      adapter().startCall(job, idempotencyKey: 'key-call-0000011'),
+      throwsStateError,
+    );
+    expect(rpcArgs.single['p_failed'], isTrue);
+  });
+
+  test('a phone that gives no microphone says so, and hangs up', () async {
+    // What flutter_webrtc throws on Android: text, and no exception class.
+    room = _FakeRoom(
+      microphoneError:
+          'Unable to getUserMedia: getUserMedia(): DOMException, '
+          'NotAllowedError',
+    );
+    await expectLater(
+      adapter().startCall(job, idempotencyKey: 'key-call-0000007'),
+      throwsA(
+        isA<AppError>().having(
+          (e) => e.code,
+          'code',
+          ErrorCodes.microphoneUnavailable,
+        ),
+      ),
+    );
+    expect(rpcArgs.single['p_failed'], isTrue);
+    expect(room.disconnectedCalled, isTrue);
+  });
+
+  test('a weak network is not blamed on the microphone', () async {
+    room = _FakeRoom(microphoneError: TrackPublishException());
+    await expectLater(
+      adapter().startCall(job, idempotencyKey: 'key-call-0000008'),
+      throwsA(isA<TrackPublishException>()),
+    );
+    expect(rpcArgs.single['p_failed'], isTrue);
+    expect(room.disconnectedCalled, isTrue);
+  });
+
+  // The library waited ten seconds for a goodbye nobody could say, and threw:
+  // "Call failed" came that much later, and the room was never closed.
+  test('a room that never connected closes at once', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final never = LiveKitCallRoom();
+    final done = expectLater(never.disconnected, emitsDone);
+    await never.disconnect().timeout(const Duration(seconds: 2));
+    await done;
   });
 
   // B8: the server answers a key with the call it first made for it, so a

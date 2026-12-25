@@ -6,6 +6,15 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: version 1.6.1 of the app (2026-12-25), nothing on the server.
+- **Errors.** New client-only code `ERR_MICROPHONE_UNAVAILABLE`: the phone gave a call no microphone. The app
+  raises it; no function does.
+- **Notice settings.** Without a stored row push is on, and SMS, email and marketing are off. The server has always
+  sent the first three that way (`private.notification_channels`) and sends no marketing. The app and the website
+  read all four as on, and stored them so with the first change to any switch.
+- **The provider's list.** The app and the website pass `p_radius_m: 30000` and `p_limit: 50` to `provider_feed`. Its
+  defaults, 5 km and 20 rows, are unchanged.
+
 **MINOR**: build 39 of 1.6.0, everything else of 2026-12-22 (`20261222120000` to `20261222150600`). One
 function changes what it does for every caller, `invite_member_by_phone`; the apps and the console of the
 same round no longer call it. Everything else adds, or refuses something that was never right.
