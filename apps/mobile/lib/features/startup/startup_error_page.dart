@@ -14,7 +14,8 @@ import '../../app/providers.dart';
 /// Bootstrap failed (offline, disabled country, force update…). Shows the
 /// localized cause and re-runs bootstrap on retry. Somebody whose own country
 /// was closed gets no further than this page, however often they try, so it
-/// lets them sign out and write to support.
+/// lets them sign out and write to support. A version the server no longer
+/// takes leads to Google Play first: trying again helps nobody there.
 class StartupErrorPage extends ConsumerWidget {
   const StartupErrorPage({super.key});
 
@@ -49,6 +50,11 @@ class StartupErrorPage extends ConsumerWidget {
           AppError(code: ErrorCodes.countryDisabled) => true,
           _ => false,
         };
+    final tooOld = switch (boot.error) {
+      AppError(code: ErrorCodes.forceUpdateRequired) => true,
+      _ => false,
+    };
+    void retry() => ref.invalidate(bootstrapProvider);
     final support = ref.watch(appConfigProvider).supportEmail;
     return Scaffold(
       body: SafeArea(
@@ -60,11 +66,17 @@ class StartupErrorPage extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 SErrorState(
-                  title: l10n.stateErrorGeneric,
+                  title: tooOld ? l10n.updateTitle : l10n.stateErrorGeneric,
                   message: message,
-                  retryLabel: l10n.actionRetry,
-                  onRetry: () => ref.invalidate(bootstrapProvider),
+                  retryLabel: tooOld ? l10n.updateCta : l10n.actionRetry,
+                  onRetry: tooOld
+                      ? () => unawaited(
+                          ref.read(externalUrlProvider)(playStoreUrl),
+                        )
+                      : retry,
                 ),
+                if (tooOld)
+                  TextButton(onPressed: retry, child: Text(l10n.actionRetry)),
                 if (ownCountryClosed) ...<Widget>[
                   TextButton(
                     key: const ValueKey<String>('startup.signOut'),

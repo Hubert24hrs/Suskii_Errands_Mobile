@@ -79,8 +79,19 @@ class SupabaseProviderRepository implements ProviderRepository {
     return controller.stream;
   }
 
+  /// As far as the alerts go out for an errand (`matching_radius_ladder_m`).
+  /// With the server's own 5 km, one farther away joined the list only after
+  /// its alert. The nearest still come first.
+  static const int _feedRadiusM = 30000;
+
+  /// The server's 20 would let nearer errands push out one that was alerted.
+  static const int _feedLimit = 50;
+
   Future<List<JobRequest>> _feed() async {
-    final rows = await _gateway.rpc('provider_feed');
+    final rows = await _gateway.rpc('provider_feed', <String, Object?>{
+      'p_radius_m': _feedRadiusM,
+      'p_limit': _feedLimit,
+    });
     return List<Map<String, dynamic>>.from(rows as List<dynamic>)
         .map(jobRequestFromFeedRow)
         .toList(growable: false);

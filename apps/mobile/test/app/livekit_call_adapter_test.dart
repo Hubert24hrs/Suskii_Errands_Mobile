@@ -2,15 +2,21 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:livekit_client/livekit_client.dart' show TrackPublishException;
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_mobile/app/livekit_call_adapter.dart';
 
 class _FakeRoom implements CallRoom {
-  _FakeRoom({this.alreadyThere = 0, this.failConnect = false});
+  _FakeRoom({
+    this.alreadyThere = 0,
+    this.failConnect = false,
+    this.microphoneError,
+  });
 
   int alreadyThere;
   final bool failConnect;
+  final Object? microphoneError;
   String? url;
   String? token;
   bool? microphone;
@@ -28,8 +34,11 @@ class _FakeRoom implements CallRoom {
   }
 
   @override
-  Future<void> setMicrophoneEnabled({required bool enabled}) async =>
-      microphone = enabled;
+  Future<void> setMicrophoneEnabled({required bool enabled}) async {
+    final error = microphoneError;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
+    microphone = enabled;
+  }
 
   @override
   Future<void> disconnect() async => disconnectedCalled = true;
@@ -155,6 +164,37 @@ void main() {
       throwsStateError,
     );
     expect(rpcArgs.single['p_failed'], isTrue);
+  });
+
+  test('a phone that gives no microphone says so, and hangs up', () async {
+    // What flutter_webrtc throws on Android: text, and no exception class.
+    room = _FakeRoom(
+      microphoneError:
+          'Unable to getUserMedia: getUserMedia(): DOMException, '
+          'NotAllowedError',
+    );
+    await expectLater(
+      adapter().startCall(job, idempotencyKey: 'key-call-0000007'),
+      throwsA(
+        isA<AppError>().having(
+          (e) => e.code,
+          'code',
+          ErrorCodes.microphoneUnavailable,
+        ),
+      ),
+    );
+    expect(rpcArgs.single['p_failed'], isTrue);
+    expect(room.disconnectedCalled, isTrue);
+  });
+
+  test('a weak network is not blamed on the microphone', () async {
+    room = _FakeRoom(microphoneError: TrackPublishException());
+    await expectLater(
+      adapter().startCall(job, idempotencyKey: 'key-call-0000008'),
+      throwsA(isA<TrackPublishException>()),
+    );
+    expect(rpcArgs.single['p_failed'], isTrue);
+    expect(room.disconnectedCalled, isTrue);
   });
 
   // B8: the server answers a key with the call it first made for it, so a

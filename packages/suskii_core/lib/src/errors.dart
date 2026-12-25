@@ -45,6 +45,10 @@ abstract final class ErrorCodes {
   static const String evidenceNotUploaded = 'ERR_EVIDENCE_NOT_UPLOADED';
   static const String callInProgress = 'ERR_CALL_IN_PROGRESS';
 
+  /// The phone gave a call no microphone: refused for the app, or another app
+  /// holds it. Only this phone knows, the server never says it.
+  static const String microphoneUnavailable = 'ERR_MICROPHONE_UNAVAILABLE';
+
   /// Completion was attempted without the required proof-of-execution
   /// (category proof requirements unmet, or the delivery PIN not yet
   /// verified for a job with a destination).

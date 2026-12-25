@@ -235,7 +235,10 @@ environment, which `_deploy-supabase.yaml` pushes into Auth.
    along (step 4), and Google approved it nine minutes later. It stood under *Changes ready to
    publish* until the evening. **At 17:13 UTC 39 took its place**, sent with the new store text and the
    reviewers' login, and Google approved it by 17:29. The page now names *39 (1.6.0)* alone: read that
-   once more before *Publish*, which waits for release day (RB-08, line g).
+   once more before *Publish*, which waits for release day (RB-08, line g). Published on 24 December.
+   **1.6.1 is 40** (`changelogs/40.txt`, prepared 2026-12-25). Its notes repeat that Suskii has moved, because
+   somebody who still has 1.5.0 reads only the newest ones. **An upload also sends whatever is saved and unsent in
+   Play Console:** look at *Publishing overview* before starting `mobile-release`.
 2. **Green main.** `frontend-ci`, `mobile-native`, `mobile-ios` and `backend-db` green on the commit.
 3. **Staging first.** Actions → `mobile-release` → environment `staging`, platforms `both`,
    track `internal`. Install from the internal track and TestFlight; run the smoke list in §5.

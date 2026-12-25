@@ -420,11 +420,13 @@ Duration? appRetry(int retryCount, Object error) =>
 /// leaves the current screen for it, and nothing would offer a Retry, so a
 /// refetch after sign-in that hits a blip must still recover on its own.
 ///
-/// A closed country is the server's answer, not a blip: asking again only
-/// held the splash for over half a minute.
+/// A closed country, or "please update", is the server's answer and not a
+/// blip: asking again only held the splash for over half a minute.
 Duration? _bootstrapRetry(int retryCount, Object error) => switch (error) {
   _ColdStartNetworkError() ||
-  AppError(code: ErrorCodes.countryDisabled) => null,
+  AppError(
+    code: ErrorCodes.countryDisabled || ErrorCodes.forceUpdateRequired,
+  ) => null,
   _ => ProviderContainer.defaultRetry(retryCount, error),
 };
 

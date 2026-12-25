@@ -1162,17 +1162,35 @@ void chatMapperTests() {
       expect(notificationPreferencesFromRows(rows), prefs);
     });
 
-    test('missing rows default to enabled; null quiet window stays null', () {
-      const defaults = NotificationPreferences(
+    test('without rows only pushes are on, as on the server', () {
+      const untouched = NotificationPreferences(
         push: true,
-        sms: true,
-        email: true,
-        marketing: true,
+        sms: false,
+        email: false,
+        marketing: false,
       );
       expect(
         notificationPreferencesFromRows(const <Map<String, dynamic>>[]),
-        defaults,
+        untouched,
       );
+    });
+
+    test('the first switch a person changes stores nothing else as on', () {
+      final untouched = notificationPreferencesFromRows(
+        const <Map<String, dynamic>>[],
+      );
+      final rows = notificationPreferenceRows(
+        'user-uuid-1',
+        untouched.copyWith(push: false),
+      );
+      expect(rows, hasLength(4));
+      for (final row in rows) {
+        expect(
+          row['enabled'],
+          isFalse,
+          reason: '${row['channel']} ${row['category']}',
+        );
+      }
     });
 
     test('quiet minutes parse both directions', () {

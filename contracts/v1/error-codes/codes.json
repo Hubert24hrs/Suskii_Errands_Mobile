@@ -680,6 +680,17 @@
       "client_action": "Say that emails cannot be sent right now, and offer Google sign-in or another try later. Not a lost connection."
     },
     {
+      "code": "ERR_MICROPHONE_UNAVAILABLE",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": true,
+      "description": "The phone gave a call in the app no microphone: refused for Suskii, or held by another app. The call is reported to end_call as failed.",
+      "client_action": "Say that Suskii can't use the microphone and where to allow it. Not for a weak network, which fails the same step."
+    },
+    {
       "code": "ERR_SECOND_FACTOR_REQUIRED",
       "status": "client",
       "category": "client",

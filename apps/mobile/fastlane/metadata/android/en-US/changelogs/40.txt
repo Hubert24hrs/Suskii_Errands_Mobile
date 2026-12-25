@@ -1,0 +1,8 @@
+What's new
+- Tap a new errand alert and that errand opens
+- Leaving a call while it connects now ends it, and Suskii tells you when it can't use the microphone
+- Choose your bank yourself when you add a payout account
+- Offers stay off in your settings until you turn them on
+- Providers: your profile says when we still need your ID
+
+Coming from version 1.5? Suskii has moved: please create your account again. Old activity does not carry over

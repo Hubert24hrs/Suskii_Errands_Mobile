@@ -17,6 +17,11 @@ final externalUrlProvider = Provider<Future<bool> Function(String url)>(
   (ref) => openExternalUrl,
 );
 
+/// Suskii on Google Play, where "please update" sends people. The app opens in
+/// the Play Store app, or in the browser on a phone without it.
+const String playStoreUrl =
+    'https://play.google.com/store/apps/details?id=com.suskiierrands.app';
+
 /// A place on Google Maps, by its documented link: it opens the app, or the
 /// browser on a phone without it.
 String mapPlaceUrl(GeoPoint at) =>

@@ -71,6 +71,21 @@ test('a job a business gave me is among my jobs, once, open or finished', async 
   assert.deepEqual((await provider.getMyJobsHistory()).map((j) => j.id), ['request-4']);
 });
 
+// Unasked, `provider_feed` stops at 5 km and 20 rows, and the alerts go out to 30 km.
+test('the list of errands reaches as far as the alerts do', async () => {
+  const gateway = new SupabaseGateway({});
+  const asked = [];
+  gateway.rpc = async (name, args) => (asked.push([name, args]), []);
+  gateway.currentAuthUserId = async () => 'me';
+  gateway.refreshes = (read) => (void read(), () => {});
+  const seen = [];
+  const leave = new SupabaseProviderRepository(gateway).watchNearbyRequests((rows) => seen.push(rows));
+  await settle();
+  leave();
+  assert.deepEqual(asked, [['provider_feed', { p_radius_m: 30000, p_limit: 50 }]]);
+  assert.deepEqual(seen, [[]]);
+});
+
 // 2026-12-22: the server closes an errand to its provider until the customer has paid, and an
 // accepted offer led to a page that loaded for ever.
 test('a job the customer has not paid for is told apart, and its errand is not asked for', async () => {

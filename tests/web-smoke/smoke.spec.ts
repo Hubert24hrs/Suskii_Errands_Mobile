@@ -1679,6 +1679,11 @@ test.describe('provider mode', () => {
     await page.getByLabel('Account number').fill('0123456780');
     await page.getByLabel('Name on the account').fill('Adaeze Obi');
     await page.getByTestId('payout-save').click();
+    // The first bank of the list used to be saved for whoever overlooked the box.
+    await expect(page.locator('form').getByText('Choose your bank').last()).toBeVisible();
+    await expect(page.getByText("Account added. We're checking it now.")).toHaveCount(0);
+    await page.getByTestId('payout-institution').selectOption({ label: 'GTBank' });
+    await page.getByTestId('payout-save').click();
     await expect(page.getByText("Account added. We're checking it now.")).toBeVisible();
     // The mock checks a new account in three seconds.
     await page.waitForTimeout(3500);
@@ -1700,6 +1705,7 @@ test.describe('provider mode', () => {
     await signIn(page);
     await go(page, '/en/wallet/payout-accounts');
     await page.getByTestId('payout-add').click();
+    await page.getByTestId('payout-institution').selectOption({ label: 'GTBank' });
     await page.getByLabel('Account number').fill('0123456780');
     await page.getByLabel('Name on the account').fill('Adaeze Obi');
     await page.getByTestId('payout-save').click();

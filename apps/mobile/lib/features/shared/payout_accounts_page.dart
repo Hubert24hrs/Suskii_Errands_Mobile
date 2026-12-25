@@ -374,14 +374,18 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
     _error = null;
   });
 
-  Future<void> _submit(PayoutRail rail, PayoutInstitution institution) async {
+  Future<void> _submit(PayoutRail rail, PayoutInstitution? institution) async {
     setState(() => _submitted = true);
     final number = canonicalPayoutAccountNumber(
       countryCode: widget.countryCode,
       rail: rail,
       input: _number.text,
     );
-    if (number == null || !isValidPayoutHolderName(_holder.text)) return;
+    if (institution == null ||
+        number == null ||
+        !isValidPayoutHolderName(_holder.text)) {
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     setState(() {
       _busy = true;
@@ -444,10 +448,14 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
       final options = all
           .where((PayoutInstitution i) => i.rail == rail)
           .toList();
+      // Nobody's bank is guessed: the first in the list was saved for whoever
+      // overlooked the box, and their money would have gone there. One choice
+      // only is no guess.
       final institution =
           options.where((i) => i.code == _institutionCode).firstOrNull ??
-          options.first;
+          options.singleOrNull;
       final mobile = rail == PayoutRail.mobileMoney;
+      final choose = mobile ? l10n.payoutChooseOperator : l10n.payoutChooseBank;
       final numberOk =
           canonicalPayoutAccountNumber(
             countryCode: widget.countryCode,
@@ -500,11 +508,13 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
                   ? l10n.payoutInstitutionOperator
                   : l10n.payoutInstitutionBank,
               border: const OutlineInputBorder(),
+              errorText: _submitted && institution == null ? choose : null,
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 key: const Key('payout-institution'),
-                value: institution.code,
+                value: institution?.code,
+                hint: Text(choose, overflow: TextOverflow.ellipsis),
                 isDense: true,
                 isExpanded: true,
                 items: <DropdownMenuItem<String>>[

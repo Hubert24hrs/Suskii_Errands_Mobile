@@ -46,6 +46,7 @@ class LiveKitCallRoom implements CallRoom {
   Future<void> disconnect() async {
     await _room.disconnect();
     await _listener.dispose();
+    await _room.dispose();
     await _remote.close();
     await _disconnected.close();
   }
@@ -110,6 +111,11 @@ class LiveKitCallAdapter implements CallAdapter {
     return key;
   }
 
+  /// Whether [error] says the phone gave no microphone. Android answers with
+  /// plain text naming the browser call it stands for.
+  static bool _noMicrophone(Object error) =>
+      error is lk.TrackCreateException || '$error'.contains('getUserMedia');
+
   @override
   Future<CallSession> startCall(
     String jobId, {
@@ -141,7 +147,15 @@ class LiveKitCallAdapter implements CallAdapter {
 
     try {
       await room.connect(answer['url'] as String, answer['token'] as String);
-      await room.setMicrophoneEnabled(enabled: true);
+      try {
+        await room.setMicrophoneEnabled(enabled: true);
+      } on Object catch (error) {
+        // Said as "something went wrong", nobody found the way out. The same
+        // step also publishes the sound, and a weak network is no reason to
+        // send somebody to the phone's settings.
+        if (!_noMicrophone(error)) rethrow;
+        throw const AppError(ErrorCodes.microphoneUnavailable);
+      }
     } on Object {
       await _finish(call, failed: true);
       // The caller's next attempt has to be a call of its own. Whoever was

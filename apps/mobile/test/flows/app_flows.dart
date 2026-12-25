@@ -1155,6 +1155,8 @@ Future<void> _addPayoutAccount(WidgetTester tester) async {
   final app = await _signedInApp(tester);
   await _go(tester, app, AppRoutes.payoutAccounts);
   await _tap(tester, find.byKey(const Key('payout-add')));
+  await _tap(tester, find.byKey(const Key('payout-institution')));
+  await _tap(tester, find.text('GTBank').last);
   await _enter(tester, l10n.payoutAccountNumberLabel, '123 456 7890');
   await _enter(tester, l10n.payoutHolderNameLabel, 'Adaeze Obi');
   await _tap(tester, find.byKey(const Key('payout-save')));

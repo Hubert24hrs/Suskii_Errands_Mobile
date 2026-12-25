@@ -80,6 +80,12 @@ export function providerHomeSummaryFromRow(row: Row): ProviderHomeSummary {
   };
 }
 
+/** As far as the alerts go out for an errand (`matching_radius_ladder_m`). With the server's own
+ * 5 km, one farther away joined the list only after its alert. */
+const FEED_RADIUS_M = 30_000;
+/** The server's 20 would let nearer errands push out one that was alerted. */
+const FEED_LIMIT = 50;
+
 /** A `provider_feed` row: an area label and an approximate point, never the exact pickup. */
 export function jobRequestFromFeedRow(row: Row): JobRequest {
   const stated = (row['currency'] as string | null) ?? undefined;
@@ -185,7 +191,10 @@ export class SupabaseProviderRepository {
       }
       running = true;
       try {
-        const rows = (await this.gateway.rpc('provider_feed')) as Row[];
+        const rows = (await this.gateway.rpc('provider_feed', {
+          p_radius_m: FEED_RADIUS_M,
+          p_limit: FEED_LIMIT,
+        })) as Row[];
         if (active) onChange(rows.map(jobRequestFromFeedRow));
       } catch {
         // The next tick retries.

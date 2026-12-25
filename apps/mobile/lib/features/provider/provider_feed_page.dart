@@ -13,6 +13,7 @@ import '../../app/error_l10n.dart';
 import '../../app/job_alerts.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../../app/push_notifications.dart';
 import '../../app/router.dart';
 import '../shared/job_card.dart';
 import 'feed_request_sheet.dart';
@@ -68,6 +69,20 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
     }
   }
 
+  /// A tapped job alert opens the errand it rang for, once. A list that could
+  /// not be read says so itself.
+  void _openAlerted(String errandId, AsyncValue<List<JobRequest>> nearby) {
+    if (!mounted || ref.read(alertedErrandProvider) != errandId) return;
+    ref.read(alertedErrandProvider.notifier).done();
+    if (nearby.hasError) return;
+    final job = nearby.value?.where((j) => j.id == errandId).firstOrNull;
+    if (job == null) {
+      showSToast(context, AppLocalizations.of(context).offerErrandClosed);
+    } else {
+      unawaited(showFeedRequestSheet(context, job));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -78,6 +93,12 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
     final locationOff =
         noPosition == 'location_off' || noPosition == 'location_denied';
     final nearby = ref.watch(nearbyRequestsProvider);
+    final alerted = ref.watch(alertedErrandProvider);
+    if (alerted != null && !nearby.isLoading) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _openAlerted(alerted, nearby),
+      );
+    }
     final categories =
         ref.watch(categoriesProvider).value ?? const <ServiceCategory>[];
 
