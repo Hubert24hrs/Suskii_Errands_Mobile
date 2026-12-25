@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted. Two points of *Consequences* changed the same day: bank transfer stands first in Nigeria (OD-106), and a second payment does raise an alarm, after an hour (`20261225180000`, RB-03) |
+| Status | Accepted. Changed the same day: bank transfer stands first in Nigeria (OD-106); a second payment does raise an alarm, after an hour (`20261225180000`, RB-03); decision 6 also covers a lookup that still says "pending"; and after a declined card it is Flutterwave's page that stays open, while the app closes its own view of it within about ten seconds |
 | Date | 2026-12-25 |
 | Deciders | Owner (2026-12-25: a customer who chose bank transfer must be able to choose another way to pay at once, instead of waiting 30 minutes) |
 | Supersedes | Nothing. Changes what [ADR-0041](0041-payment-methods-per-country.md) decision 1 sends with each checkout |
