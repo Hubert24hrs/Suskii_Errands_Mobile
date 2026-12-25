@@ -161,11 +161,21 @@ Deno.test("a charge the gateway will not confirm never reaches the ledger", asyn
   const provider = new ConsolePaymentProvider("development", SECRET);
   // The webhook says it happened; the verify call says otherwise. The verify call wins.
   provider.verifyCharge = () => Promise.resolve({ ok: true, settled: false });
-  const { deps: d, calls } = deps({ providers: new Map([["console", provider]]) });
+  const marked: Array<string | undefined> = [];
+  const { deps: d, calls } = deps({
+    providers: new Map([["console", provider]]),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
   const body = charge("evt-4");
-  const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
-  assertEquals(res.status, 200);
+  const handler = instrument("payments-webhook", createPaymentsWebhookHandler(d));
+  const res = await post(handler, body, await hmacSha256Hex(SECRET, body));
+  // Reported as paid and not answered for, so it is asked about again and not closed.
+  assertEquals(res.status, 500);
   assertEquals(calls, ["ingest:console:evt-4:true"]);
+  assertEquals(marked, []);
 });
 
 Deno.test("the amount the gateway confirms wins over the amount it announced", async () => {
@@ -615,12 +625,16 @@ Deno.test("flutterwave: two payments on one page are captured each under its own
 });
 
 // One page can take two payments (ADR-0068). The second belongs to a payment that is already held, which
-// nothing but its own webhook ever asks about, so a lookup without an answer must not close the event.
+// nothing but its own webhook ever asks about, so a lookup without a final answer must not close the event.
 for (
   const [what, silence] of [
     ["no answer", () => Promise.reject(new TypeError("connection reset"))],
     ["a gateway that is down", () => Promise.resolve(new Response("<html>", { status: 503 }))],
     ["too many requests", () => Promise.resolve(new Response("{}", { status: 429 }))],
+    [
+      "an answer that still says pending",
+      () => Promise.resolve(Response.json({ status: "success", data: { ...flwCharge.data, status: "pending" } })),
+    ],
   ] as Array<[string, () => Promise<Response>]>
 ) {
   Deno.test(`flutterwave: a paid charge met by ${what} stays open, and the next delivery is captured`, async () => {
@@ -674,6 +688,22 @@ Deno.test("flutterwave: a declined charge that could not be looked up is closed;
   assertEquals((await flwPost(createPaymentsWebhookHandler(d), declined)).status, 200);
   assertEquals(calls.length, 1);
   assertEquals(marked, ["verify_failed:gateway_http_503"]);
+});
+
+Deno.test("flutterwave: a declined charge whose lookup is not final yet is closed as before", async () => {
+  const marked: Array<string | undefined> = [];
+  const provider = flutterwave(() => ({ status: "success", data: { ...flwCharge.data, status: "pending" } }));
+  const { deps: d, calls } = deps({
+    providers: new Map([["flutterwave", provider]]),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
+  const declined = { ...flwCharge, data: { ...flwCharge.data, status: "failed" } };
+  assertEquals((await flwPost(createPaymentsWebhookHandler(d), declined)).status, 200);
+  assertEquals(calls.length, 1);
+  assertEquals(marked, ["not_final"]);
 });
 
 Deno.test("a success the database gave back is acknowledged and noted on the event", async () => {
