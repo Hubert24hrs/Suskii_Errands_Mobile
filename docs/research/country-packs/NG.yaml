@@ -43,7 +43,9 @@ payments:
   # use it"). Built as config.client.payment_methods, and config.server.payment_options
   # "card,banktransfer,ussd"; start_payment refuses anything else. The OPay wallet is dropped:
   # OPay customers pay by card or transfer, and OPay is a payout bank below.
-  enabled_methods: [card, bank_transfer, ussd]
+  # Owner, 2026-12-25 (OD-106): bank transfer stands first, so it is the one already ticked. From it the
+  # payment page can change to card or USSD at once; from card only to USSD (ADR-0068).
+  enabled_methods: [bank_transfer, card, ussd]
   service_charge_bps: 500           # ADR-0040: the customer's 5% on top of the price; commission 1000 (ADR-0034)
   fee_bearer_setting: merchant      # FW default is customer-bears; must switch [P11]
   payout_rails:

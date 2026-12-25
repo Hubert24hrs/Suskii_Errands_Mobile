@@ -125,8 +125,8 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     }
   });
 
-  /// The ways to pay in the customer's country, in the pack's order: card,
-  /// bank transfer and USSD in Nigeria, mobile money and card in Rwanda.
+  /// The ways to pay in the customer's country, in the pack's order: bank
+  /// transfer, card and USSD in Nigeria, mobile money and card in Rwanda.
   List<PaymentMethod> get _offeredMethods =>
       ref.read(bootstrapProvider).value?.countryPack.offeredPaymentMethods ??
       const <PaymentMethod>[PaymentMethod.card];
