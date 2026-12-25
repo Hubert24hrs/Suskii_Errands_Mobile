@@ -586,6 +586,34 @@ Deno.test("flutterwave: a transaction from another checkout is never captured un
   assertEquals(marked, ["verify_failed:reference_mismatch"]);
 });
 
+// A transfer and then a card on one page (ADR-0068): two paid transactions under one of our references.
+// Asked by the reference, the gateway may answer with the first, and the second would leave no trace.
+Deno.test("flutterwave: two payments on one page are captured each under its own transaction", async () => {
+  const urls: string[] = [];
+  const captured: string[] = [];
+  const paid = (id: number) => ({ ...flwCharge.data, id });
+  const provider = flutterwave((url) => {
+    urls.push(url);
+    const id = /\/transactions\/(\d+)\/verify$/.exec(url)?.[1];
+    return { status: "success", data: paid(Number(id ?? 285959875)) };
+  });
+  const { deps: d } = deps({
+    providers: new Map([["flutterwave", provider]]),
+    capturePayment(_g, reference, _amount, _currency, _fee, chargeId) {
+      captured.push(`${reference}:${chargeId}`);
+      return Promise.resolve(captured.length === 1 ? "held" : "exception:late_capture");
+    },
+  });
+  const handler = createPaymentsWebhookHandler(d);
+  assertEquals((await flwPost(handler, flwCharge)).status, 200);
+  assertEquals((await flwPost(handler, { ...flwCharge, data: paid(285959876) })).status, 200);
+  assertEquals(captured, ["suskii-p1:285959875", "suskii-p1:285959876"]);
+  assertEquals(urls, [
+    "https://api.flutterwave.com/v3/transactions/285959875/verify",
+    "https://api.flutterwave.com/v3/transactions/285959876/verify",
+  ]);
+});
+
 // One page can take two payments (ADR-0068). The second belongs to a payment that is already held, which
 // nothing but its own webhook ever asks about, so a lookup without an answer must not close the event.
 for (

@@ -34,7 +34,7 @@ Safety overrides everything: **any report that a person may be in danger is hand
 | Health body | `checks.audit_chain.status = fail`, `checks.outbox.status = fail`, `checks.scheduled_jobs.status = warn`; `checks.meet_moderation_sla.status = warn` is a late Meet moderation queue (RB-17), never an outage |
 | Cost alarm | *suskii-prod: cost alarm* (`health?scope=cost`): AI spend, geocoding or auth email past its threshold. See [Cost and security alarms](#cost-and-security-alarms) |
 | Security alarm | *suskii-prod: security alarm* (`health?scope=security`): refused webhook signatures, new fraud flags or failed device integrity past their thresholds. Same section |
-| Money alarm | *suskii-prod: money alarm* (`health?scope=money`): a paid job with no progress for 48 hours, a payout the gateway has not answered for 24, a payout or a refund it refused for a reason of ours, a payout or a refund that has waited 24 hours for our balance, a payout nobody has paid by hand, a payout paid after it had ended, or a dispute an hour past its deadline. Not an outage. The body's `checks` says which: `stalled_paid_jobs`, support works the list (RB-02, *Stalled paid jobs*); `stuck_payouts`, finance looks each transfer up at the gateway (RB-04, *Payout stuck at the gateway*); `held_payouts`, `payouts_waiting_for_balance` and `payouts_by_hand`, finance (RB-04, *Payout held for staff*, *The balance is too low* and *Paying providers by hand*); `payouts_paid_after_end`, finance the same day, because a provider may be paid twice (RB-04, *A payout paid after it had ended*); `refunds_waiting`, finance fixes the cause and the refund goes by itself (RB-02, *A refund the gateway refused*); `overdue_disputes`, dispute officers decide the queue (RB-02, *Disputes*) |
+| Money alarm | *suskii-prod: money alarm* (`health?scope=money`): a paid job with no progress for 48 hours, a payout the gateway has not answered for 24, a payout or a refund it refused for a reason of ours, a payout or a refund that has waited 24 hours for our balance, a payout nobody has paid by hand, a payout paid after it had ended, a payment that came in an hour ago and is not in the books, or a dispute an hour past its deadline. Not an outage. The body's `checks` says which: `stalled_paid_jobs`, support works the list (RB-02, *Stalled paid jobs*); `stuck_payouts`, finance looks each transfer up at the gateway (RB-04, *Payout stuck at the gateway*); `held_payouts`, `payouts_waiting_for_balance` and `payouts_by_hand`, finance (RB-04, *Payout held for staff*, *The balance is too low* and *Paying providers by hand*); `payouts_paid_after_end`, finance the same day, because a provider may be paid twice (RB-04, *A payout paid after it had ended*); `unbooked_payments`, finance the same day, because a customer may have paid twice (RB-03, *Payment exceptions*); `refunds_waiting`, finance fixes the cause and the refund goes by itself (RB-02, *A refund the gateway refused*); `overdue_disputes`, dispute officers decide the queue (RB-02, *Disputes*) |
 | Queue alarm | *suskii-prod: work waiting for staff* (`health?scope=queues`): a ticket, an ID or business check, a withdrawal to approve, a copy of somebody's data or a report has waited for staff more than 24 hours. Not an outage. The body's `checks` says which queue. See [Cost and security alarms](#cost-and-security-alarms) |
 | Sentry | New issue spike on a function, filtered by `release` |
 | Budget alert | GCP budget at 50%, 80% or 100%, or forecast to pass 100% by the month's end; the same for the Vertex AI, Maps and `suskii-ops` budgets once their ids are set (`infra/terraform/modules/environment/budgets.tf`) |
@@ -94,7 +94,7 @@ the SQL editor; both give counts and percentages only, never a person:
 ```sql
 select public.get_cost_alarm();      -- health?scope=cost
 select public.get_security_alarm();  -- health?scope=security
-select public.get_money_alarm();     -- health?scope=money: stalled paid jobs, overdue disputes and refunds (RB-02), payouts (RB-04)
+select public.get_money_alarm();     -- health?scope=money: stalled paid jobs, overdue disputes and refunds (RB-02), payments not in the books (RB-03), payouts (RB-04)
 select public.get_queue_alarm();     -- health?scope=queues: what has waited for staff too long
 ```
 
@@ -187,11 +187,13 @@ a person (RB-17 section 2). A new member cannot be found until their first photo
 
 Then open two pages that have no card. **Meet selfies**: people who asked for the verified tick.
 **Finance**, *Payment exceptions* (finance, super admin): a customer who paid twice on one payment page
-stands there as a late capture, and nothing else says so. The second payment is returned at the payment
-company by hand (RB-03, case 2).
+stands there as a late capture. The second payment is returned at the payment company by hand (RB-03,
+case 2). The money alarm says so after an hour, on a server that has `20261225180000`. It says nothing of
+the chargebacks there, nor of a job whose earnings or goods money could not be settled: only this look
+finds those.
 
-SOS, child safety, stalled paid jobs, payouts and overdue disputes also have alarms (above), and so
-has anything on these cards that has waited a day, or eight days for a copy of personal data. Do not
+SOS, child safety, stalled paid jobs, payouts, payments that are not in the books and overdue disputes
+also have alarms (above), and so has anything on these cards that has waited a day, or eight days for a copy of personal data. Do not
 wait for an alarm: this look is what keeps the promises in the last column. What cannot be finished
 the same day gets a name beside it before the day ends.
 

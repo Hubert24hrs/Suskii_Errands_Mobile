@@ -806,7 +806,9 @@ paths:
         or while a payout the gateway refused is held for staff, the gateway has paid a payout that
         had already ended, a payout waits to be made by hand, or for staff to check the account, longer
         than `payouts.by_hand_alarm_hours` (12), or a payout or a refund waits for the platform's
-        balance or for a setting to be put right; the keys of `checks` say which.
+        balance or for a setting to be put right, or money that came in (a second payment on one
+        checkout, a wrong amount) has not been in the books for `ops.unbooked_payment_alarm_hours`
+        (1); the keys of `checks` say which.
         `scope=queues` (`get_queue_alarm`) is 503 while a support ticket, an ID or business check, a
         withdrawal to approve, a copy of somebody's data to send, or a report has waited for staff
         longer than `ops.queue_alarm_hours` (24; 0 turns it off). The copies follow

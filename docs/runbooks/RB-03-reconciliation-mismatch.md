@@ -140,6 +140,18 @@ row with `resolve_payment_exception` and a note saying what was done. An open ex
 day is a reconciliation finding in its own right. `admin_finance_summary` gives collected, fees,
 commission, provider share, refunds, payouts and money held per country and currency.
 
+**The alarm (`20261225180000`).** Money that came in and is not in the books fails the money alarm
+(`health?scope=money`, `checks.unbooked_payments`) an hour after it was recorded: `late_capture`,
+`amount_mismatch`, `currency_mismatch`, `unknown_reference`, and the excess of a `customer_overcharged`.
+Case 3 below has a day, because it closes by itself as a rule. The alarm says how many, how much in each
+currency and how old the oldest is, and names nobody: open *Finance*, *Payment exceptions*. It clears when
+the row is closed, so return the money first and close the row afterwards. The same payment reported again
+does not open a closed row; one reported with a new reason does. `ops.unbooked_payment_alarm_hours` in
+`remote_config` changes the hour, and 0 turns the check off. An `unknown_reference` may be a payment on the
+company's Flutterwave account that has nothing to do with Suskii: find out whose it is before anything goes
+back. Refunds and payouts have alarms of their own (RB-02, RB-04). Chargebacks, `earnings_recognise_failed`
+and `float_release_failed` have none, and are found by the daily look (RB-01).
+
 **`late_capture` since 2026-12-17 (audit A.4, `20261215120400`).** A success after the attempt
 failed or expired is no longer left for finance: it is funded or refunded in full automatically
 (refund reason `paid_after_close`, posting 5d in `docs/plan/money-flows.md`). `late_capture` now

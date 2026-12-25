@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted. The choice left open in *Consequences* is made: bank transfer stands first in Nigeria (OD-106, 2026-12-25) |
+| Status | Accepted. Two points of *Consequences* changed the same day: bank transfer stands first in Nigeria (OD-106), and a second payment does raise an alarm, after an hour (`20261225180000`, RB-03) |
 | Date | 2026-12-25 |
 | Deciders | Owner (2026-12-25: a customer who chose bank transfer must be able to choose another way to pay at once, instead of waiting 30 minutes) |
 | Supersedes | Nothing. Changes what [ADR-0041](0041-payment-methods-per-country.md) decision 1 sends with each checkout |
