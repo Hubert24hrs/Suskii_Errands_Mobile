@@ -400,6 +400,7 @@ backend, *the old backend* below, until line h.
   **Done on 24 December**, 18:44 UTC. Google Play's page showed the new version in both countries half an
   hour after *Publish*. Read that page to its end (`</html>`): over a slow line it came cut off, and a
   cut-off page looks like one without a version.
+  1.5.0 shows the words after about 45 seconds of its start screen: it asks ten more times first.
 - **i. The people on 1.5.0 get no email** (OD-98). The old version itself asks them to update, for 30
   days (line h).
 
