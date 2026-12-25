@@ -11,11 +11,12 @@ import {
 // the event, de-duplicate on the gateway's own event id, then verify server-side before any
 // ledger movement. Nothing here computes money; it calls the database functions that do.
 //
-// **401 for a bad signature, 200 for everything we accepted, 500 only when we failed.** A forged
-// or misdirected event is refused before anything is parsed or written: storing whatever anybody
-// posts would let them fill a table. Only its size and a hash are logged, and a per-gateway
-// counter is bumped for alerting. A gateway retries anything that is not 2xx, which is also what
-// a wrong FLW_SECRET_HASH needs: the events come back once the secret is fixed.
+// **401 for a bad signature, 200 for everything we accepted, 500 when we failed or a charge reported
+// as paid could not be looked up.** A forged or misdirected event is refused before anything is
+// parsed or written: storing whatever anybody posts would let them fill a table. Only its size and a
+// hash are logged, and a per-gateway counter is bumped for alerting. A gateway retries anything that
+// is not 2xx (Flutterwave only when its dashboard says so, RB-02), which is also what a wrong
+// FLW_SECRET_HASH needs: the events come back once the secret is fixed.
 
 export interface PayoutRecord {
   id: string;
@@ -295,9 +296,17 @@ async function process(
       // our reference, and the answer has to be about this one (audit A.4).
       const checked = await provider.verifyCharge(reference, AbortSignal.timeout(8000), verification.externalId);
       if (!checked.ok) {
-        // The gateway could not be asked. The reconcile pass asks again within five minutes.
+        const note = `verify_failed:${checked.reason ?? "unknown"}`;
         deps.log("warn", "payments.webhook.verify_failed", { gateway, event_id: eventId, reason: checked.reason });
-        return `verify_failed:${checked.reason ?? "unknown"}`;
+        // Money that was reported as paid is asked about until there is an answer: the event stays
+        // open, and the gateway sends it again. Nobody else asks about this transaction. The
+        // reconcile pass asks by our reference, and never about a payment that is already held, so
+        // a second payment on the same page (ADR-0068) would be lost without a trace. A decline
+        // needs no second look, and a transaction that is not ours stays that way.
+        if (verification.kind === "charge.succeeded" && checked.reason !== "reference_mismatch") {
+          throw new Error(note);
+        }
+        return note;
       }
       const amountMinor = checked.amountMinor ?? (trustBody ? verification.amountMinor : undefined);
       const currency = checked.currency ?? (trustBody ? verification.currency : undefined);

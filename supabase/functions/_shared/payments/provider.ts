@@ -31,7 +31,10 @@ export interface CheckoutRequest {
   customerName?: string;
   /** Where the gateway sends the customer back to. Never trusted: the server verifies. */
   redirectUrl?: string;
-  /** Kept shorter than our own payment TTL so a checkout cannot outlive the attempt it pays. */
+  /**
+   * What is left of our own payment window. Flutterwave ignores it where we send it: its page counts
+   * 15 minutes from each opening, so it can outlive the attempt it pays (ADR-0068).
+   */
   sessionMinutes?: number;
   /** The gateway's own method names, from the country pack (`config.server.payment_options`). */
   paymentOptions?: string;

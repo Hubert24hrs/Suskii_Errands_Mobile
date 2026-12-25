@@ -2770,13 +2770,34 @@ test('customer: an errand for later is sent only with a time that is still ahead
 test.describe('customer: a payment that did not go through', () => {
   const base = `http://127.0.0.1:${apps.customer.port}`;
 
-  async function pay(page: Page, behavior: Record<string, unknown>) {
+  async function pay(page: Page, behavior: Record<string, unknown>, method?: string) {
     await page.addInitScript(
       (set) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(set)),
       behavior,
     );
     await page.goto(`${base}/en/requests/req-7/pay`);
+    if (method) await page.getByTestId(`pay-method-${method}`).click();
     await page.getByTestId('pay-submit').click();
+  }
+
+  // 2026-12-25: whoever chose a bank transfer and then could not make it waited half an hour for
+  // another way to pay. The gateway's page can offer others, but none worth a promise beside a card.
+  for (const [method, offered] of [['bank_transfer', true], ['ussd', true], ['card', false]] as const) {
+    test(`open, by ${method}: ${offered ? 'it says how to pay another way' : 'it promises no other way'}`, async ({
+      page,
+    }) => {
+      const errors = watchErrors(page);
+      await pay(page, { paymentConfirmDelayMs: 24 * 3_600_000 }, method);
+      await expect(page.getByTestId('pay-open-checkout')).toBeVisible();
+      await expect(page.getByTestId('pay-change-method')).toHaveText(
+        offered
+          ? [
+              'Want to pay another way? Open the checkout and tap “Change payment method”. If you have already sent the money, do not pay again.',
+            ]
+          : [],
+      );
+      expect(errors).toEqual([]);
+    });
   }
 
   test('the window closed: it says so, and that nobody whose money has left pays twice', async ({ page }) => {
@@ -2795,12 +2816,16 @@ test.describe('customer: a payment that did not go through', () => {
     expect(errors).toEqual([]);
   });
 
-  test('declined: it says that, and promises nothing about the money', async ({ page }) => {
+  // The gateway's page offers several ways to pay, so a card can be declined while a transfer from the
+  // same page is on its way (ADR-0068).
+  test('declined: it says that, and when not to pay again', async ({ page }) => {
     const errors = watchErrors(page);
     await pay(page, { failNextPayment: true, paymentConfirmDelayMs: 500 });
     const failed = page.getByTestId('pay-failed');
     await expect(failed.getByRole('heading')).toHaveText('Payment failed');
     await expect(failed).toContainText('Your payment was declined. You can try another method.');
+    await expect(failed).toContainText('If your bank shows the money has left, do not pay again.');
+    await expect(failed.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/en/support');
     await expect(failed).not.toContainText(/no money left/i);
     expect(errors).toEqual([]);
   });

@@ -137,6 +137,13 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     return picked != null && offered.contains(picked) ? picked : offered.first;
   }
 
+  /// Whether the gateway's page offers another way to pay beside the chosen
+  /// one (`checkoutOptions`, supabase/functions/_shared/payments/routing.ts).
+  /// After a card nothing is promised: its page never leads to a bank
+  /// transfer, and in Rwanda it offers no other way at all.
+  bool _otherWaysOnCheckout(Payment payment) =>
+      _offeredMethods.length > 1 && payment.method != PaymentMethod.card;
+
   ({String jobId, String? promoCode}) get _quoteKey =>
       (jobId: widget.jobId, promoCode: _promoCode);
 
@@ -566,6 +573,13 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                     ? null
                     : () => unawaited(_resumeCheckout(payment)),
               ),
+              if (_otherWaysOnCheckout(payment)) ...<Widget>[
+                const SizedBox(height: SSpacing.sm),
+                Text(
+                  l10n.payChangeMethodHint,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ],
           ],
         ),
@@ -628,9 +642,10 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
   }
 }
 
-/// An attempt that did not go through. One that ran out of time is not a
-/// refusal: a transfer may still arrive, so it must not invite the person to
-/// pay a second time (C12).
+/// An attempt that did not go through. Money may be on its way all the same: a
+/// transfer can arrive after its time ran out (C12), and a card can be declined
+/// while a transfer from the same page is under way (ADR-0068). So it never
+/// invites the person to pay again without saying when not to.
 class _FailedCard extends StatelessWidget {
   const _FailedCard({required this.payment, required this.body, super.key});
 
@@ -658,21 +673,19 @@ class _FailedCard extends StatelessWidget {
                     style: theme.textTheme.titleSmall,
                   ),
                   Text(body, style: theme.textTheme.bodySmall),
-                  if (late) ...<Widget>[
-                    const SizedBox(height: SSpacing.sm),
-                    Text(
-                      l10n.payExpiredCheckBank,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: SSpacing.sm),
-                    SButton(
-                      label: l10n.supportTitle,
-                      variant: SButtonVariant.secondary,
-                      icon: Icons.support_agent_outlined,
-                      expand: false,
-                      onPressed: () => context.push(AppRoutes.customerSupport),
-                    ),
-                  ],
+                  const SizedBox(height: SSpacing.sm),
+                  Text(
+                    l10n.payExpiredCheckBank,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: SSpacing.sm),
+                  SButton(
+                    label: l10n.supportTitle,
+                    variant: SButtonVariant.secondary,
+                    icon: Icons.support_agent_outlined,
+                    expand: false,
+                    onPressed: () => context.push(AppRoutes.customerSupport),
+                  ),
                 ],
               ),
             ),

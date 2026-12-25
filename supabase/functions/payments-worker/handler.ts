@@ -407,7 +407,7 @@ async function doCheckout(
   return "done";
 }
 
-/** Whole minutes left on the attempt, so the gateway's session cannot outlive our own. */
+/** Whole minutes left on the attempt. The gateway's page does not keep to them (`sessionMinutes`). */
 export function minutesUntil(iso: string | undefined, now = Date.now()): number | undefined {
   if (!iso) return undefined;
   const ms = Date.parse(iso) - now;

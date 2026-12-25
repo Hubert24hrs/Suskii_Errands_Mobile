@@ -58,6 +58,11 @@
 // words a member can use. A block ends both people's places at each other's meet-ups, and Meet being
 // suspended calls off the ones a person hosts. Fold these into the source too; help_test.ts fails if
 // the old wording returns.
+// 2026-12-23 and 2026-12-25: the website has the chat but no calls, photos or location, and its
+// button reads Show PIN; a provider's list and first status as version 1.6.1 shows them; and how to
+// change the way to pay on the checkout, with when not to pay again (ADR-0068). Trip sharing is on in
+// production since 2026-12-24 (OD-93), with links that last 4 hours. Fold these into the source too;
+// help_test.ts guards the list, the payment and the sharing, nothing guards the status names.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -265,7 +270,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Your provider status is one of Not registered, Verification in progress, Awaiting approval, Approved, Not approved or Suspended.",
+      "Your provider status is one of Not registered, Finish your verification (version 1.6.0 of the app calls it Verification in progress), Awaiting approval, Approved, Not approved or Suspended.",
     "w": "provider",
     "l": false,
   },
@@ -413,7 +418,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "You can add up to 5 trusted contacts (a name and a phone number) in Settings; their numbers are stored encrypted and shown masked, and only you can see the list. Suskii does not contact them for you today: an SOS goes to Suskii's safety team, and trip sharing is not switched on yet.",
+      "You can add up to 5 trusted contacts (a name and a phone number) in Settings; their numbers are stored encrypted and shown masked, and only you can see the list. Suskii does not contact them for you today: an SOS goes to Suskii's safety team, and to let one of them follow an errand you send them its live trip link yourself.",
     "w": "everyone",
     "l": false,
   },
@@ -926,6 +931,14 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
+      "To pay another way after you picked bank transfer, USSD or mobile money, open the checkout again and tap Change payment method on its page. If you have already sent the money, do not pay again. After you picked card, you can choose another way once that payment has failed or its 30 minutes are over; in Nigeria a card page also offers USSD at once.",
+    "w": "customer",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "payment",
+    "s":
       "Goods money you prepay goes to the provider only against a receipt: they enter what the goods cost, with a photo of the receipt. You can check it and approve it on the job screen; if you don't, it is approved automatically about 24 hours after the provider marks the job done. They get no more than you prepaid unless you approve a top-up, any unspent part is refunded to you, and Suskii takes no commission on goods money.",
     "w": "customer",
     "l": true,
@@ -958,7 +971,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "From when a provider is assigned until they mark the work done, the Track button on the job screen shows the provider's live position against your pickup point. The SOS button is on the job screen from when you accept an offer until you confirm the job is done, and also on the Track screen.",
+      "From when a provider is assigned until they mark the work done, the Track button on the job screen shows the provider's live position against your pickup point. Share live trip, on that page, makes a link that lets family or a friend follow the errand too. The SOS button is on the job screen from when you accept an offer until you confirm the job is done, and also on the Track screen.",
     "w": "customer",
     "l": true,
   },
@@ -1521,7 +1534,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Your feed shows open requests for your services, or related ones, in your country within 5 km, and also any open request you were told about as a new job even if it is further away, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
+      "Your feed, the list of new jobs near you, shows open requests for your services, or related ones, in your country within 30 km, nearest first and up to 50 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you. It also shows any open request you were told about as a new job even if it is further away. Version 1.6.0 of the app shows up to 20 within 5 km.",
     "w": "provider",
     "l": false,
   },
@@ -3605,7 +3618,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Trip sharing is not switched on yet, so no link can be made. If your app still shows a 'Share live trip' button, tapping it only shows 'This feature is not available yet.'",
+      "To share your live trip, so that somebody can follow your errand, open the errand once a provider is assigned, tap Track (Live tracking on the website), then Share live trip, and send the link yourself, only to people you trust. Copy link and Stop sharing are under the link while you stay on that page.",
     "w": "customer",
     "l": false,
   },
@@ -3613,15 +3626,14 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Trip sharing is not switched on yet. When it is, whoever opens your link will need no app or account, and will see only the job status, the provider's live position, the destination point and when the link expires: never names, phone numbers, address text or prices.",
+      "Whoever opens your live trip link, such as family or a friend, needs no app or account, and sees only the job status, the provider's live position, the destination point and when the link expires: never names, phone numbers, address text or prices.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "safety",
-    "s":
-      "Trip sharing is not switched on yet. When it is, a link will last 60 minutes by default and show nothing once the errand is confirmed done or cancelled.",
+    "s": "A live trip link works for up to 4 hours, and shows nothing once the errand is confirmed done or cancelled.",
     "w": "everyone",
     "l": true,
   },

@@ -750,6 +750,10 @@ const en = {
     ttlLabel: 'Complete within',
     waitingHint: 'Finish the payment on the secure checkout page. We confirm it automatically.',
     openCheckout: 'Open secure checkout',
+    // “Change payment method” is the gateway's own label on its page. That page can take a second
+    // payment beside a transfer that is on its way, so the last sentence has to stay.
+    changeMethodHint:
+      'Want to pay another way? Open the checkout and tap “Change payment method”. If you have already sent the money, do not pay again.',
     checkoutOpenFailed: "We couldn't open the checkout page. Try again.",
     underReviewTitle: 'Payment received, being reviewed',
     underReviewBody: "We got your payment and our team is checking it. You don't need to pay again.",

@@ -100,6 +100,32 @@ Deno.test("checkout: the payer gets a link now, and it is written back", async (
   ]);
 });
 
+Deno.test("checkout: the page is asked to open on the chosen method and to offer the others", async () => {
+  const gateway = new ConsolePaymentProvider("development");
+  const original = gateway.createCheckout.bind(gateway);
+  const sent: (string | undefined)[] = [];
+  gateway.createCheckout = (request) => {
+    sent.push(request.paymentOptions);
+    return original(request);
+  };
+  const route = {
+    countryCode: "NG",
+    providers: ["console"],
+    byMethod: {},
+    bands: [],
+    payoutProviders: ["console"],
+    paymentOptions: "card,banktransfer,ussd",
+  };
+  for (const method of ["bank_transfer", "card", "ussd", null]) {
+    const { handle } = setup({ ...pending, method }, {
+      providers: new Map([["console", gateway]]),
+      routes: () => Promise.resolve([route]),
+    });
+    assertEquals((await call(handle, { action: "checkout", payment_id: PAYMENT_ID })).status, 200);
+  }
+  assertEquals(sent, ["banktransfer,card,ussd", "card,ussd", "ussd,card", "card,banktransfer,ussd"]);
+});
+
 Deno.test("checkout: an existing link is returned, never replaced", async () => {
   const { handle, calls } = setup({
     ...pending,
@@ -282,13 +308,25 @@ Deno.test("institutions: a gateway that pays out answers before one that only co
   );
 });
 
-Deno.test("checkout opens on the method the customer chose", () => {
-  assertEquals(checkoutOptions("card", "card,banktransfer,ussd"), "card");
-  assertEquals(checkoutOptions("bank_transfer", "card,banktransfer,ussd"), "banktransfer");
-  assertEquals(checkoutOptions("mobile_money", "mobilemoneyrwanda,card"), "mobilemoneyrwanda");
+Deno.test("checkout opens on the method the customer chose, with a way to change it", () => {
+  // The page opens on bank transfer or mobile money whatever else is listed, so everything may be.
+  assertEquals(checkoutOptions("bank_transfer", "card,banktransfer,ussd"), "banktransfer,card,ussd");
+  assertEquals(checkoutOptions("mobile_money", "mobilemoneyrwanda,card"), "mobilemoneyrwanda,card");
+  // So neither stands beside a chosen card or USSD. Of these two it opens on the first in the list.
+  assertEquals(checkoutOptions("card", "card,banktransfer,ussd"), "card,ussd");
+  assertEquals(checkoutOptions("ussd", "card,banktransfer,ussd"), "ussd,card");
+  assertEquals(checkoutOptions("card", "mobilemoneyrwanda,card"), "card");
+  // However the pack is ordered, and only what it allows.
+  assertEquals(checkoutOptions("bank_transfer", "ussd, card, banktransfer"), "banktransfer,card,ussd");
+  assertEquals(checkoutOptions("bank_transfer", "banktransfer,card"), "banktransfer,card");
+  assertEquals(checkoutOptions("card", "card"), "card");
+  // Bank transfer and mobile money, whose order on the page nobody has tried, are not put together.
+  assertEquals(checkoutOptions("mobile_money", "banktransfer,mobilemoneyghana,card"), "mobilemoneyghana,card");
+  assertEquals(checkoutOptions("bank_transfer", "banktransfer,mobilemoneyghana,card"), "banktransfer,card");
   // No choice, an unknown one, or one the pack does not allow: the pack's list, unchanged.
   assertEquals(checkoutOptions(null, "card,banktransfer,ussd"), "card,banktransfer,ussd");
   assertEquals(checkoutOptions("crypto", "card,ussd"), "card,ussd");
+  assertEquals(checkoutOptions("constructor", "card,ussd"), "card,ussd");
   assertEquals(checkoutOptions("mobile_money", "card,banktransfer,ussd"), "card,banktransfer,ussd");
   assertEquals(checkoutOptions("card", undefined), undefined);
 });

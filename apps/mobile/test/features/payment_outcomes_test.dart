@@ -54,14 +54,62 @@ void main() {
     await app.dispose(tester);
   });
 
-  testWidgets('a declined payment still says so', (tester) async {
+  // 2026-12-25: whoever chose a bank transfer and then could not make it
+  // waited half an hour for another way to pay. The gateway's page can offer
+  // others, but none that is worth a promise beside a card.
+  testWidgets('an open payment says how to pay another way, unless by card', (
+    tester,
+  ) async {
+    final app = await start(tester);
+    app.behavior.paymentConfirmDelay = const Duration(minutes: 1);
+    await goTo(tester, app, AppRoutes.customerRequestPayPath('req-6'));
+    await tapOn(tester, find.text(l10n.payMethodBankTransfer));
+    await tapOn(
+      tester,
+      find.byWidgetPredicate(
+        (Widget w) => w is SButton && w.label.startsWith(l10n.payNow('')),
+      ),
+    );
+    await reveal(tester, find.text(l10n.payChangeMethodHint));
+
+    final open = app.database.payments[app.database.paymentByJob['req-6']]!;
+    expect(open.method, PaymentMethod.bankTransfer);
+    for (final (PaymentMethod method, Matcher hint)
+        in <(PaymentMethod, Matcher)>[
+          (PaymentMethod.card, findsNothing),
+          (PaymentMethod.ussd, findsOneWidget),
+          (PaymentMethod.card, findsNothing),
+          (PaymentMethod.mobileMoney, findsOneWidget),
+        ]) {
+      final other = open.copyWith(method: method);
+      app.database.payments[open.id] = other;
+      app.database.paymentEvents.add(other);
+      await settle(tester);
+      expect(find.text(l10n.payOpenCheckout), findsOneWidget);
+      expect(find.text(l10n.payChangeMethodHint), hint, reason: method.name);
+    }
+    // The mock's own confirmation, so that its timer does not outlive the test.
+    await tester.pump(const Duration(minutes: 1));
+    await settle(tester);
+    await app.dispose(tester);
+  });
+
+  // The gateway's page offers several ways to pay, so a card can be declined
+  // while a transfer from the same page is on its way (ADR-0068).
+  testWidgets('a declined payment says so, and when not to pay again', (
+    tester,
+  ) async {
     final app = await start(tester);
     app.behavior.failNextPayment = true;
     await pay(tester, app);
 
     expect(find.text(l10n.payFailedTitle), findsOneWidget);
     expect(find.text(l10n.payDeclinedReason), findsOneWidget);
-    expect(find.text(l10n.payExpiredCheckBank), findsNothing);
+    expect(find.text(l10n.payExpiredTitle), findsNothing);
+    expect(find.text(l10n.payExpiredCheckBank), findsOneWidget);
+
+    await tapOn(tester, find.widgetWithText(SButton, l10n.supportTitle));
+    expect(find.byType(SupportPage), findsOneWidget);
     await app.dispose(tester);
   });
 

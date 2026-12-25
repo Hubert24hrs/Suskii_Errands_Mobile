@@ -175,7 +175,8 @@ Deno.test("the safety facts say what an SOS and trip sharing do, and nothing mor
       "Emergency numbers are not shown before",
       "Once your SOS is sent, the SOS screen lists",
       "copies a link for you to send yourself",
-      // 1.6.0 shows the button; only the build after it hides it.
+      // On in production since 2026-12-24 (OD-93).
+      "Trip sharing is not switched on yet",
       "shows no 'Share live trip' button",
       // The other person on the errand is never told of an SOS: a decision, not a feature to come.
       "^Not available yet: The other person on the errand",
@@ -216,7 +217,15 @@ Deno.test("safety questions find the facts that answer them", () => {
   for (const f of FACTS) assert(!/no SOS button for providers|An SOS button for providers/i.test(f.s), f.s);
   expect("does the SOS send my location", /can be a few minutes old or only approximate/);
   expect("does tapping the emergency number call it", /opens your phone's dialler with the number filled in/);
-  expect("how do I share my live trip", /^Trip sharing is not switched on yet, so no link can be made/);
+  const share = /^To share your live trip, .* once a provider is assigned, tap Track .*, then Share live trip/;
+  expect("how do I share my live trip", share);
+  expect("can my sister follow my errand", share);
+  // The model often looks for it among the errands, where the facts above are not.
+  expect("share tracking follow errand", /Share live trip, on that page, makes a link/, "errands");
+  expect("share tracking link sister friend", /Share live trip, on that page, makes a link/, "errands");
+  expect("share errand link track", /Share live trip, on that page, makes a link/, "errands");
+  expect("what does somebody see who opens my live trip link", /never names, phone numbers, address text or prices/);
+  expect("how long does the trip link work", /^A live trip link works for up to 4 hours/);
 });
 
 // Neither app has a screen for tips.
@@ -442,6 +451,12 @@ Deno.test("questions about an errand, a PIN, a payout and a business find what i
   expect("why is there no sound when I get a call", /the channel 'Job alerts and calls'/);
   expect("how do I stop the beeping for new jobs", /the channel 'Job alerts and calls'/, "provider");
   expect("how do I report a provider", /tap 'Report or block' on the errand/);
+  const otherWay = /^To pay another way after you picked bank transfer, USSD or mobile money, open the checkout again/;
+  expect("how do I pay another way", otherWay);
+  expect("I chose bank transfer but I want to pay with my card", otherWay);
+  expect("can I change my payment method", otherWay);
+  expect("I chose card in Rwanda, how do I change to mobile money", otherWay);
+  expect("how far away are the new jobs in my feed", /within 30 km, nearest first and up to 50 at a time/, "provider");
   expect("how do I block a customer", /'Block this person' is on unless you switch it off/);
   expect("what can I write as the subject of a support ticket", /in your own words, up to 120 characters/);
   expect("how long does a withdrawal take", /usually within one working day/);
