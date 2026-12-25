@@ -8170,3 +8170,9 @@ word it differently, and never wave a real key through.**
   about trip sharing that it is on: they had gone on saying "not switched on yet" after release day (RB-13).
 - **The test checkout refuses whoever opens many pages in a short time.** The page then stays blank for a while. It also
   refuses a browser without a window. Open one page at a time.
+- **A payment that is not in the books now has an alarm (`20261225180000`).** `get_money_alarm` has one check more,
+  `unbooked_payments`: a second payment on one page, a wrong amount or currency, a reference nobody knows, and what a
+  customer paid above the price. It fails after an hour, and that sends the owner an email. It is on no server yet and
+  belongs to the same deploy as ADR-0068 and OD-106. The text of the email is in `alarms.tf` and changes only when
+  `infra-deploy` runs with its own yes: until then the email does not speak of payments that came in twice, though it
+  is sent for them.

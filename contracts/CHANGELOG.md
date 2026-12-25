@@ -6,6 +6,10 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: an alarm for payments that are not in the books (2026-12-25, `20261225180000`, ADR-0068).
+- `edge-functions.openapi.yaml`: `health?scope=money` has `checks.unbooked_payments` and also fails for it. Only the
+  monitoring reads it, no app does.
+
 **MINOR**: version 1.6.1 of the app (2026-12-25), nothing on the server.
 - **Errors.** New client-only code `ERR_MICROPHONE_UNAVAILABLE`: the phone gave a call no microphone. The app
   raises it; no function does.

@@ -251,7 +251,7 @@ ten payments individually before declaring it over.
 - **Whoever has already sent the money must not pay again.** One page can be paid twice (seen in test
   mode, ADR-0068). The first is booked. The second is not paid back by itself: it stands in the console
   under *Finance*, *Payment exceptions* as a late capture, and finance returns it at Flutterwave (RB-03,
-  case 2). RB-01 has the daily look there. Build 40 and the website after its next deploy say it on the
+  case 2). After an hour it sounds the money alarm, and RB-01 has the daily look there. Build 40 and the website after its next deploy say it on the
   payment page and on every failed payment. **Version 1.6.0 does not**: it offers the other ways as soon as
   the server does, and warns only when the time ran out. So say it to everybody who writes that a payment is
   still waiting or was declined.
