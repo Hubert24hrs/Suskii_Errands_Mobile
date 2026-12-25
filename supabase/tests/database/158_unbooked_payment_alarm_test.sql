@@ -131,7 +131,7 @@ SELECT pg_temp.close_all();
 -- Reported again after it was closed: the hour starts again.
 SELECT pg_temp.report('suskii-158-again', 'late_capture', '{"reason": "charge_id_unknown"}');
 SELECT pg_temp.close_all();
-SELECT pg_temp.age('suskii-158-again', interval '9 days');
+UPDATE public.payment_exceptions SET created_at = now() - interval '9 days' WHERE reference = 'suskii-158-again';
 SELECT pg_temp.report('suskii-158-again', 'late_capture', '{"reason": "another"}');
 SELECT is(pg_temp.look() - ARRAY['by_kind', 'sum_minor'],
   '{"status": "warn", "waiting": 1, "oldest_hours": 0, "after_hours": 1}'::jsonb, 'one that was reopened counts from then');
