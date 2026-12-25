@@ -56,7 +56,10 @@ list decides.
 
 ## Consequences
 
-- The server makes the page, so every version of the app and the website gets it with the server.
+- The server makes the page, so every version of the app and the website gets it with the server. **The
+  words of decisions 4 and 5 come later**: with the website's next deploy and with build 40. Until then
+  somebody with version 1.6.0 has the longer list and no line that says not to pay twice, except on a
+  payment whose time ran out and from Ask Suskii.
 - While a transfer or a USSD code is under way, Flutterwave's page shows the other ways in grey. Leaving
   it and opening the checkout again frees them.
 - Neither card nor USSD can be changed to bank transfer on the page, and in Rwanda a card page has no
@@ -76,8 +79,11 @@ list decides.
   gets no webhooks.
 - All of this was seen in Flutterwave's test mode. **The server goes first**
   (`docs/plan/infra-cicd.md` 6.2). Look at the live page straight after that deploy, without paying,
-  because Ask Suskii speaks of the link from that moment. The website's deploy and build 40 follow at
-  least 30 minutes later, when no page made before the deploy can still be open.
+  because Ask Suskii speaks of the link from that moment. Two things have to be seen: a bank transfer
+  opens on Bank Transfer and shows *Change payment method*, and a card in Nigeria opens on Card and
+  offers USSD there. The card is the one that proves it: a live page has not shown yet that it follows
+  our list. The website's deploy and build 40 follow at least 30 minutes later, when no page made before
+  the deploy can still be open, and only if both were seen.
 
 ## Considered and not done
 

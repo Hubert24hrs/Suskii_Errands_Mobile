@@ -8155,7 +8155,10 @@ word it differently, and never wave a real key through.**
   it closed it, and nothing else asks about a payment that is booked. It relies on Flutterwave's retries being switched on.
 - **Nothing was built that closes an open payment.** The ADR says why, and what it would need.
 - **Order of going live:** the server first, a look at the live page straight after it without paying, then the website and
-  build 40 at least 30 minutes later: a page made before the deploy keeps the short list until its payment is over.
+  build 40 at least 30 minutes later: a page made before the deploy keeps the short list until its payment is over. The
+  look passes when a bank transfer opens on Bank Transfer with *Change payment method*, and a card in Nigeria opens on
+  Card with USSD beside it. If not, the website and build 40 wait. Version 1.6.0 has the longer list from the deploy on
+  and no warning against paying twice until build 40.
 - `session_duration` at the top level does nothing; it belongs in `configurations`. Left as it is, on purpose (ADR-0068).
 - Ask Suskii has a fact about it. Its facts about a provider's list and status now say what 1.6.1 shows, and the four
   about trip sharing that it is on: they had gone on saying "not switched on yet" after release day (RB-13).
