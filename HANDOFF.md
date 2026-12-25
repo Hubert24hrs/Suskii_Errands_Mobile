@@ -8154,6 +8154,12 @@ word it differently, and never wave a real key through.**
 - **`payments-webhook` answers 500 when a charge reported as paid cannot be looked up**, and leaves the event open. Before,
   it closed it, and nothing else asks about a payment that is booked. It relies on Flutterwave's retries being switched on.
 - **Nothing was built that closes an open payment.** The ADR says why, and what it would need.
+- **#284 is on `main` since 17:45 UTC. The live server does not have it yet:** on 25 December the owner allowed the main
+  code only. The server deploy, the look at the live page (one errand, unpaid, then cancelled) and the website each wait
+  for the owner's yes.
+- **Bank transfer stands first in Nigeria (OD-106, the owner's choice).** The first way in a country's list is the one
+  already ticked. `20261225170000` changes the order only where it is still the old one, and goes out with the same
+  deploy. The mock data keep their own order, so the test pictures did not change.
 - **Order of going live:** the server first, a look at the live page straight after it without paying, then the website and
   build 40 at least 30 minutes later: a page made before the deploy keeps the short list until its payment is over. The
   look passes when a bank transfer opens on Bank Transfer with *Change payment method*, and a card in Nigeria opens on

@@ -63,8 +63,8 @@ END $fn$;
 -- The packs.
 -- ---------------------------------------------------------------------------
 SELECT is((SELECT config -> 'client' -> 'payment_methods' FROM public.countries WHERE code = 'NG'),
-  '["card", "bank_transfer", "ussd"]'::jsonb,
-  'Nigeria pays by card, bank transfer and USSD');
+  '["bank_transfer", "card", "ussd"]'::jsonb,
+  'Nigeria pays by bank transfer, card and USSD, and bank transfer stands first (OD-106)');
 SELECT ok(NOT (SELECT config -> 'client' -> 'payment_methods' ? 'mobile_money'
                FROM public.countries WHERE code = 'NG'),
   'and never by mobile money');
@@ -80,7 +80,7 @@ SELECT is((SELECT config -> 'server' ->> 'payment_options' FROM public.countries
 
 -- The app reads the list from the bootstrap; the gateway's words stay on the server.
 SELECT is(public.get_bootstrap('NG', 'android') #> '{country_pack,client,payment_methods}',
-  '["card", "bank_transfer", "ussd"]'::jsonb, 'the app is given Nigeria''s list');
+  '["bank_transfer", "card", "ussd"]'::jsonb, 'the app is given Nigeria''s list, in that order');
 SELECT is(public.get_bootstrap('RW', 'android') #> '{country_pack,client,mobile_money_networks}',
   '["MTN MoMo", "Airtel Money"]'::jsonb, 'and Rwanda''s networks');
 SELECT ok(public.get_bootstrap('NG', 'android')::text NOT LIKE '%banktransfer%',

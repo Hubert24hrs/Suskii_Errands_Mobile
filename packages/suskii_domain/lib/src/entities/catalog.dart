@@ -113,9 +113,10 @@ abstract class CountryPack with _$CountryPack {
     @Default(<String>[]) List<String> signInMethods,
 
     /// How customers pay here, in the order to offer them
-    /// (`countries.config.client.payment_methods`): Nigeria card, bank
-    /// transfer and USSD; Rwanda mobile money and card. The server refuses a
-    /// method the pack does not name. Empty means the pack names none.
+    /// (`countries.config.client.payment_methods`): Nigeria bank transfer,
+    /// card and USSD; Rwanda mobile money and card. The first is the one
+    /// already ticked. The server refuses a method the pack does not name.
+    /// Empty means the pack names none.
     @Default(<PaymentMethod>[]) List<PaymentMethod> paymentMethods,
 
     /// The mobile money networks to name under mobile money, e.g. MTN MoMo.

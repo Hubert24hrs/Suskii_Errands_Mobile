@@ -271,6 +271,12 @@ owner can answer. Each has a default in force today.
 | OD-104 | Which Resend plan sends the sign-up emails when everybody is told at once (replaces OD-88) | The free plan, changed when it comes close to its limit | **Answered 2026-12-23** (Resolved, below) | Owner | Before *Publish* | [Resend: quotas and limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits) [V], read 2026-12-22 |
 | OD-105 | Which Resend plan sends the sign-up emails from release day on (replaces OD-104) | The free plan, changed when it comes close to its limit | **Answered 2026-12-24** (Resolved, below) | Owner | Before *Publish* | [Resend: quotas and limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits) [V], read 2026-12-22 |
 
+## Raised after release day (OD-106, 2026-12-25)
+
+| ID | Topic | Default we were building | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-106 | Which way to pay is already ticked in Nigeria | Card, the first in the list since ADR-0041 | **Answered 2026-12-25** (Resolved, below) | Owner | With ADR-0068's server deploy | ADR-0068: only a page that opens on bank transfer can offer every other way |
+
 ## Resolved
 
 Answered by the client in session on 2026-10-12, each by choosing between the built default and
@@ -327,10 +333,11 @@ finished the same day (OD-04's top-up); OD-13's still waits on the identity vend
 | OD-103 | **Its numbers are looked at once a day, for the 30 days it stays** (owner, 2026-12-23: "Yes, only numbers"). SOS alerts, support messages, reports, disputes and errands that are open there are counted. No name, address or message is read. When a number is not zero, the owner looks. A scheduled task on the owner's PC does it every morning since 2026-12-25, together with production's health and sign-up emails, until 23 January | 2026-12-23 | RB-08, *Who watches the old backend*, item 4 |
 | OD-104 | **Pro, from the afternoon of release day** (owner, 2026-12-23). It replaces OD-88: with everybody told at once (OD-102), the free plan's 100 emails a day could be used up on the first evening, and a sign-up by email cannot go on without its code | 2026-12-23 | The owner changes the plan on Resend's billing page before *Publish* (`docs/HANDOVER.md` section 8, item 6). No deploy is needed |
 | OD-105 | **The free plan for now, Pro when many people register** (owner, 2026-12-24). It replaces OD-104. The free plan sends 100 emails a day and 3,000 a month, staging included [V]. Once a day's emails are used, a sign-up by email gets no code until the next day (midnight UTC), and "Continue with Google" still works | 2026-12-24 | Nothing to deploy. From release day somebody counts the emails of the day, and at about 60 the owner is asked to change the plan (`docs/HANDOVER.md` section 8, item 6). Staging sends no email on release day |
+| OD-106 | **Bank transfer** (owner, 2026-12-25: "Yes, bank transfer first"). Whoever starts with it can change to card or USSD at once; whoever starts with card can change to USSD only. It is also the one way that has been paid with real money. The three ways themselves stay, and Rwanda keeps mobile money first | 2026-12-25 | `20261225170000_bank_transfer_first_in_nigeria.sql`, `101_payment_methods_test`. Every version of the app and the website shows it the next time it starts after the server deploy |
 | OD-23, OD-56 | **What the app suggests as a price, for five services in Nigeria and in Rwanda** (owner, 2026-12-23, who chose the table as it stands in the country packs). A small errand reads NGN 1,500, 2,750 and 4,000, or RWF 1,000, 2,000 and 3,000, where the placeholders had made 25,500 "typical". They are hints [A]: no offer is refused because of them, and the hard maximums are still placeholders | 2026-12-23 | `20261223180000_price_hints_a_customer_can_use.sql`, `99_price_hints_test`; set on production by hand the same day at 17:16 UTC. The countries that are not open follow Nigeria's by the old factors. Once a service has fifty finished jobs in a city, its real prices take over (`price_bands`) |
 
 Still owed: **OD-24** (counsel signs the restricted list), **OD-18** (tax on referral payouts; referrals are off on production),
 the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, **OD-73** and **OD-76** (how long
 webhook events and dispute evidence are kept), and the remaining proposed rows, where silence means
 the default is built. OD-77 and OD-78 were answered on 2026-12-19, OD-79, OD-12, OD-80 and OD-81 on 2026-12-21, OD-82 to OD-90 on
-2026-12-22, OD-51 and OD-91 to OD-104 on 2026-12-23, with the suggested prices of OD-23 and OD-56, and OD-105 on 2026-12-24.
+2026-12-22, OD-51 and OD-91 to OD-104 on 2026-12-23, with the suggested prices of OD-23 and OD-56, OD-105 on 2026-12-24, and OD-106 on 2026-12-25.

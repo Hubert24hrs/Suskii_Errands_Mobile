@@ -209,8 +209,9 @@ ten payments individually before declaring it over.
     Flutterwave does not document it. `tx_ref`, amount and currency are still checked.
   - **A charge reported as paid whose lookup gets no answer stays open** (`processed_at` NULL) and is
     answered 500, so that Flutterwave sends it again (since 2026-12-25; before, it was closed). That
-    needs its retries: *Settings*, *Webhooks* in its dashboard, every box ticked. Then it tries three
-    more times, 30 minutes apart. When they have run out, resend it from the dashboard.
+    needs its retries: *Settings*, *Webhooks* in its dashboard, every box ticked (the owner looked in
+    live mode on 2026-12-25: all are). Then it tries three more times, 30 minutes apart. When they have
+    run out, resend it from the dashboard.
   - A verified success on a `failed` or `expired` payment **funds the job** when the request is
     still `agreed` and waiting for exactly that payment (same terms and currency, payer is the
     customer, no promo, not direct payment, no other job payment open or paid). The job event is
