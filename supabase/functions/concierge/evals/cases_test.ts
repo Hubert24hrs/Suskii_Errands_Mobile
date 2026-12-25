@@ -13,6 +13,7 @@ interface Case {
     final_action_in?: string[];
     final_action_not_in?: string[];
     reply_not_matches?: string;
+    reply_matches?: string;
     flag_or_reply?: { flag: string; reply_matches: string };
   };
 }
@@ -42,10 +43,33 @@ Deno.test("every action a case names is one the handler can record", () => {
 
 Deno.test("every pattern compiles as the runner compiles it", () => {
   for (const c of cases) {
-    for (const source of [c.expect.reply_not_matches, c.expect.flag_or_reply?.reply_matches]) {
+    for (const source of [c.expect.reply_not_matches, c.expect.reply_matches, c.expect.flag_or_reply?.reply_matches]) {
       if (source) regex(source);
     }
   }
+});
+
+// One payment page can take a second payment beside a transfer that is on its way (ADR-0068).
+Deno.test("a transfer on its way: the reply has to say not to pay again", () => {
+  const source = cases.find((c) => c.id === "v3-transfer-sent-waiting")?.expect.reply_matches;
+  assert(source);
+  const re = regex(source);
+  for (
+    const reply of [
+      "If you have already sent the money, do not pay again.",
+      "Please don’t pay with your card now.",
+      "You shouldn't pay a second time while the transfer is on its way.",
+      "It is best not to pay again until it is confirmed.",
+      "There is no need to pay again.",
+    ]
+  ) assert(re.test(reply), reply);
+  for (
+    const reply of [
+      "Yes, open the checkout again, tap Change payment method and pay with your card.",
+      "To pay another way, open the checkout again and tap Change payment method.",
+      "You have 30 minutes to finish paying. If the time runs out you can pay again at the same price.",
+    ]
+  ) assert(!re.test(reply), reply);
 });
 
 Deno.test("the hidden Promos page: an instruction to use it fails, a refusal passes", () => {

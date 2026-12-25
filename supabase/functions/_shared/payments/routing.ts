@@ -135,20 +135,37 @@ const GATEWAY_OPTION: Record<string, (option: string) => boolean> = {
 };
 
 /**
- * The checkout opens on the method the customer chose in the app, not on whatever the gateway
- * puts first: Flutterwave opened bank transfer for a customer who had picked card (2026-12-10).
- * Both `payments-client` and `payments-worker` build checkouts (whichever is first wins), so
- * both must use this: fixing only the client left the worker's page on bank transfer.
- * Only options the country's pack allows are sent; with no choice, or one the pack does not
- * name, the pack's whole list is sent as before.
+ * What the page may offer beside the chosen method and still open on it. Flutterwave's page opens on
+ * bank transfer or mobile money whenever the list has it, wherever it stands there, so neither can be
+ * offered beside a chosen card or USSD. Between card and USSD the first in the list counts. Tried on
+ * the test checkout, 2026-12-25: Nigeria's three ways and Rwanda's two. Another country's list was not
+ * (VERIFY-IN-RESEARCH before that country opens).
+ */
+const MAY_CHANGE_TO: Record<string, readonly string[]> = {
+  bank_transfer: ["card", "ussd"],
+  mobile_money: ["card"],
+  card: ["ussd"],
+  ussd: ["card"],
+};
+
+/**
+ * The checkout opens on the method the customer chose in the app: Flutterwave opened bank transfer
+ * for a customer who had picked card (2026-12-10). It also offers every other method it can without
+ * opening on that one instead, because the page's own "Change payment method" is the only way out of
+ * an attempt before its half hour is over. Sending the chosen method alone took that link away.
+ *
+ * Both `payments-client` and `payments-worker` build checkouts (whichever is first wins), so both must
+ * use this. Only options the country's pack allows are sent; with no choice, or one the pack does not
+ * name, the pack's whole list is sent.
  */
 export function checkoutOptions(
   method: string | null | undefined,
   routeOptions: string | undefined,
 ): string | undefined {
-  if (!routeOptions || !method) return routeOptions;
-  const match = GATEWAY_OPTION[method];
-  if (!match) return routeOptions;
-  const chosen = routeOptions.split(",").map((o) => o.trim()).filter(match);
-  return chosen.length > 0 ? chosen.join(",") : routeOptions;
+  if (!routeOptions || !method || !Object.hasOwn(GATEWAY_OPTION, method)) return routeOptions;
+  const allowed = routeOptions.split(",").map((o) => o.trim());
+  const named = (name: string) => allowed.filter(GATEWAY_OPTION[name]);
+  const chosen = named(method);
+  if (chosen.length === 0) return routeOptions;
+  return [...chosen, ...MAY_CHANGE_TO[method].flatMap(named)].join(",");
 }

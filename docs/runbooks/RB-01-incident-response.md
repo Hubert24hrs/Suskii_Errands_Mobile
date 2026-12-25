@@ -185,7 +185,10 @@ be read, so open that page and look there.
 The *Meet reports* card also counts *Content waiting* on the same page: photos and texts that wait for
 a person (RB-17 section 2). A new member cannot be found until their first photo is decided.
 
-Then open **Meet selfies**, people who asked for the verified tick. It has no card.
+Then open two pages that have no card. **Meet selfies**: people who asked for the verified tick.
+**Finance**, *Payment exceptions* (finance, super admin): a customer who paid twice on one payment page
+stands there as a late capture, and nothing else says so. The second payment is returned at the payment
+company by hand (RB-03, case 2).
 
 SOS, child safety, stalled paid jobs, payouts and overdue disputes also have alarms (above), and so
 has anything on these cards that has waited a day, or eight days for a copy of personal data. Do not

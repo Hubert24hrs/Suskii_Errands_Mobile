@@ -17,7 +17,7 @@
 | `unpaid` | `agreed` | nothing taken | customer calls `start_payment` |
 | `pending` | `payment_pending` | customer may have been charged, unconfirmed | gateway webhook |
 | `held` | `paid_held` → `assigned` | `held_funds` (posting 1a) | `private.confirm_payment`, webhook only |
-| `failed` | stays `payment_pending` until the TTL | nothing held | gateway webhook |
+| `failed` | back to `agreed` at once; the customer can start another payment | nothing held | gateway webhook, one of our own checks, or the end of the 30 minutes |
 
 **A client cannot confirm its own payment.** `private.confirm_payment` has no grant to any client
 role and `29_payments_test` asserts it. The only doors are `public.gateway_confirm_payment` and
@@ -191,19 +191,26 @@ ten payments individually before declaring it over.
 
 - **The chain.** `start_payment` → `payments-client` `checkout` (or the worker) creates the hosted
   page with `tx_ref = suskii-<payment id>` → the customer pays → `payments-webhook/flutterwave`
-  checks `verif-hash`, stores the raw event, de-duplicates on `event:data.id:status`, then calls
-  `GET /v3/transactions/verify_by_reference` and hands **the verified amount and currency** to
-  `gateway_capture_payment`. On return the app calls `payments-client` `verify`, and the worker asks
-  about every pending payment every five minutes, so no single path has to work.
+  checks `verif-hash`, stores the raw event, de-duplicates on `event:data.id:status`, then asks about
+  the transaction the webhook names (`GET /v3/transactions/{id}/verify`) and hands **the verified
+  amount and currency** to `gateway_capture_payment`. On return the app calls `payments-client`
+  `verify`, and the worker asks about every pending payment every five minutes, both by our reference
+  (`verify_by_reference`), so no single path has to work.
 - **A declined card, then a paid retry (2026-12-17, audit A.4, `20261215120400` +
   `20261215120410`).** Flutterwave's hosted checkout stays open after a decline so the customer can
   try again [V: developer.flutterwave.com/docs/collections-inflow/flutterwave-standard, read
-  2026-12-16]; the retry carrying the same `tx_ref` is [A]. The decline's webhook fails our attempt
+  2026-12-16], and the retry carries the same `tx_ref` [V, seen in test mode 2026-12-25]. The decline's
+  webhook fails our attempt
   (job back to `agreed`), so the success that follows reaches a payment that is no longer pending.
   Now:
   - `payments-webhook` verifies the transaction the webhook names (`GET /v3/transactions/{id}/verify`,
-    the id must be 1 to 20 digits) and falls back to `verify_by_reference` only without one; which
-    attempt the reference lookup describes is [A]. `tx_ref`, amount and currency are still checked.
+    the id must be 1 to 20 digits) and falls back to `verify_by_reference` only without one. The
+    reference lookup gave the paid attempt in every order tried in test mode on 2026-12-25 (ADR-0068);
+    Flutterwave does not document it. `tx_ref`, amount and currency are still checked.
+  - **A charge reported as paid whose lookup gets no answer stays open** (`processed_at` NULL) and is
+    answered 500, so that Flutterwave sends it again (since 2026-12-25; before, it was closed). That
+    needs its retries: *Settings*, *Webhooks* in its dashboard, every box ticked. Then it tries three
+    more times, 30 minutes apart. When they have run out, resend it from the dashboard.
   - A verified success on a `failed` or `expired` payment **funds the job** when the request is
     still `agreed` and waiting for exactly that payment (same terms and currency, payer is the
     customer, no promo, not direct payment, no other job payment open or paid). The job event is
@@ -215,8 +222,9 @@ ten payments individually before declaring it over.
     every 15 minutes for the first 2 hours, then hourly (about 30 lookups at most).
   - `gateway_capture_payment` can now answer `refunded` and `already_refunded` as well as `held`,
     `already_held` and `exception:*`.
-  - Redeploy **both** `payments-webhook` and `payments-worker` after a change to
-    `_shared/payments`; functions are deployed by hand.
+  - After a change to `_shared/payments`, `payments-client`, `payments-webhook` and `payments-worker`
+    must all be deployed. The deploy workflow sends every function; only a deploy by hand can leave one
+    behind.
 - **"The customer paid and the job still says waiting."** Look in `public.payment_exceptions` first:
   a short payment, a wrong currency, an unknown reference or a payment after the attempt expired is
   recorded there and **not** held, on purpose (since 2026-12-17 a paid-after-close success is funded
@@ -232,6 +240,20 @@ ten payments individually before declaring it over.
   "preferred payment methods" overrides the `payment_options` we send. It is disabled on Faberon in
   Test mode (2026-12-11) and in Live mode (2026-12-22): each mode has its own switch. If it comes
   back, disable it again.
+- **A customer wants to pay another way.** Suskii allows one open payment for an errand, so there is no
+  second one to start. After bank transfer, USSD or mobile money: open the checkout again and tap *Change
+  payment method* on its page. From a bank transfer that leads to card and USSD, from mobile money and
+  from USSD to card. After a card it leads to USSD in Nigeria and is missing in Rwanda: they wait until
+  the payment has failed or its 30 minutes are over, and choose again. When the other ways are grey, a
+  transfer or a USSD code is under way on that page: leave it and open the checkout again. *Cancel* on
+  Flutterwave's page does not close our payment.
+- **Whoever has already sent the money must not pay again.** One page can be paid twice (seen in test
+  mode, ADR-0068). The first is booked. The second is not paid back by itself: it stands in the console
+  under *Finance*, *Payment exceptions* as a late capture, and finance returns it at Flutterwave (RB-03,
+  case 2). RB-01 has the daily look there. Build 40 and the website after its next deploy say it on the
+  payment page and on every failed payment. **Version 1.6.0 does not**: it offers the other ways as soon as
+  the server does, and warns only when the time ran out. So say it to everybody who writes that a payment is
+  still waiting or was declined.
 - **A partial refund is refused.** The dashboard has its own switch for them, *Allow partial refunds*
   (Business preference). It was off in Live mode and is on since 2026-12-22. A refund less than the
   whole payment is what a dispute with a split, and unspent goods money, need.
@@ -304,13 +326,17 @@ What the run found, and what changed:
   or a transfer reference that the backend never sends (CR-20260923-02), so a customer who picked
   either could not pay. Every method now opens Flutterwave's page, where the customer can pay by
   bank transfer, card, USSD or bank.
-- **`payment_options` does nothing on this account** (research doc, "Observed on staging"), so the
-  method picked in the app is a preference, not a constraint. `payments.method` records what the
-  app asked for; the webhook's `data.payment_type` says what was actually used.
+- **`payment_options` did nothing on this account** until its own "preferred payment methods" were
+  switched off (12-11 in test mode, 12-22 in live mode; *Card checkout opens on bank transfer*, above).
+  Since then the page follows our list in test mode. In live mode the switch is off too, but no live page
+  has shown it yet: a card page in Nigeria that opens on Card would. `payments.method` still records what
+  the customer chose first and nothing more: they can change on the page (ADR-0068). Flutterwave's
+  dashboard says what was actually used, and so does its answer about the transaction (`payment_type`);
+  we do not keep it (ADR-0053).
 - **A second checkout page per payment.** The app asks `payments-client` for the page as soon as the
   payment starts, and the worker then made another for the same payment. The worker now skips a
-  payment that already has a page or is no longer pending. Both pages carried the same `tx_ref`, so
-  nothing could have been paid twice, but there were two live links.
+  payment that already has a page or is no longer pending. Both pages carried the same `tx_ref`.
+  Whether both could have been paid is not documented, so a payment gets one page only.
 - **Stale events.** Sixteen `payment.requested` events from 2026-12-05 had used up their attempts on
   payments that were no longer pending, and held `outbox_stuck` (and so the health check) red. They
   were closed with `private.fail_outbox(id, 'payment_not_pending (stale test event, closed
@@ -345,7 +371,8 @@ What the run found:
 - **Flutterwave's session is shorter than ours.** The hosted page counts down 15 minutes; our
   `payment_ttl_minutes` is 30. A customer who lets the page lapse sees Flutterwave's expiry while the
   app still shows time left. "Open secure checkout" fetches the page again and recovered it here.
-  `VERIFY-IN-RESEARCH`: whether the hosted link's lifetime can be set per checkout.
+  The lifetime can be set per checkout (`configurations.session_duration`, in the documentation, not
+  tried). It is left alone on purpose (ADR-0068).
 - **A transient DNS failure for `ravesandboxapi.flutterwave.com`** on the phone at the OTP step
   left a blank page; reloading did not help, a fresh checkout from the app did. External, and the
   in-app view now shows "The payment page didn't load" with Try again and Open in browser.

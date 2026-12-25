@@ -8132,3 +8132,35 @@ online only with `web-deploy` for `web-customer`, not with build 40. What to kno
 **Also done: a list of the platform's security measures for the owner.** 168 candidate points from the code were
 checked a second time against it, 16 went out as doubles or unproven, and the figures were read on production. What the
 same check would add next is with the owner, and not in this public repository.
+
+## 2026-12-25 (afternoon): 1.6.1 is merged, and the way to pay can be changed (Claude)
+
+**#283 (version 1.6.1) is on `main` since 12:10 UTC**, on the owner's OK, every check green. Its website half is online
+since 14:05 UTC. The app's half waits for build 40, and that waits for one call in both directions on a phone. The owner
+has signed in to the hosted staff console with their authenticator code. GitHub now watches the repository for keys,
+refuses a push that carries one, and protects `main` against force pushes and deletion. Its first scan found three
+placeholders for local use; they are closed as such. **A push that adds a line with such a placeholder may be refused:
+word it differently, and never wave a real key through.**
+
+**Changing the way to pay (ADR-0068).** What to know when working on it:
+
+- **`checkoutOptions` sends the chosen method and the ones the page can offer beside it.** The page opens on bank transfer
+  or mobile money whenever the list has it, wherever it stands. Between card and USSD the first in the list counts. Before
+  a pair is added to `MAY_CHANGE_TO`, try it on the test checkout.
+- **`payments.method` is what the customer chose first.** Do not read it as how the money came.
+- **Both clients show the line unless the customer chose card.** After card it would promise too much.
+- **One page can be paid twice**, seen in test mode: a transfer, then a card. The second lands in *Payment exceptions* and
+  a person returns it. So the line, every failed payment and Ask Suskii say when not to pay again. Keep those words.
+- **`payments-webhook` answers 500 when a charge reported as paid cannot be looked up**, and leaves the event open. Before,
+  it closed it, and nothing else asks about a payment that is booked. It relies on Flutterwave's retries being switched on.
+- **Nothing was built that closes an open payment.** The ADR says why, and what it would need.
+- **Order of going live:** the server first, a look at the live page straight after it without paying, then the website and
+  build 40 at least 30 minutes later: a page made before the deploy keeps the short list until its payment is over. The
+  look passes when a bank transfer opens on Bank Transfer with *Change payment method*, and a card in Nigeria opens on
+  Card with USSD beside it. If not, the website and build 40 wait. Version 1.6.0 has the longer list from the deploy on
+  and no warning against paying twice until build 40.
+- `session_duration` at the top level does nothing; it belongs in `configurations`. Left as it is, on purpose (ADR-0068).
+- Ask Suskii has a fact about it. Its facts about a provider's list and status now say what 1.6.1 shows, and the four
+  about trip sharing that it is on: they had gone on saying "not switched on yet" after release day (RB-13).
+- **The test checkout refuses whoever opens many pages in a short time.** The page then stays blank for a while. It also
+  refuses a browser without a window. Open one page at a time.

@@ -586,6 +586,68 @@ Deno.test("flutterwave: a transaction from another checkout is never captured un
   assertEquals(marked, ["verify_failed:reference_mismatch"]);
 });
 
+// One page can take two payments (ADR-0068). The second belongs to a payment that is already held, which
+// nothing but its own webhook ever asks about, so a lookup without an answer must not close the event.
+for (
+  const [what, silence] of [
+    ["no answer", () => Promise.reject(new TypeError("connection reset"))],
+    ["a gateway that is down", () => Promise.resolve(new Response("<html>", { status: 503 }))],
+    ["too many requests", () => Promise.resolve(new Response("{}", { status: 429 }))],
+  ] as Array<[string, () => Promise<Response>]>
+) {
+  Deno.test(`flutterwave: a paid charge met by ${what} stays open, and the next delivery is captured`, async () => {
+    let up = false;
+    const marked: Array<string | undefined> = [];
+    const captured: string[] = [];
+    const provider = new FlutterwavePaymentProvider({
+      secretKey: "FLWSECK_TEST-abc-X",
+      secretHash: HASH,
+      defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+      fetch: () => up ? Promise.resolve(Response.json({ status: "success", data: flwCharge.data })) : silence(),
+    });
+    const { deps: d } = deps({
+      providers: new Map([["flutterwave", provider]]),
+      // The database hands an unfinished event back, so ingest returns the row both times.
+      ingest: () => Promise.resolve(7),
+      capturePayment(_g, reference, _amount, _currency, _fee, chargeId) {
+        captured.push(`${reference}:${chargeId}`);
+        return Promise.resolve("exception:late_capture");
+      },
+      markProcessed: (_id, note) => {
+        marked.push(note);
+        return Promise.resolve();
+      },
+    });
+    const handler = instrument("payments-webhook", createPaymentsWebhookHandler(d));
+    assertEquals((await flwPost(handler, flwCharge)).status, 500);
+    assertEquals([marked, captured], [[], []]);
+    up = true;
+    assertEquals((await flwPost(handler, flwCharge)).status, 200);
+    assertEquals([marked, captured], [["exception:late_capture"], ["suskii-p1:285959875"]]);
+  });
+}
+
+Deno.test("flutterwave: a declined charge that could not be looked up is closed; our own passes ask again", async () => {
+  const marked: Array<string | undefined> = [];
+  const provider = new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-abc-X",
+    secretHash: HASH,
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    fetch: () => Promise.resolve(new Response("<html>", { status: 503 })),
+  });
+  const { deps: d, calls } = deps({
+    providers: new Map([["flutterwave", provider]]),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
+  const declined = { ...flwCharge, data: { ...flwCharge.data, status: "failed" } };
+  assertEquals((await flwPost(createPaymentsWebhookHandler(d), declined)).status, 200);
+  assertEquals(calls.length, 1);
+  assertEquals(marked, ["verify_failed:gateway_http_503"]);
+});
+
 Deno.test("a success the database gave back is acknowledged and noted on the event", async () => {
   const marked: Array<string | undefined> = [];
   const { deps: d } = deps({

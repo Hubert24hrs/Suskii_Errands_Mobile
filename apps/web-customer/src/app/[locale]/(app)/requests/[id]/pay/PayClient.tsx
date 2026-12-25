@@ -216,8 +216,9 @@ function PaymentCharge({ dict, payment }: { dict: Dictionary; payment: Payment }
 }
 
 /**
- * A transfer sent near the end of the window can arrive after it, so the bank may say paid while
- * this page does not. Somebody in that position must not pay a second time.
+ * A transfer sent near the end of the window can arrive after it, and a card can be declined while a
+ * transfer from the same page is on its way, so the bank may say paid while this page does not.
+ * Somebody in that position must not pay a second time.
  */
 function MoneyLeft({ dict, locale, text }: { dict: Dictionary; locale: Locale; text: string }) {
   return (
@@ -742,6 +743,10 @@ export function PayClient({
   // --- Pending: on the gateway's page, or waiting for its confirmation within the TTL. ---
   if (payment?.status === 'pending') {
     const reference = session?.reference ?? payment.gatewayReference;
+    // Whether the gateway's page offers another way to pay beside the chosen one (`checkoutOptions`,
+    // supabase/functions/_shared/payments/routing.ts). After a card nothing is promised: its page
+    // never leads to a bank transfer, and in Rwanda it offers no other way at all.
+    const otherWaysOnCheckout = (methods?.length ?? 0) > 1 && payment.method !== 'card';
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         {header}
@@ -784,6 +789,14 @@ export function PayClient({
               >
                 {busy ? dict.common.loading : dict.payment.openCheckout}
               </button>
+              {otherWaysOnCheckout ? (
+                <p
+                  className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary"
+                  data-testid="pay-change-method"
+                >
+                  {dict.payment.changeMethodHint}
+                </p>
+              ) : null}
               {checkoutLink ? (
                 <a
                   href={checkoutLink}
@@ -870,9 +883,7 @@ export function PayClient({
           <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">
             {windowClosed ? dict.payment.expiredBody : dict.payment.failureBody}
           </p>
-          {windowClosed ? (
-            <MoneyLeft dict={dict} locale={locale} text={dict.payment.expiredMoneyLeft} />
-          ) : null}
+          <MoneyLeft dict={dict} locale={locale} text={dict.payment.expiredMoneyLeft} />
         </section>
       ) : null}
       <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">

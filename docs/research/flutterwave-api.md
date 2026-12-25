@@ -7,7 +7,7 @@ section is **[V]** and supersedes the matching items in the research notes below
 
 | Topic | Fact | Source |
 |---|---|---|
-| Hosted checkout | `POST https://api.flutterwave.com/v3/payments`; fields `tx_ref` (**must be unique per transaction**), `amount`, `currency` (defaults to NGN), `redirect_url`, `customer` (**`email` is required**; `name`, `phonenumber` optional), optional `session_duration` (minutes, **max 1440**), `max_retry_attempt`, `customizations` (`title`, `logo`, `description`), `meta`, `payment_options`. Response `data.link`, e.g. `https://checkout.flutterwave.com/v3/hosted/pay/flwlnk-…` | `/docs/collections-inflow/flutterwave-standard` |
+| Hosted checkout | `POST https://api.flutterwave.com/v3/payments`; fields `tx_ref` (**must be unique per transaction**), `amount`, `currency` (defaults to NGN), `redirect_url`, `customer` (**`email` is required**; `name`, `phonenumber` optional), optional `session_duration` (minutes, **max 1440**) and `max_retry_attempt` (both only inside `configurations`: see *25 December 2026* below), `customizations` (`title`, `logo`, `description`), `meta`, `payment_options`. Response `data.link`, e.g. `https://checkout.flutterwave.com/v3/hosted/pay/flwlnk-…` | `/docs/collections-inflow/flutterwave-standard` |
 | `payment_options` | Works only if "Disable preferred payment methods" is **off** in the dashboard's Business preferences | same |
 | Redirect | Flutterwave redirects to `redirect_url` with `status`, `tx_ref` and `transaction_id` query parameters; the server must always verify the final state | same |
 | Verification | Check: the reference matches ours, `status` is `successful`, the currency is as expected, the amount is **≥** what we expect | `/docs/transaction-verification` |
@@ -44,11 +44,42 @@ merchant account in test mode**; live mode may differ and is unauthorised.
 | Mocked bank transfer | Choosing Bank Transfer on the hosted page completes the payment by itself, with no app or bank involved, within seconds | — |
 | Webhook signature | The `charge.completed` delivery carried **`verif-hash` equal to the dashboard's secret hash**, and nothing else was needed: `payments-webhook` accepted it (`webhook_events.signature_valid = true`) | Open item 1 |
 | Webhook payload | `event` = `charge.completed`, `data.status` = `successful`, `data.payment_type` = `bank_transfer`; verification by reference then confirmed the amount and currency and the payment went to `held` | — |
-| `payment_options` | **No visible effect.** With the country set to send `ussd` alone, the page still offered Bank Transfer, Card, USSD and Bank and opened on Bank Transfer. That is consistent with the dashboard's "preferred payment methods" setting overriding the request (row above), but the dashboard setting was not checked. Our code therefore does not claim to preselect a method: the customer picks on Flutterwave's page | Part of open item 3 |
+| `payment_options` | **No visible effect.** With the country set to send `ussd` alone, the page still offered Bank Transfer, Card, USSD and Bank and opened on Bank Transfer. That is consistent with the dashboard's "preferred payment methods" setting overriding the request (row above), but the dashboard setting was not checked. Our code therefore does not claim to preselect a method: the customer picks on Flutterwave's page. **Superseded:** in test mode the list counts since that switch was turned off (2026-12-11); see the next section. In live mode it has been off since 2026-12-22, and no live page has shown yet whether the list counts there | Part of open item 3 |
 | Transfer IP whitelist | **Enforced in test mode.** `POST /v3/transfers` from a Supabase Edge Function returned HTTP 400 with a message about IP whitelisting (the adapter reduces it to `gateway_ip_not_allowed`). Checkout creation and verification from the same function worked. Account resolve and the bank list were not tried from a function | Open item 9; see ADR-0039 |
 
 The test-mode Transfer API therefore needs the same fixed-address relay as live (ADR-0039), and the
 staging country pack pays out through the console provider until it exists.
+
+---
+
+## Tried on the test checkout, 25 December 2026
+
+The hosted page with different `payment_options`, one fresh errand for each. **[V, observed]** in test
+mode on this merchant account. The live page has not been looked at with these lists. What our code does
+with it: ADR-0068.
+
+| Tried | What happened |
+|---|---|
+| Any list with `banktransfer` in it, in five different orders | Opens on **Bank Transfer**, with *Change payment method* (Bank Transfer, Card, USSD), wherever it stands in the list |
+| `card,ussd` and `ussd,card` | Opens on **the first of the two**; *Change payment method* offers Card and USSD |
+| `card` alone | Card, and no *Change payment method* |
+| `mobilemoneyrwanda,card` and `card,mobilemoneyrwanda` | Both open on **Mobile Money**, with *Change payment method* |
+| A card attempt left at the one-time code, then a bank transfer on the same page | `verify_by_reference` said pending while nothing was paid, then gave the **paid** transfer |
+| A card declined for insufficient funds, then a bank transfer on the same page | `verify_by_reference` gave the **paid** transfer. We asked only after both |
+| A bank transfer begun, the page opened again, a card declined, then the transfer paid | `verify_by_reference` gave the **paid** transfer, although the card was the newer attempt |
+| A card declined, and nothing else | `verify_by_reference` said failed. The page stayed open: a USSD payment on it went through, and `verify_by_reference` then gave that one |
+| A bank transfer paid, then a card on the same page | **Both went through**: two paid transactions with one `tx_ref`. Which of them the lookup by reference gives was not asked |
+| While the page shows an account number or a USSD code | The other ways are grey. Leaving the page and opening the link again frees them |
+| *Cancel* on the page | Asks "Are you sure you want to cancel this payment?", then goes to `redirect_url` with `status=cancelled`. Our payment stays pending: the return proves nothing |
+| The page's clock | 15 minutes, starting again each time the page is opened. The `session_duration` we send at the top level has no effect |
+
+Read the same day in the documentation, and not tried:
+
+- `session_duration` and `max_retry_attempt` belong in a `configurations` object. At the end of the time the page closes, goes to `redirect_url`, and the unfinished attempt counts as failed. [V] — [Flutterwave Standard](https://developer.flutterwave.com/docs/collections-inflow/flutterwave-standard). We leave it: ours is a window of 30 minutes, and with a clock that starts again a longer one could take money after it.
+- Retries of a webhook have to be switched on in the dashboard (*Settings*, *Webhooks*, "Check all the boxes and save your Settings"). Then three more, 30 minutes apart, and only HTTP 200 counts. [V] — [Webhooks](https://developer.flutterwave.com/docs/webhooks). `charge.completed` is sent for a failed charge as well.
+- A payment link can be switched off: `POST /v3/payments/link/disable` with `{"link": "<data.link>"}`. [V] — same page. Not used.
+- What two links with one `tx_ref` do is not documented, so we never make a second one for a payment.
+- A refund below NGN 100 or KES 10 is refused, and card refunds do not work in test mode. [V] — [Refunds](https://developer.flutterwave.com/v3.0.0/docs/refunds)
 
 ---
 

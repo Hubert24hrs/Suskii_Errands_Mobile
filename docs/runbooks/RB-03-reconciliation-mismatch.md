@@ -147,7 +147,9 @@ means one of four cases:
 
 1. a distinct second charge on a `failed` payment;
 2. a distinct second charge on a `held` payment (new; detail carries `status`, `charge_id` and
-   `recorded_charge_id`);
+   `recorded_charge_id`). Usually somebody paid twice on one page, a transfer and then a card
+   (ADR-0068): return the charge named in `charge_id` at the gateway and tell the customer, who has heard
+   nothing yet;
 3. a paid-after-close success with no charge id (detail `reason` = `charge_id_unknown`), which is
    resolved automatically once a later report names the charge and the refund is made, so finance
    must not return that money by hand;

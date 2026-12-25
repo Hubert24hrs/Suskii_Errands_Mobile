@@ -102,13 +102,15 @@ Deno.test("the worker's checkout opens on the method the customer chose", async 
     return original(req);
   };
   const routes = [{ ...ROUTES[0], paymentOptions: "card,banktransfer,ussd" }];
-  const event = { ...paymentEvent, payload: { ...paymentEvent.payload, method: "card" } };
-  const { deps: d } = deps([event], {
-    providers: new Map([["console", provider]]),
-    routes: () => Promise.resolve(routes),
-  });
-  await createPaymentsWorker(d)();
-  assertEquals(seen, ["card"]);
+  for (const method of ["card", "bank_transfer"]) {
+    const event = { ...paymentEvent, payload: { ...paymentEvent.payload, method } };
+    const { deps: d } = deps([event], {
+      providers: new Map([["console", provider]]),
+      routes: () => Promise.resolve(routes),
+    });
+    await createPaymentsWorker(d)();
+  }
+  assertEquals(seen, ["card,ussd", "banktransfer,card,ussd"]);
 });
 
 Deno.test("a payment that already has a page, or is paid, gets no second checkout", async () => {
