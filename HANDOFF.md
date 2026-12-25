@@ -8100,13 +8100,15 @@ scheduled task on the owner's PC looks at the previous backend's numbers, produc
 sign-up emails every morning (OD-103, OD-105).
 
 **Branch `fix/app-1-6-1`:** the table is in `docs/audit/AUDIT-2026-12-22.md`, *Version 1.6.1, prepared on 25
-December*. What to know when working on it:
+December*. **Three of the nine are on the customer website too** (bank, notice settings, the provider's list), and go
+online only with `web-deploy` for `web-customer`, not with build 40. What to know when working on it:
 
 - **`_bootstrapRetry` in `providers.dart` now stops for `ERR_FORCE_UPDATE_REQUIRED`** as it did for a closed
   country. The page then leads to Google Play first; *Retry* stays underneath, for a rule that was lifted.
 - **`alertedErrandProvider`** holds the errand a tapped alert named, until the provider's list has loaded.
-  It belongs to the signed-in person and is used once. An errand that is no longer in the list is said to
-  be closed for offers: the list is the server's own answer about what may be offered on.
+  It belongs to the signed-in person and is used once. An errand that is not in the list is as a rule
+  taken. It can also be open and out of the list's reach, with the provider's own offer on it, so the words don't
+  say "closed" but lead to *My offers*.
 - **A refused microphone is recognised by its cause.** `setMicrophoneEnabled` also publishes the sound, so it can fail
   because of the network. Only a `TrackCreateException` or Android's "getUserMedia" text is blamed on the phone.
 - **No bank is preselected**, in the app and on the website. Tests that add a payout account have to choose one.
@@ -8116,6 +8118,11 @@ December*. What to know when working on it:
 - **What reads "on" in the notice settings before anybody chose is stored with the first change to any switch.** So the
   mappers of both clients answer "on" for push alone. Offers need consent (privacy policy), and no page shows
   the SMS and email switches while nothing sends either.
+- **Closing a call's room no longer waits for the library when there is no connection**, and three seconds at most when
+  there is one. `Room.disconnect()` waits ten seconds for a goodbye and then throws, which skipped `dispose()`.
+- **The profile's provider status decides where its tap leads**: the form for somebody who has not registered, the page
+  for the documents for everybody else. The server's `pending_verification` also covers documents that were sent
+  without *Submit for review*, so the words are "Finish your verification", not "Send your ID".
 - `ERR_MICROPHONE_UNAVAILABLE` is new in the contracts, client-only.
 
 **Also done: a list of the platform's security measures for the owner.** 168 candidate points from the code were

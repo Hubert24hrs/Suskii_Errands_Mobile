@@ -197,6 +197,16 @@ void main() {
     expect(room.disconnectedCalled, isTrue);
   });
 
+  // The library waited ten seconds for a goodbye nobody could say, and threw:
+  // "Call failed" came that much later, and the room was never closed.
+  test('a room that never connected closes at once', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final never = LiveKitCallRoom();
+    final done = expectLater(never.disconnected, emitsDone);
+    await never.disconnect().timeout(const Duration(seconds: 2));
+    await done;
+  });
+
   // B8: the server answers a key with the call it first made for it, so a
   // Retry with the same key joined a room that was over and rang nobody.
   group('Retry', () {

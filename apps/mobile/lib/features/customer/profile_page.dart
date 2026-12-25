@@ -118,6 +118,11 @@ class ProfilePage extends ConsumerWidget {
     final version = ref.watch(appVersionProvider);
     final providerVerified =
         user?.providerVerification == VerificationStatus.verified;
+    // The server's status where bootstrap carries it; it also knows about a
+    // suspension, which the profile row does not.
+    final providerStatus =
+        ref.watch(bootstrapProvider).value?.user?.providerStatus ??
+        user?.effectiveProviderStatus;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.profileTitle)),
@@ -223,23 +228,17 @@ class ProfilePage extends ConsumerWidget {
           const SizedBox(height: SSpacing.lg),
 
           // Verification is for service providers only (2026-10-24).
-          if (user != null) ...<Widget>[
+          if (providerStatus != null) ...<Widget>[
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.verified_user_outlined),
               title: Text(l10n.providerStatusLabel),
-              // The server's status where bootstrap carries it; it also knows
-              // about a suspension, which the profile row does not.
               trailing: Text(
-                providerStatusLabel(
-                  l10n,
-                  ref.watch(bootstrapProvider).value?.user?.providerStatus ??
-                      user.effectiveProviderStatus,
-                ),
+                providerStatusLabel(l10n, providerStatus),
                 style: theme.textTheme.labelLarge,
               ),
               onTap: () => context.push(
-                user.providerVerification == VerificationStatus.unverified
+                providerStatus == ProviderStatus.notRegistered
                     ? AppRoutes.providerOnboarding
                     : AppRoutes.providerKyc,
               ),

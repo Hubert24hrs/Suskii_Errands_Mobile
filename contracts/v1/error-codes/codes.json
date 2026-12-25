@@ -687,7 +687,7 @@
       "sqlstate": null,
       "http_status": null,
       "retryable": true,
-      "description": "The phone gave a call in the app no microphone: refused for Suskii, or held by another app. The call is reported to end_call as failed.",
+      "description": "The phone refused Suskii the microphone, so a call in the app ended before it began. It is reported to end_call as failed. A microphone another app holds is not reported: Android says nothing about it.",
       "client_action": "Say that Suskii can't use the microphone and where to allow it. Not for a weak network, which fails the same step."
     },
     {

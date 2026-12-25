@@ -44,11 +44,19 @@ class LiveKitCallRoom implements CallRoom {
 
   @override
   Future<void> disconnect() async {
-    await _room.disconnect();
-    await _listener.dispose();
-    await _room.dispose();
-    await _remote.close();
-    await _disconnected.close();
+    try {
+      // Without a connection the library waits ten seconds for its own goodbye
+      // and throws. With one it waits as long for the server's, and the
+      // microphone stays open meanwhile.
+      if (_room.connectionState != lk.ConnectionState.disconnected) {
+        await _room.disconnect().timeout(const Duration(seconds: 3));
+      }
+    } finally {
+      await _listener.dispose();
+      await _room.dispose();
+      await _remote.close();
+      await _disconnected.close();
+    }
   }
 
   @override

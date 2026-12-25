@@ -77,7 +77,9 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
     if (nearby.hasError) return;
     final job = nearby.value?.where((j) => j.id == errandId).firstOrNull;
     if (job == null) {
-      showSToast(context, AppLocalizations.of(context).offerErrandClosed);
+      // Taken, as a rule. It can also be open, further away than the list
+      // reaches, with this provider's own offer on it.
+      showSToast(context, AppLocalizations.of(context).alertedErrandGone);
     } else {
       unawaited(showFeedRequestSheet(context, job));
     }

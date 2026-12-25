@@ -161,12 +161,14 @@ void main() {
     await app.dispose(tester);
   });
 
-  testWidgets('and says so when somebody else has it already', (tester) async {
+  testWidgets('and says so when it is not in the list any more', (
+    tester,
+  ) async {
     final app = await open(tester);
     await tap(tester, app, '/provider/requests/$_job');
     expect(path(app), AppRoutes.providerFeed);
     expect(find.byType(FeedRequestSheet), findsNothing);
-    expect(find.text(l10n.offerErrandClosed), findsOneWidget);
+    expect(find.text(l10n.alertedErrandGone), findsOneWidget);
     await app.dispose(tester);
   });
 
