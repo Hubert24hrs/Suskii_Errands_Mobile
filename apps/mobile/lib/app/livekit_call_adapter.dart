@@ -151,10 +151,18 @@ class LiveKitCallAdapter implements CallAdapter {
           }
         }),
       )
-      ..add(room.disconnected.listen((_) => unawaited(endCall(callId))));
+      ..add(
+        room.disconnected.listen((_) {
+          // Until the room is joined this only says that one server refused,
+          // and the library may be trying the next. If none takes the call,
+          // connect throws.
+          if (call.joined) unawaited(endCall(callId));
+        }),
+      );
 
     try {
       await room.connect(answer['url'] as String, answer['token'] as String);
+      call.joined = true;
       try {
         await room.setMicrophoneEnabled(enabled: true);
       } on Object catch (error) {
@@ -244,6 +252,7 @@ class _LiveCall {
   final List<StreamSubscription<Object?>> subscriptions =
       <StreamSubscription<Object?>>[];
   Timer? ring;
+  bool joined = false;
   bool finished = false;
 
   void emit(CallState state) {

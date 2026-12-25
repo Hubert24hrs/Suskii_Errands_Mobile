@@ -8100,7 +8100,7 @@ scheduled task on the owner's PC looks at the previous backend's numbers, produc
 sign-up emails every morning (OD-103, OD-105).
 
 **Branch `fix/app-1-6-1`:** the table is in `docs/audit/AUDIT-2026-12-22.md`, *Version 1.6.1, prepared on 25
-December*. **Three of the nine are on the customer website too** (bank, notice settings, the provider's list), and go
+December*. **Three of the ten are on the customer website too** (bank, notice settings, the provider's list), and go
 online only with `web-deploy` for `web-customer`, not with build 40. What to know when working on it:
 
 - **`_bootstrapRetry` in `providers.dart` now stops for `ERR_FORCE_UPDATE_REQUIRED`** as it did for a closed
@@ -8120,6 +8120,10 @@ online only with `web-deploy` for `web-customer`, not with build 40. What to kno
   the SMS and email switches while nothing sends either.
 - **Closing a call's room no longer waits for the library when there is no connection**, and three seconds at most when
   there is one. `Room.disconnect()` waits ten seconds for a goodbye and then throws, which skipped `dispose()`.
+- **"Disconnected" ends a call only once the room is joined** (`_LiveCall.joined`). The library says it when the first
+  server refuses and then goes on to the next one (`canFailOverToAnotherRegion`). Taken for the end, it hung the
+  call up as an ordinary one, and the server told the other person of a missed call. Seen with the library itself and
+  a server on the PC that refuses; when no server takes the call, `connect` throws, and it counts as failed.
 - **The profile's provider status decides where its tap leads**: the form for somebody who has not registered, the page
   for the documents for everybody else. The server's `pending_verification` also covers documents that were sent
   without *Submit for review*, so the words are "Finish your verification", not "Send your ID".

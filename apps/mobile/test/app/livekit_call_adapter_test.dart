@@ -11,11 +11,15 @@ class _FakeRoom implements CallRoom {
   _FakeRoom({
     this.alreadyThere = 0,
     this.failConnect = false,
+    this.firstServerRefuses = false,
     this.microphoneError,
   });
 
   int alreadyThere;
   final bool failConnect;
+
+  /// The library then says "disconnected" once and goes on to the next server.
+  final bool firstServerRefuses;
   final Object? microphoneError;
   String? url;
   String? token;
@@ -28,6 +32,10 @@ class _FakeRoom implements CallRoom {
 
   @override
   Future<void> connect(String url, String token) async {
+    if (firstServerRefuses) {
+      disconnectedController.add(null);
+      await pumpEventQueue();
+    }
     if (failConnect) throw StateError('no network');
     this.url = url;
     this.token = token;
@@ -161,6 +169,30 @@ void main() {
     final a = adapter();
     await expectLater(
       a.startCall(job, idempotencyKey: 'key-call-0000006'),
+      throwsStateError,
+    );
+    expect(rpcArgs.single['p_failed'], isTrue);
+  });
+
+  // Seen with the library itself: hung up as an ordinary call that ended, the
+  // person being rung was told of a missed call while this phone was joining.
+  test('the first server refusing is not the end of the call', () async {
+    room = _FakeRoom(firstServerRefuses: true);
+    final a = adapter();
+    final session = await a.startCall(job, idempotencyKey: 'key-call-0000010');
+    expect(rpcArgs, isEmpty);
+    expect((await a.events(session.sessionId).first).state, CallState.ringing);
+
+    // Once joined, the same words do mean that the call is over.
+    room.disconnectedController.add(null);
+    await pumpEventQueue();
+    expect(rpcArgs.single.containsKey('p_failed'), isFalse);
+  });
+
+  test('when no server takes the call, it failed', () async {
+    room = _FakeRoom(firstServerRefuses: true, failConnect: true);
+    await expectLater(
+      adapter().startCall(job, idempotencyKey: 'key-call-0000011'),
       throwsStateError,
     );
     expect(rpcArgs.single['p_failed'], isTrue);
