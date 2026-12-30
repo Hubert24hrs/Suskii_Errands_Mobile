@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [ADR-0069](0069-the-new-logo-and-its-blue.md) (2026-12-30: a new logo, and the palette follows it) |
 | Date | 2026-10-24 |
 | Deciders | Owner (supplied the logo and asked for its colours throughout); Claude Code |
 | Supersedes | The *palette* of [ADR-0016](0016-aurora-design-system.md). The token architecture, the dark-first rule and the contrast tests stand |

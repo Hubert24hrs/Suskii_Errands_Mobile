@@ -47,6 +47,5 @@ SCREENSHOT_PLATFORM=android flutter drive --driver=test_driver/screenshot_driver
   --target=integration_test/store_screenshots_test.dart -d emulator-5554
 ```
 
-Play also needs a 512 × 512 icon and a 1024 × 500 feature graphic. The icon comes from
-`tool/brand/generate_icons.py`'s master; the feature graphic is brand artwork and waits for
-the client.
+Play also needs a 512 × 512 icon and a 1024 × 500 feature graphic. `python
+tool/brand/brand_icons.py --store DIR` writes the icon; the feature graphic is brand artwork.

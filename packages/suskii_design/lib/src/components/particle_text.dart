@@ -36,7 +36,7 @@ class SParticleText extends StatefulWidget {
     this.style,
     this.maxLines = 2,
     this.page,
-    this.glows = warmGlows,
+    this.glows = brandGlows,
     this.glowStrength = 0.12,
     this.hold = const Duration(milliseconds: 3600),
     this.travel = const Duration(milliseconds: 2200),
@@ -44,16 +44,16 @@ class SParticleText extends StatefulWidget {
     this.animate = true,
   });
 
-  /// Warm light on the brand gradient.
-  static const List<SParticleGlow> warmGlows = <SParticleGlow>[
+  /// Cool light on the brand gradient.
+  static const List<SParticleGlow> brandGlows = <SParticleGlow>[
     SParticleGlow(
-      Color(0xFFFFC49A),
+      Color(0xFFA9CBFF),
       0.55,
       Rect.fromLTWH(0.04, 0.08, 0.62, 0.78),
     ),
     SParticleGlow(Color(0xFFFFFFFF), 0.5, Rect.fromLTWH(0.44, 0.22, 0.54, 0.7)),
     SParticleGlow(
-      Color(0xFFFFD27A),
+      Color(0xFF7CC8FF),
       0.42,
       Rect.fromLTWH(0.3, 0.44, 0.44, 0.56),
     ),

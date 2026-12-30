@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. How the hat gets onto the launcher icon (decision 3): replaced by [ADR-0069](0069-the-new-logo-and-its-blue.md) |
 | Date | 2026-12-08 |
 | Deciders | Owner, for the client, in writing (2026-12-08), with reference images and two supplied components |
 | Supersedes | The plain page background; the home screen's three rectangular buttons |

@@ -11,6 +11,10 @@ the S is cut out together with its rim, and the blue behind it is spread smoothl
 square. Where the logo stands on its own (in the app, on the websites) it is the tile, with
 clear corners.
 
+At icon size nobody can read the smallest line of words, so icons use a second picture without
+it, source/suskii_logo_icon.webp (the owner chose it on 30 December 2026). Google Play shows the
+whole logo.
+
 The status-bar icon and the one-colour icon are drawn by hand, as vectors: res/drawable/
 ic_stat_suskii.xml and ic_launcher_monochrome.xml. Needs Pillow, numpy and scipy.
 """
@@ -28,7 +32,8 @@ from scipy import ndimage
 HERE = Path(__file__).resolve().parent
 APP = HERE.parents[1]
 ROOT = APP.parents[1]
-SOURCE = HERE / "source" / "suskii_logo.webp"
+LOGO = HERE / "source" / "suskii_logo.webp"
+ICON = HERE / "source" / "suskii_logo_icon.webp"
 HAT = HERE / "santa_hat_1200.png"
 
 RES = APP / "android" / "app" / "src" / "main" / "res"
@@ -64,8 +69,8 @@ def rounded(size: int, radius: float, inset: float = 0) -> Image.Image:
 
 
 class Artwork:
-    def __init__(self) -> None:
-        picture = Image.open(SOURCE).convert("RGB")
+    def __init__(self, source: Path) -> None:
+        picture = Image.open(source).convert("RGB")
         assert picture.size == (N, N)
         rgb = np.asarray(picture).astype(np.float64)
 
@@ -178,19 +183,19 @@ def write_launcher(art: Artwork, hat: bool) -> None:
         ios.resize((px, px), Image.LANCZOS).save(f, optimize=True)
 
 
-def write_logos(art: Artwork) -> None:
-    art.tile.resize((768, 768), Image.LANCZOS).save(
+def write_logos(logo: Artwork, icon: Artwork) -> None:
+    logo.tile.resize((768, 768), Image.LANCZOS).save(
         DESIGN / "suskii_logo.webp", quality=95, method=6
     )
     for app in WEB:
-        art.tile.resize((256, 256), Image.LANCZOS).save(
+        logo.tile.resize((256, 256), Image.LANCZOS).save(
             app / "public" / "brand" / "suskii_logo.webp", quality=95, method=6
         )
-        art.tile.resize((256, 256), Image.LANCZOS).save(
+        icon.tile.resize((256, 256), Image.LANCZOS).save(
             app / "src" / "app" / "icon.png", optimize=True
         )
     for scale, name in ((1, "LaunchImage"), (2, "LaunchImage@2x"), (3, "LaunchImage@3x")):
-        art.tile.resize((96 * scale, 96 * scale), Image.LANCZOS).save(
+        icon.tile.resize((96 * scale, 96 * scale), Image.LANCZOS).save(
             IOS / "LaunchImage.imageset" / f"{name}.png", optimize=True
         )
 
@@ -215,16 +220,18 @@ def main() -> None:
     parser.add_argument("--preview", type=Path)
     parser.add_argument("--store", type=Path)
     args = parser.parse_args()
-    art = Artwork()
+    icon = Artwork(ICON)
     if args.preview:
-        preview(art, args.hat, args.preview)
-    elif args.store:
+        preview(icon, args.hat, args.preview)
+        return
+    logo = Artwork(LOGO)
+    if args.store:
         args.store.mkdir(parents=True, exist_ok=True)
-        square(art, 512, art.mark, SQUARE).save(args.store / "play-icon-512.png", optimize=True)
-    else:
-        write_launcher(art, args.hat)
-        if not args.hat:
-            write_logos(art)
+        square(logo, 512, logo.mark, SQUARE).save(args.store / "play-icon-512.png", optimize=True)
+        return
+    write_launcher(icon, args.hat)
+    if not args.hat:
+        write_logos(logo, icon)
 
 
 if __name__ == "__main__":
