@@ -192,8 +192,8 @@ Then open two pages, whatever the cards say.
 
 **Meet selfies** (verification officer, Meet moderator, super admin), also when its card shows 0. The
 card leaves out a selfie whose owner is suspended or was turned away from Meet, and the page lists it.
-Decide those like any other: a selfie is deleted 30 days after its decision. One that does not open
-cannot be decided there, so tell whoever looks after the server.
+Decide those like any other: the decision starts the days until a selfie is deleted (RB-17 section 1).
+One that does not open cannot be decided there, so tell whoever looks after the server.
 
 **Finance**, *Payment exceptions* (finance, super admin): a customer who paid twice on one payment page
 stands there as a late capture. The second payment is returned at the payment company by hand (RB-03,

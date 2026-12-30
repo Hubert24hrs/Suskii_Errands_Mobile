@@ -82,9 +82,9 @@ and starts on the page itself. Once a selfie has waited longer than a day, the q
 **The page can list more than the card counts.** The card and the alarm count a selfie while its
 picture is there and its owner has a Meet profile and is neither suspended nor turned away from Meet.
 So open the page every day, also when the card shows 0 (RB-01, *The queues, every day*), and decide
-what is left there like any other: a selfie is deleted 30 days after its decision. When a suspension
-ends, a selfie nobody has decided counts again with all the time since it was sent, so it can be late
-at once.
+what is left there like any other: a selfie is deleted 30 days after its decision, or once no report
+about a child or somebody under 18 is open on its owner, if that is later. When a suspension ends, a
+selfie nobody has decided counts again with all the time since it was sent, so it can be late at once.
 
 **Nobody decides their own selfie.** It is on neither their card nor their page, and the alarm counts
 it. While one person decides the selfies alone, their own keeps the alarm on once a day has passed,
