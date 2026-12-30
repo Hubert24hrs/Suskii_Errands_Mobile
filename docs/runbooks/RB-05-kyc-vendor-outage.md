@@ -27,7 +27,15 @@ then nobody applying through them in that country can be verified. The ID number
 clearance are sent only through their own functions (`submit_kyc_step` refuses both, and the face
 checks), so an ID number in the queue has its number on file. One sent the old way, before
 2026-12-21, may not: `decide_kyc_step` refuses to approve it, and the officer rejects it so the
-person sends the number again. The face step returns only by
+person sends the number again.
+
+**A number without its photo waits for the person, not for staff** (`20261230120000`). People send
+the number and leave before the photo. They read that the step is not done, the Dashboard and the
+alarm do not count it, and it cannot be approved (`ERR_KYC_INCOMPLETE`). The officer's page goes on
+listing it, because a number keeps everybody else from using it and only a refusal lets it go. So
+leave it alone, unless somebody else shows that the number is theirs: then refuse it.
+
+The face step returns only by
 configuration: once a vendor is contracted and its integration is live, add `provider_facial` back
 to `remote_config` `kyc_steps_provider` through a config change. Never add it before then: a step
 nothing can complete stops every provider in the country from being verified, which is what audit

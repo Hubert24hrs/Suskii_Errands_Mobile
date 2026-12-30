@@ -5915,6 +5915,7 @@
       "errors": [
         "ERR_ILLEGAL_TRANSITION",
         "ERR_INVALID_ARGUMENT",
+        "ERR_KYC_INCOMPLETE",
         "ERR_KYC_STEP_INVALID",
         "ERR_PERMISSION_DENIED"
       ],
@@ -5931,7 +5932,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261221110000_provider_id_only.sql"
+      "defined_in": "20261230120000_sign_ups_left_halfway.sql"
     },
     {
       "name": "decide_moderation_case",
@@ -7687,7 +7688,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261024140000_kyc_profile_for_mode.sql"
+      "defined_in": "20261230120000_sign_ups_left_halfway.sql"
     },
     {
       "name": "get_payment_checkout",
@@ -10682,7 +10683,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261222130000_meet_under_18_try_again.sql"
+      "defined_in": "20261230120000_sign_ups_left_halfway.sql"
     },
     {
       "name": "meet_likes_received",
