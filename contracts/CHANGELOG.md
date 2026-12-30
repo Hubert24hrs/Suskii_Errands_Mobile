@@ -6,6 +6,16 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Meet selfies among what waits for staff (2026-12-30, `20261230200000`). The staff console and the
+monitoring read this, no app does.
+- `admin_overview` has two more columns, at its end: `meet_selfies_waiting` (integer) and
+  `meet_selfies_oldest_hours` (integer, whole hours). Both are null for a role that does not decide selfies, and the
+  second when none waits.
+- `health?scope=queues` has `checks.meet_selfies`, with the hours of the other queues (`ops.queue_alarm_hours`), and
+  also fails for it.
+- A selfie counts from the moment it was sent until it is decided, while its picture is there and its member is
+  neither suspended nor turned away from Meet.
+
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
 the released app reads all of it.
 - `meet_get_state`: `profile.status` is `draft` for somebody who left the sign-up with a photo and no area. It is
