@@ -8187,6 +8187,9 @@ Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.
   count: RB-17 section 1.
 - **The dashboard has a card, and the menu shows the number beside the page**, for super admins, verification officers
   and Meet moderators. A moderator with no other role has no dashboard, so no number either: they start on the page.
+- **The page lists more than the card counts**: a selfie whose owner is suspended or was turned away from Meet is on
+  no card and in no alarm. RB-01's daily look opens the page also when the card shows 0, and the console's
+  `runbooks.test.mjs` holds that step.
 - **A new queue for staff belongs in all of these places**: `staff_queue_items`, `may_work_queue`, the list in
   `get_queue_alarm`, a column of `admin_overview`, `QUEUES` in `waitingCounts.ts` with its mock and its mapper, and the
   table in RB-01, which a test compares with the cards. `IN_MENU` in `waitingCounts.ts` puts a number in the menu.

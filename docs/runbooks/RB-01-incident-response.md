@@ -115,7 +115,7 @@ Read every check each time, not only the one you know.
 | `webhook_secret` | Webhooks refused since the gateway last accepted one, over the last 24 hours, by gateway (`refused_since_accepted`). One accepted webhook starts the count again | A wrong `FLW_SECRET_HASH` on a quiet platform, which refuses one or two webhooks a payment and never reaches `webhook_signatures`. Read the gateway's delivery log first: 401s from us mean the secret, no failed deliveries mean somebody else posted to the route (RB-02, Resolution E) | `ops.security_webhook_secret_refusals` (3) |
 | `fraud_flags` | New fraud flags in the window, by rule (`by_rule`), device integrity apart | Console → Risk. A burst from one rule just after the hourly sweep is often one pattern, such as one handset behind many accounts. A flag bans nobody (OD-25): suspending somebody is a person's decision | `ops.security_fraud_flags` (20) |
 | `device_integrity` | Accounts newly flagged for failing the device check. One open flag per account, so a handset failing all day is one | Many accounts on one platform at once, just after a release or a configuration change, is the verifier and not the users: read the `device-integrity` function's logs for its reasons before acting on any account. A few accounts: Console → Risk | `ops.security_integrity_failures` (10) |
-| `tickets`, `id_checks`, `withdrawals`, `exports`, `reports`, `meet_reports`, `meet_selfies` | What waits for staff, by queue: how many (`waiting`), how many of those too long (`late`), and the hours of the oldest. A ticket counts from the first message nobody has answered, so a note to a colleague or taking the ticket does not start it again. An escalated report is counted and is never late. An ID number without a photo of the ID is not counted: it waits for the person (RB-05). A Meet selfie counts from the moment it was sent, while somebody can answer it (RB-17 section 1). What was already old when the alarm is switched on pages at once. While the alarm is open, something else that becomes late sends no email of its own: the same email is sent again every day (from the first `infra-deploy` after 2026-12-30), so look at every card each time | Console → Dashboard: each queue has a card and opens its page. The oldest first, until nothing is late. Late, and on no card you can see: it is about you, so somebody else has to do it, or it belongs to somebody who has given no country, or whose country is switched off, and a super admin finds it on the queue's own page. `exports` has no page: a super admin sends those copies from the database | `ops.queue_alarm_hours` (24). `exports` follows `ops.export_alarm_hours` where that is set: use it if the copies go out on one day of the week, or this alarm stays open and cannot page for the rest |
+| `tickets`, `id_checks`, `withdrawals`, `exports`, `reports`, `meet_reports`, `meet_selfies` | What waits for staff, by queue: how many (`waiting`), how many of those too long (`late`), and the hours of the oldest. A ticket counts from the first message nobody has answered, so a note to a colleague or taking the ticket does not start it again. An escalated report is counted and is never late. An ID number without a photo of the ID is not counted: it waits for the person (RB-05). A Meet selfie counts from the moment it was sent, while its owner is neither suspended nor turned away from Meet (RB-17 section 1). What was already old when the alarm is switched on pages at once. While the alarm is open, something else that becomes late sends no email of its own: the same email is sent again every day (from the first `infra-deploy` after 2026-12-30), so look at every card each time | Console → Dashboard: each queue has a card and opens its page. The oldest first, until nothing is late. Late, and on no card you can see: it is about you, so somebody else has to do it, or it belongs to somebody who has given no country, or whose country is switched off, and a super admin finds it on the queue's own page. `exports` has no page: a super admin sends those copies from the database | `ops.queue_alarm_hours` (24). `exports` follows `ops.export_alarm_hours` where that is set: use it if the copies go out on one day of the week, or this alarm stays open and cannot page for the rest |
 
 The window is `ops.security_window_minutes` (60; 5 to 1440). A body of
 `{"status":"fail","reason":"unreachable"}` means the alarm itself could not run: the function or
@@ -188,11 +188,18 @@ be read, so open that page and look there.
 The *Meet reports* card also counts *Content waiting* on the same page: photos and texts that wait for
 a person (RB-17 section 2). A new member cannot be found until their first photo is decided.
 
-Then open one page that has no card. **Finance**, *Payment exceptions* (finance, super admin): a
-customer who paid twice on one payment page stands there as a late capture. The second payment is
-returned at the payment company by hand (RB-03, case 2). The money alarm says so after an hour, on a
-server that has `20261225180000`. It says nothing of the chargebacks there, nor of a job whose earnings
-or goods money could not be settled: only this look finds those.
+Then open two pages, whatever the cards say.
+
+**Meet selfies** (verification officer, Meet moderator, super admin), also when its card shows 0. The
+card leaves out a selfie whose owner is suspended or was turned away from Meet, and the page lists it.
+Decide those like any other: a selfie is deleted 30 days after its decision. One that does not open
+cannot be decided there, so tell whoever looks after the server.
+
+**Finance**, *Payment exceptions* (finance, super admin): a customer who paid twice on one payment page
+stands there as a late capture. The second payment is returned at the payment company by hand (RB-03,
+case 2). The money alarm says so after an hour, on a server that has `20261225180000`. It says nothing of
+the chargebacks there, nor of a job whose earnings or goods money could not be settled: only this look
+finds those.
 
 SOS, child safety, stalled paid jobs, payouts, payments that are not in the books and overdue disputes
 also have alarms (above), and so has anything on these cards that has waited a day, or eight days for a copy of personal data. Do not
