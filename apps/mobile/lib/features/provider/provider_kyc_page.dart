@@ -18,6 +18,25 @@ final _kycProfileProvider = StreamProvider<ProviderKycProfile>(
   (ref) => ref.watch(providerKycRepositoryProvider).watchKycProfile(),
 );
 
+/// The first step that still waits for the person; null once staff have
+/// everything. A number without its photo reads "in progress": what is
+/// missing is the photo, not the number.
+KycStep? _nextToSend(ProviderKycProfile profile) => profile.steps
+    .where(
+      (KycStep s) =>
+          s.isRequired &&
+          switch (s.status) {
+            KycStepStatus.notStarted ||
+            KycStepStatus.consentPending ||
+            KycStepStatus.rejected ||
+            KycStepStatus.expired => true,
+            KycStepStatus.inProgress ||
+            KycStepStatus.inReview ||
+            KycStepStatus.verified => false,
+          },
+    )
+    .firstOrNull;
+
 /// Provider KYC checklist: every step with its server-owned status, per-step
 /// forms in modal sheets, and final submission for Verification Officer
 /// review. Step states flip live via [ProviderKycRepository.watchKycProfile].
@@ -31,19 +50,37 @@ class ProviderKycPage extends ConsumerWidget {
 
   final bool firstRun;
 
+  /// Opens [step], and once it is sent the next one still missing. People
+  /// typed the ID number, saw it listed and left, and nobody can check a
+  /// number without the photo.
   Future<void> _openStep(
     BuildContext context,
     WidgetRef ref,
     KycStep step,
   ) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (BuildContext context) => KycStepForm(kind: step.kind),
-    );
-    // The list would show the old state of a step just sent until its timer.
-    if (context.mounted) ref.invalidate(_kycProfileProvider);
+    KycStepKind? kind = step.kind;
+    while (kind != null) {
+      final open = kind;
+      final sent = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (BuildContext context) => KycStepForm(kind: open),
+      );
+      if (!context.mounted) return;
+      // The list would show the old state of a step just sent until its
+      // timer.
+      ref.invalidate(_kycProfileProvider);
+      if (sent != true) return;
+      try {
+        final profile = await ref.read(_kycProfileProvider.future);
+        kind = _nextToSend(profile)?.kind;
+      } on Object {
+        return;
+      }
+      // Refused at once, which its tile says.
+      if (kind == open || !context.mounted) return;
+    }
   }
 
   @override
@@ -72,53 +109,65 @@ class ProviderKycPage extends ConsumerWidget {
             retryLabel: l10n.actionRetry,
             onRetry: () => ref.invalidate(_kycProfileProvider),
           ),
-          data: (ProviderKycProfile data) => ListView(
-            padding: const EdgeInsets.all(SSpacing.lg),
-            children: <Widget>[
-              if (firstRun) ...<Widget>[
+          data: (ProviderKycProfile data) {
+            final next = _nextToSend(data);
+            return ListView(
+              padding: const EdgeInsets.all(SSpacing.lg),
+              children: <Widget>[
+                if (firstRun) ...<Widget>[
+                  Text(
+                    l10n.providerDocsIntro,
+                    key: const ValueKey<String>('kyc.firstRunIntro'),
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                  const SizedBox(height: SSpacing.md),
+                ],
                 Text(
-                  l10n.providerDocsIntro,
-                  key: const ValueKey<String>('kyc.firstRunIntro'),
-                  style: theme.textTheme.bodyLarge,
+                  l10n.kycChecklistIntro,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-                const SizedBox(height: SSpacing.md),
-              ],
-              Text(
-                l10n.kycChecklistIntro,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: SSpacing.sm),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _OverallChip(status: data.overallStatus),
-              ),
-              const SizedBox(height: SSpacing.lg),
-              for (final KycStep step in data.steps)
-                _StepTile(
-                  step: step,
-                  onTap:
-                      step.status == KycStepStatus.inReview ||
-                          step.status == KycStepStatus.verified
-                      ? null
-                      : () => unawaited(_openStep(context, ref, step)),
-                ),
-              const SizedBox(height: SSpacing.xl),
-              _SubmitForReview(submitted: data.submittedForReviewAt != null),
-              if (firstRun) ...<Widget>[
                 const SizedBox(height: SSpacing.sm),
-                SButton(
-                  key: const ValueKey<String>('kyc.skip'),
-                  label: data.submittedForReviewAt != null
-                      ? l10n.actionContinue
-                      : l10n.providerSkipForNow,
-                  variant: SButtonVariant.ghost,
-                  onPressed: () => context.go(AppRoutes.customerHome),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _OverallChip(status: data.overallStatus),
                 ),
+                const SizedBox(height: SSpacing.lg),
+                for (final KycStep step in data.steps)
+                  _StepTile(
+                    step: step,
+                    onTap:
+                        step.status == KycStepStatus.inReview ||
+                            step.status == KycStepStatus.verified
+                        ? null
+                        : () => unawaited(_openStep(context, ref, step)),
+                  ),
+                const SizedBox(height: SSpacing.xl),
+                if (next != null)
+                  SButton(
+                    key: const ValueKey<String>('kyc.next'),
+                    label: l10n.kycNextStep(kycStepKindLabel(l10n, next.kind)),
+                    onPressed: () => unawaited(_openStep(context, ref, next)),
+                  )
+                else
+                  _SubmitForReview(
+                    submitted: data.submittedForReviewAt != null,
+                  ),
+                if (firstRun) ...<Widget>[
+                  const SizedBox(height: SSpacing.sm),
+                  SButton(
+                    key: const ValueKey<String>('kyc.skip'),
+                    label: data.submittedForReviewAt != null
+                        ? l10n.actionContinue
+                        : l10n.providerSkipForNow,
+                    variant: SButtonVariant.ghost,
+                    onPressed: () => context.go(AppRoutes.customerHome),
+                  ),
+                ],
               ],
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

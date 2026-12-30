@@ -1373,6 +1373,8 @@ export type UploadBucket = 'job-proofs' | 'receipts' | 'kyc-docs' | 'request-med
 export interface KycStep {
   kind: KycStepKind;
   status: KycStepStatus;
+  /** Whether the person's country asks for it. One filed before the country stopped asking is still listed. */
+  required: boolean;
   attemptCount: number;
   submittedAt?: Date;
   reviewedAt?: Date;

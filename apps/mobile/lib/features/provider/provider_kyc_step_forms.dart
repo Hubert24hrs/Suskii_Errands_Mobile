@@ -14,7 +14,8 @@ import '../../app/providers.dart';
 
 /// Per-step KYC form, shown in a modal sheet from the checklist. Builds the
 /// typed input for [kind] and submits via the KYC repository — the mock
-/// "server" validates and moves the step to in-review (or rejects it).
+/// "server" validates and moves the step to in-review (or rejects it). The
+/// sheet answers true once the step is sent.
 class KycStepForm extends ConsumerStatefulWidget {
   const KycStepForm({required this.kind, super.key});
 
@@ -143,7 +144,7 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
           .read(providerKycRepositoryProvider)
           .submitStep(widget.kind, input, idempotencyKey: _submitKey.of(input));
       _submitKey.done();
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).pop(true);
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {

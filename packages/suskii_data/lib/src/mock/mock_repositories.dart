@@ -3944,7 +3944,14 @@ class MockProviderKycRepository extends _MockRepo
     return KycStepStatus.inProgress;
   }
 
-  void _store(ProviderKycProfile profile) {
+  void _store(ProviderKycProfile changed) {
+    final required = _requiredSteps(changed);
+    final profile = changed.copyWith(
+      steps: <KycStep>[
+        for (final s in changed.steps)
+          s.copyWith(isRequired: required.contains(s.kind)),
+      ],
+    );
     db.kycProfiles[profile.userId] = profile;
     db.kycEvents.add(profile);
   }

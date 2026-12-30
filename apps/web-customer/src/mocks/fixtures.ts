@@ -1466,6 +1466,7 @@ export class MockDatabase {
     const step = (kind: ProviderKycProfile['steps'][number]['kind'], status: ProviderKycProfile['steps'][number]['status']) => ({
       kind,
       status,
+      required: kind === 'government_id' || kind === 'id_document_capture',
       attemptCount: status === 'not_started' ? 0 : 1,
       submittedAt: status === 'not_started' ? undefined : daysFrom(now, -40),
       reviewedAt: status === 'verified' ? daysFrom(now, -38) : undefined,

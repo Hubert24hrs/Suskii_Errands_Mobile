@@ -149,6 +149,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     ref.read(meetLastRewindProvider.notifier).publish(result);
   }
 
+  /// The server shows nobody to a profile that is not live yet.
+  static bool _notLive(AsyncValue<List<DiscoveryCard>> set) {
+    final error = set.error;
+    return !set.hasValue &&
+        error is AppError &&
+        error.code == ErrorCodes.meetProfileIncomplete;
+  }
+
   /// A rewind from here or from Activity: the card goes back in front.
   void _bringBack(MeetRewindResult result) {
     setState(() {
@@ -167,6 +175,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget build(BuildContext context) {
     ref.listen<MeetRewindResult?>(meetLastRewindProvider, (_, result) {
       if (result != null) _bringBack(result);
+    });
+    // A photo that passed, or an area just set, opens the deck by itself.
+    ref.listen<AsyncValue<MeetState>>(meetAccessProvider, (_, now) {
+      if (now.value?.profile?.status == MeetProfileStatus.active &&
+          _notLive(ref.read(meetDailySetProvider))) {
+        ref.invalidate(meetDailySetProvider);
+      }
     });
     final l10n = AppLocalizations.of(context);
     final access = ref.watch(meetAccessProvider).value;
@@ -235,10 +250,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         title: l10n.meetFeatureOff,
       );
     } else if (set.hasError && !set.hasValue) {
-      final error = set.error;
-      deckArea =
-          error is AppError && error.code == ErrorCodes.meetProfileIncomplete
-          ? const _InReview()
+      deckArea = _notLive(set)
+          ? _InReview(
+              areaMissing:
+                  profile?.completeness.contains(MeetCompletenessStep.area) ??
+                  false,
+            )
           : MeetAsync<List<DiscoveryCard>>(
               value: set,
               onRetry: () => ref.invalidate(meetDailySetProvider),
@@ -672,13 +689,16 @@ class _SetDone extends StatelessWidget {
   }
 }
 
-/// Before the first photo is approved: what is happening, and something to
-/// do meanwhile (design §6.3 "quick win").
-class _InReview extends StatelessWidget {
-  const _InReview();
+/// Before the profile is live: what it waits for, and something to do
+/// meanwhile (design §6.3 "quick win"). A photo is checked without them; an
+/// area that was never set, or went with a change of country, is theirs.
+class _InReview extends ConsumerWidget {
+  const _InReview({required this.areaMissing});
+
+  final bool areaMissing;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -688,12 +708,22 @@ class _InReview extends StatelessWidget {
         SSpacing.xl,
       ),
       children: <Widget>[
-        SEmptyState(
-          key: const ValueKey<String>('meet.inReview'),
-          icon: Icons.hourglass_top_rounded,
-          title: l10n.meetPhotoInReview,
-          message: l10n.meetPhotosReviewNote,
-        ),
+        if (areaMissing)
+          SEmptyState(
+            key: const ValueKey<String>('meet.needsArea'),
+            icon: Icons.place_outlined,
+            title: l10n.meetAreaNotSet,
+            message: l10n.meetAreaDisclosure,
+            actionLabel: l10n.meetTodoArea,
+            onAction: () => unawaited(updateMeetArea(context, ref)),
+          )
+        else
+          SEmptyState(
+            key: const ValueKey<String>('meet.inReview'),
+            icon: Icons.hourglass_top_rounded,
+            title: l10n.meetPhotoInReview,
+            message: l10n.meetPhotosReviewNote,
+          ),
         const SizedBox(height: SSpacing.xl),
         const DailyQuestionCard(),
       ],

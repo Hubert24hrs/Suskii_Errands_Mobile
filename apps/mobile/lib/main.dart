@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 
@@ -61,10 +60,9 @@ Future<void> main() async {
           prefs,
           config.supabaseUrl,
         );
-        await Supabase.initialize(
+        await initializeBackend(
           url: config.supabaseUrl,
           publishableKey: config.supabaseAnonKey,
-          authOptions: appAuthClientOptions(config.supabaseUrl),
         );
       }
       // The VIP store, once, and only when this build carries the

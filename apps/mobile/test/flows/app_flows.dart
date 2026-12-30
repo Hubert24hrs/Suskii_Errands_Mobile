@@ -2224,10 +2224,9 @@ Future<void> _meetAreaRecordsLocationConsent(WidgetTester tester) async {
   expect(meet.locationConsent, isNot(contains(uid)));
   await _go(tester, app, AppRoutes.meetOnboarding);
   final next = find.byKey(const ValueKey<String>('meet.onboarding.next'));
-  // Name, photos, intent, you: already filled in for Ada.
-  for (var i = 0; i < 4; i++) {
-    await _tap(tester, next);
-  }
+  // Name, photos and intent are in for Ada, so it opens after them.
+  expect(find.text(l10n.meetYouTitle), findsOneWidget);
+  await _tap(tester, next);
   expect(find.text(l10n.meetAreaUseMine), findsOneWidget);
   expect(tester.widget<SButton>(next).onPressed, isNull);
 
@@ -2347,10 +2346,10 @@ Future<void> _meetAreaLocationRefused(WidgetTester tester) async {
   final meet = app.database.meet;
   meet.people[meet.profileOf[uid]]!.areaLabel = null;
   await _go(tester, app, AppRoutes.meetOnboarding);
-  final next = find.byKey(const ValueKey<String>('meet.onboarding.next'));
-  for (var i = 0; i < 4; i++) {
-    await _tap(tester, next);
-  }
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('meet.onboarding.next')),
+  );
   await _tap(tester, find.byKey(const ValueKey<String>('meet.area.continue')));
   final needed = find.byKey(const ValueKey<String>('meet.area.locationNeeded'));
   expect(needed, findsOneWidget);
@@ -2382,10 +2381,10 @@ Future<void> _meetAreaCountrySwitchRefused(WidgetTester tester) async {
   final meet = app.database.meet;
   meet.people[meet.profileOf[uid]]!.areaLabel = null;
   await _go(tester, app, AppRoutes.meetOnboarding);
-  final next = find.byKey(const ValueKey<String>('meet.onboarding.next'));
-  for (var i = 0; i < 4; i++) {
-    await _tap(tester, next);
-  }
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('meet.onboarding.next')),
+  );
   final disclosure = find.byKey(const ValueKey<String>('meet.area.continue'));
   final offer = find.text(l10n.countryFollowTitle(l10n.countryRw));
 

@@ -8,6 +8,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../../app/error_l10n.dart';
 import '../../../app/idempotency_keys.dart';
 import '../../../app/meet_labels.dart';
 import '../../../app/meet_providers.dart';
@@ -21,7 +22,7 @@ import '../shell/meet_shell.dart';
 /// §6.3 item 2): first name, photos, what you are here for and interests,
 /// gender (optional, hidden by default), your approximate area, privacy,
 /// then a review. Each step saves as it goes, so leaving halfway keeps what
-/// was done.
+/// was done, and coming back opens at the first page still to do.
 class MeetOnboardingPage extends ConsumerStatefulWidget {
   const MeetOnboardingPage({super.key});
 
@@ -59,7 +60,34 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
     _gender = own?.gender;
     _showGender = own?.showGender ?? false;
     _hideFromErrands = p.privacy.hideFromErrandContacts;
+    final todo = _unfinished(p);
+    // Gender can be left out, but somebody who never came to its page has
+    // not been asked.
+    _step = todo == _Step.area && own?.gender == null
+        ? _Step.you
+        : todo ?? _Step.name;
+    if (_step == _Step.area) _promptForArea();
   }
+
+  /// The first page without something the profile needs; null when it has
+  /// everything.
+  static _Step? _unfinished(MeetMyProfile p) {
+    final own = p.profile;
+    if ((own?.firstName ?? '').trim().isEmpty) return _Step.name;
+    if (!p.photos.any(_usable)) return _Step.photos;
+    if (own?.intent == null) return _Step.intent;
+    if (own?.area?.label == null) return _Step.area;
+    return null;
+  }
+
+  static bool _usable(MeetOwnPhoto photo) => switch (photo.status) {
+    MeetPhotoStatus.processing ||
+    MeetPhotoStatus.pendingReview ||
+    MeetPhotoStatus.approved => true,
+    MeetPhotoStatus.rejected ||
+    MeetPhotoStatus.removed ||
+    MeetPhotoStatus.failed => false,
+  };
 
   Future<bool> _saveProfile(MeetProfileDraft draft) async {
     final done = await runMeetIntent<MeetOwnProfile>(
@@ -143,11 +171,36 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
   }
 
   Future<void> _finish() async {
+    // The router goes by the state it has, and the one read before the
+    // sign-up leads straight back to this page.
+    final MeetState access;
+    final MeetMyProfile me;
+    try {
+      access = await ref.refresh(meetAccessProvider.future);
+      me = await ref.refresh(meetMyProfileProvider.future);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showMeetMessage(
+        context,
+        localizedError(AppLocalizations.of(context), error),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final todo = _unfinished(me);
+    if (todo != null) {
+      // The photo was refused in the meantime.
+      setState(() {
+        _busy = false;
+        _step = todo;
+      });
+      return;
+    }
     // Visible straight away when the profile is already complete; a profile
-    // still waiting on a photo or its area is shown by the server the first
-    // time it becomes active (20261203130000).
-    final access = ref.read(meetAccessProvider).value;
-    if (access?.profile?.status == MeetProfileStatus.active) {
+    // still waiting on a photo is shown by the server the first time it
+    // becomes active (20261203130000).
+    if (access.profile?.status == MeetProfileStatus.active) {
       try {
         await ref
             .read(meetProfileRepositoryProvider)
@@ -163,10 +216,10 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
       } on Object {
         // Not complete yet: nothing to do, the toggle is there later.
       }
+      ref
+        ..invalidate(meetAccessProvider)
+        ..invalidate(meetMyProfileProvider);
     }
-    ref
-      ..invalidate(meetAccessProvider)
-      ..invalidate(meetMyProfileProvider);
     if (!mounted) return;
     setState(() => _busy = false);
     context.go(AppRoutes.meetDiscover);
@@ -174,12 +227,7 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
 
   bool _canContinue(MeetMyProfile p) => switch (_step) {
     _Step.name => _name.text.trim().isNotEmpty,
-    _Step.photos => p.photos.any(
-      (ph) =>
-          ph.status != MeetPhotoStatus.removed &&
-          ph.status != MeetPhotoStatus.rejected &&
-          ph.status != MeetPhotoStatus.failed,
-    ),
+    _Step.photos => p.photos.any(_usable),
     _Step.intent => _intent != null,
     _Step.you => _gender == null || _consent,
     _Step.area => p.profile?.area?.label != null,
@@ -190,6 +238,10 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final me = ref.watch(meetMyProfileProvider);
+    if (me.value case final p?) _seed(p);
+    // Riverpod reads a failed provider again only while something listens:
+    // without this, Finish on a dropped connection would wait for ever.
+    ref.listen<AsyncValue<MeetState>>(meetAccessProvider, (_, _) {});
     final steps = _Step.values.length;
     return Scaffold(
       appBar: AppBar(
@@ -225,33 +277,30 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
       body: MeetAsync<MeetMyProfile>(
         value: me,
         onRetry: () => ref.invalidate(meetMyProfileProvider),
-        data: (p) {
-          _seed(p);
-          return Column(
-            children: <Widget>[
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(SSpacing.gutter),
-                  children: <Widget>[_body(context, l10n, p)],
+        data: (p) => Column(
+          children: <Widget>[
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(SSpacing.gutter),
+                children: <Widget>[_body(context, l10n, p)],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(SSpacing.gutter),
+                child: SButton(
+                  key: const ValueKey<String>('meet.onboarding.next'),
+                  label: _step == _Step.review
+                      ? l10n.meetOnboardingFinish
+                      : l10n.actionContinue,
+                  loading: _busy,
+                  onPressed: _canContinue(p) ? _next : null,
                 ),
               ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(SSpacing.gutter),
-                  child: SButton(
-                    key: const ValueKey<String>('meet.onboarding.next'),
-                    label: _step == _Step.review
-                        ? l10n.meetOnboardingFinish
-                        : l10n.actionContinue,
-                    loading: _busy,
-                    onPressed: _canContinue(p) ? _next : null,
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+            ),
+          ],
+        ),
       ),
     );
   }

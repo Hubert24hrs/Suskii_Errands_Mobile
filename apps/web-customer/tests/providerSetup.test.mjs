@@ -8,7 +8,9 @@ import './support/site.mjs';
 const { default: en } = await import('../src/lib/i18n/en.ts');
 const { jobsPlace } = await import('../src/lib/jobsPlace.ts');
 const { SupabaseGateway } = await import('../src/lib/supabase/gateway.ts');
-const { SupabaseProviderKycRepository } = await import('../src/lib/supabase/providerKycRepository.ts');
+const { SupabaseProviderKycRepository, kycStepFromProfileRow } = await import(
+  '../src/lib/supabase/providerKycRepository.ts'
+);
 const { createMockDatabase } = await import('../src/mocks/fixtures.ts');
 const { mockBehavior } = await import('../src/mocks/behavior.ts');
 const { MockProviderJobRepository, MockProviderKycRepository } = await import('../src/mocks/repos/provider.ts');
@@ -49,6 +51,14 @@ test('the saved states come oldest first, all of them', async () => {
   const profile = await new SupabaseProviderKycRepository(gateway).getKycProfile();
   assert.deepEqual(profile.serviceAreaIds, ['delta', 'abia']);
   assert.deepEqual(reads.provider_service_areas, { orderBy: 'created_at', ascending: true });
+});
+
+test('a step says whether the country asks for it', () => {
+  const read = (more) => kycStepFromProfileRow({ kind: 'police_clearance', status: 'expired', ...more }).required;
+  assert.equal(read({ required: false }), false);
+  assert.equal(read({ required: true }), true);
+  // A server that does not say lists only what it asks for.
+  assert.equal(read({}), true);
 });
 
 // V14: `provider_profiles_identity_lock` refuses another vehicle once the services are written.

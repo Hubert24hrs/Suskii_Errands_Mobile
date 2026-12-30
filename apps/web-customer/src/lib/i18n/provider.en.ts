@@ -360,6 +360,7 @@ const providerEn = {
     intro: 'Complete each step. Our team reviews your documents before you can go online.',
     submit: 'Submit for review',
     submitted: 'Submitted for review.',
+    next: 'Next: {step}',
     editServices: 'Services and state',
     overall: {
       not_started: 'Not started',

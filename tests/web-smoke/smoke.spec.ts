@@ -1424,6 +1424,44 @@ test.describe('provider mode', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-30: a provider typed the number of their ID, read that it was in review and left. Nobody
+  // can check a number without the photo.
+  test('the number of an ID leads to its photo, and only then to the review', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
+    );
+    await page.goto(`${base}/en/provider/verification`);
+    const next = page.getByTestId('kyc-next');
+    const submit = page.getByTestId('kyc-submit-review');
+    await expect(next).toHaveText('Next: Government ID number');
+    await expect(submit).toHaveCount(0);
+    await next.click();
+    await page.getByTestId('kyc-id-number').fill('12345678901');
+    await page.getByTestId('kyc-save-government_id').click();
+
+    // The photo's form opens by itself; closed again, the button still names it.
+    const photo = page.getByTestId('kyc-form-id_document_capture');
+    await expect(photo).toBeVisible();
+    await expect(page.getByTestId('kyc-form-government_id')).toHaveCount(0);
+    await page.getByTestId('kyc-open-id_document_capture').click();
+    await expect(photo).toHaveCount(0);
+    await expect(submit).toHaveCount(0);
+    await expect(next).toHaveText('Next: Photo of your ID');
+    await next.click();
+    await photo
+      .getByLabel('Upload a photo or PDF')
+      .setInputFiles({ name: 'id.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+    await page.getByTestId('kyc-save-id_document_capture').click();
+
+    await expect(photo).toHaveCount(0);
+    await expect(next).toHaveCount(0);
+    await submit.click();
+    await expect(page.getByText('Submitted for review.')).toBeVisible();
+    await expect(submit).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   // 2026-12-23, on staging: customers read "You're negotiating with ." A sign-up with an email never
   // asks for a name, and an offer stood on the board without one.
   test('somebody who works on their own sets up with the name customers see', async ({ page }) => {

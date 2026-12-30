@@ -10,7 +10,14 @@ import { newIdempotencyKey } from '@/lib/idempotency';
 import { idTypeLabel } from '@/lib/idTypes';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import { idTypesFor } from '@/mocks/types';
-import type { KycStep, KycStepInput, KycStepKind, KycStepStatus, PayoutAccountResult } from '@/mocks/types';
+import type {
+  KycStep,
+  KycStepInput,
+  KycStepKind,
+  KycStepStatus,
+  PayoutAccountResult,
+  ProviderKycProfile,
+} from '@/mocks/types';
 import { PhoneNumberField, usePhoneNumber } from '@/components/PhoneNumberField';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
@@ -49,6 +56,14 @@ function tone(status: KycStepStatus) {
   }
 }
 
+const WAITS_FOR_THE_PERSON: readonly KycStepStatus[] = ['not_started', 'consent_pending', 'rejected', 'expired'];
+
+/** The first step that still waits for the person; undefined once staff have everything. A number
+ * without its photo reads "in progress": what is missing is the photo, not the number. */
+function nextToSend(profile: ProviderKycProfile): KycStep | undefined {
+  return profile.steps.find((s) => s.required && WAITS_FOR_THE_PERSON.includes(s.status));
+}
+
 export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider.kyc;
   const queryClient = useQueryClient();
@@ -57,6 +72,7 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
   const reviewKey = useRef<string>(undefined);
+  const next = profile.data && nextToSend(profile.data);
   // From onboarding at sign up: the documents can wait (owner brief 2026-12-01).
   const [firstRun, setFirstRun] = useState(false);
   useEffect(() => setFirstRun(new URLSearchParams(window.location.search).get('firstRun') === '1'), []);
@@ -124,17 +140,28 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
                   <StepForm
                     step={step}
                     dict={dict}
-                    onDone={() => {
-                      setOpen(undefined);
+                    onDone={(sent) => {
+                      // On to the next one still missing: people typed the ID number, saw it
+                      // listed and left, and nobody can check a number without the photo.
+                      const following = nextToSend(sent)?.kind;
+                      setOpen(following === step.kind ? undefined : following);
                       setNotice({ text: t.saved, tone: 'success' });
-                      void queryClient.invalidateQueries({ queryKey: ['provider', 'kyc'] });
+                      queryClient.setQueryData(['provider', 'kyc'], sent);
                     }}
                   />
                 ) : null}
               </li>
             ))}
           </ul>
-          {profile.data.overallStatus !== 'verified' && profile.data.overallStatus !== 'in_review' ? (
+          {next ? (
+            open === next.kind ? null : (
+              <div>
+                <button type="button" data-testid="kyc-next" onClick={() => setOpen(next.kind)} className={btnPrimary}>
+                  {t.next.replace('{step}', t.steps[next.kind])}
+                </button>
+              </div>
+            )
+          ) : profile.data.overallStatus !== 'verified' && profile.data.overallStatus !== 'in_review' ? (
             <div>
               <button type="button" data-testid="kyc-submit-review" disabled={busy} onClick={() => void submitForReview()} className={btnPrimary}>
                 {t.submit}
@@ -182,7 +209,15 @@ function FileField({ label, onFile }: { label: string; onFile: (file: File | und
   );
 }
 
-function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onDone: () => void }) {
+function StepForm({
+  step,
+  dict,
+  onDone,
+}: {
+  step: KycStep;
+  dict: Dictionary;
+  onDone: (sent: ProviderKycProfile) => void;
+}) {
   const t = dict.provider.kyc;
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
   const [values, setValues] = useState<Record<string, string>>({});
@@ -271,9 +306,9 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
       }
       const forInput = JSON.stringify({ ...input, uploadRef: undefined });
       if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
-      await providerKycRepository.submitStep(input, key.current.key);
+      const sent = await providerKycRepository.submitStep(input, key.current.key);
       key.current = undefined;
-      onDone();
+      onDone(sent);
     } catch (error) {
       setNotice({ text: error instanceof FileNotAccepted ? t.fileType : errorText(dict, error), tone: 'error' });
     } finally {
