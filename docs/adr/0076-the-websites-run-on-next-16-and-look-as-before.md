@@ -57,6 +57,7 @@ machines, version 15.5.31 beside 16.5.3:
 | | Next.js 15.5.31 | Next.js 16.5.3 |
 |---|---|---|
 | The whole browser run (`tests/web-smoke`) | 530 passed | 528 passed; two tests are one again |
+| The staff console and the customer website against a real backend (`tests/web-admin-e2e`, `tests/web-customer-e2e`) | 11 and 20 passed | 11 and 20 passed |
 | The same run against the three sites as Workers | 528 of 530 passed; the two others met #418 | 528 passed |
 | Error #418, invitation page opened again and again, `next start` | 75 of 2,000 | 0 of 3,954 |
 | The same on a Worker, as the live sites run | 276 of 2,000, and 44 of 1,000 first openings | 0 of 1,970, and 0 of 1,000 |
