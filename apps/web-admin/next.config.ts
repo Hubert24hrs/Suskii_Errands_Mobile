@@ -13,9 +13,23 @@ const nextConfig: NextConfig = {
   // `next dev` would write an AGENTS.md into this folder, and a build started by a coding agent
   // would stop to offer an upgrade. The repository has its own rules and its own scanners.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // New in version 16 and on by default: a page that was not loaded ahead shows before its title
+    // is there. The title is then empty for a moment, and a screen reader hears the heading of the
+    // page that is being left.
+    optimisticRouting: false,
+  },
   async headers() {
     return [
+      {
+        // Its address carries a hash of the picture, so a browser may keep it. Version 15 of
+        // Next.js said so by itself, version 16 makes the browser ask every time.
+        source: '/icon.png',
+        headers: [
+          { key: 'Cache-Control', value: 'public, immutable, no-transform, max-age=31536000' },
+        ],
+      },
       {
         source: '/:path*',
         headers: securityHeaders({
