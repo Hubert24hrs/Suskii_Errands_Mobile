@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(120);
+SELECT plan(124);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1860000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -207,6 +207,13 @@ SELECT is(pg_temp.form(1, 'corrected', 'passport', 'a 1234567', 'second.jpg'),
 SELECT is(pg_temp.on_file(1),
   'passport A1234567; number in_review x2; photo in_review x2 second.jpg',
   'whole: the first number and the first photo are gone');
+SELECT is(pg_temp.call(1, format(
+  $$SELECT public.submit_identity('key-186-form-first', 'nin', '18600000001', %L,
+      'Ngozi', 'Eze', '1990-05-04')$$, pg_temp.uid(1) || '/front.jpg'))::jsonb,
+  (SELECT answer FROM told WHERE name = 'first'), 'a retry that comes late still has its answer');
+SELECT is(pg_temp.on_file(1),
+  'passport A1234567; number in_review x2; photo in_review x2 second.jpg',
+  'and does not bring the first number back');
 
 -- ---------------------------------------------------------------------------
 -- Both halves or neither.
@@ -331,6 +338,24 @@ SELECT is(pg_temp.call(6, $$SELECT public.get_bootstrap() #>> '{feature_flags,ky
   'true', 'in Nigeria the apps now ask');
 SELECT is(pg_temp.call(8, $$SELECT public.get_bootstrap() #>> '{feature_flags,kyc.id_details}'$$),
   'false', 'and in Rwanda they do not');
+-- What the server insists on is what the app was told, however the switch is set.
+CREATE FUNCTION pg_temp.told_and_asked(p_share integer, p_visible boolean) RETURNS text
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  UPDATE public.feature_flags SET rollout_pct = p_share, client_visible = p_visible
+  WHERE key = 'kyc.id_details' AND country_code = 'NG';
+  RETURN (
+    SELECT string_agg(DISTINCT t.told || ' ' || t.asked, ', ')
+    FROM (SELECT coalesce(pg_temp.call(n, $$SELECT public.get_bootstrap()
+                                             #>> '{feature_flags,kyc.id_details}'$$), 'false') AS told,
+                 private.id_details_asked(pg_temp.uid(n), 'NG') AS asked
+          FROM generate_series(1, 7) n) t);
+END $fn$;
+SELECT is(pg_temp.told_and_asked(50, true), 'false false, true true',
+  'switched on for some people, it asks those who were told so and nobody else');
+SELECT is(pg_temp.told_and_asked(100, false), 'false false',
+  'and a switch no app is shown asks nobody');
+SELECT pg_temp.told_and_asked(100, true);
 SELECT is(pg_temp.form(8, 'rwanda', 'nin', '1860000000000008', 'front.jpg', 'Keza', 'Uwase',
                        '1980-01-01'), 'in_review / in_review',
   'where the form goes on without them');
@@ -350,7 +375,12 @@ SELECT is(pg_temp.form(6, 'markup', 'nin', '18600000006', 'front.jpg', '<b>Ngozi
 SELECT is(pg_temp.on_file(6) || ', ' || pg_temp.traces(6), 'no number, 0',
   'and without all three nothing is kept');
 
--- The age, on the calendar of the person's own country, on both sides of both birthdays.
+-- The age, on both sides of both birthdays. The day is the person's own and not the server's:
+-- one of these two places always has another date than the server.
+UPDATE public.profiles SET timezone = (
+  SELECT z FROM unnest(ARRAY['Pacific/Kiritimati', 'Etc/GMT+12']) z
+  WHERE (now() AT TIME ZONE z)::date <> current_date LIMIT 1)
+WHERE user_id = pg_temp.uid(6);
 SELECT is(
   (SELECT array_agg(pg_temp.form(6, 'age' || n, 'nin', '18600000006', 'front.jpg', 'Ngozi', 'Eze', born)
                     ORDER BY n)
