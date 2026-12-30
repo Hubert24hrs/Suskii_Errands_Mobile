@@ -27,7 +27,7 @@ export default async function SharedTripPage({ params }: Params) {
       <header className="border-b border-outline bg-surface-raised dark:border-outline-dark dark:bg-surface-dark-raised">
         <div className="mx-auto flex h-16 w-full max-w-3xl items-center justify-between gap-md px-lg">
           <span className="flex items-center gap-sm text-title-large text-ink-primary dark:text-ink-dark-primary">
-            <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
+            <Image src="/brand/suskii_logo.webp" alt="" width={32} height={32} priority />
             {dict.header.appName}
           </span>
           <a

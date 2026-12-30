@@ -140,7 +140,7 @@ Future<void> _precacheBrandLogo(WidgetTester tester) async {
   await tester.runAsync(() async {
     final done = Completer<void>();
     final stream = const AssetImage(
-      'assets/brand/suskii_logo.png',
+      'assets/brand/suskii_logo.webp',
       package: 'suskii_design',
     ).resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
