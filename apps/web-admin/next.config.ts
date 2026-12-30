@@ -5,6 +5,10 @@ import { securityHeaders } from '../../packages/web-config/securityHeaders';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// The browserslist in the root package.json names the oldest browsers for the scripts. The tools
+// that write the CSS read it too. They take the entry "css", which is their own default.
+process.env.BROWSERSLIST_ENV = 'css';
+
 const nextConfig: NextConfig = {
   // Monorepo: trace output files from the repo root, not the user's home dir
   // (Next otherwise picks up a stray package-lock.json above the workspace).
