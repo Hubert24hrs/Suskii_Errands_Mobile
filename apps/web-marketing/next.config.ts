@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   // (Next otherwise picks up a stray package-lock.json above the workspace).
   outputFileTracingRoot: path.join(dirname, '../..'),
   poweredByHeader: false,
+  // `next dev` would write an AGENTS.md into this folder, and a build started by a coding agent
+  // would stop to offer an upgrade. The repository has its own rules and its own scanners.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   // Nigerian Pidgin (/pcm) was retired on 2026-12-01: the platform is English
   // only. Old links and bookmarks keep working, permanently moved to /en with
   // the rest of the path and the query string carried over.

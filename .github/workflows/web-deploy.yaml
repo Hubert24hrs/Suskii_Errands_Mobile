@@ -38,8 +38,11 @@ concurrency:
 
 env:
   # Pinned at releases at least two weeks old; raise together (the adapter names its wrangler range).
-  OPENNEXT_CLOUDFLARE_VERSION: 1.20.10
-  WRANGLER_VERSION: 4.149.0
+  # The adapter also follows Next.js: before 1.20.20 it builds a Next.js 16.5 site without a word, and
+  # then every request answers 500. Start the Worker once before a new pair of versions goes out
+  # (infra/web/README.md, "Trying a build without deploying").
+  OPENNEXT_CLOUDFLARE_VERSION: 1.21.1
+  WRANGLER_VERSION: 4.173.1
 
 jobs:
   plan:
@@ -161,8 +164,6 @@ jobs:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: bash infra/web/write-cloudflare-config.sh "$APP" "$WEB_ZONE"
 
-      # Next.js 15 left the Next.js team's support window in October 2026 and the adapter refuses it
-      # without this flag. Upgrading to Next 16 is filed for the apps' owner (HANDOFF part 15).
       - name: Build
         working-directory: apps/${{ matrix.app }}
         env:
@@ -173,7 +174,7 @@ jobs:
           NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL: ${{ matrix.app == 'web-admin' && vars.NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL || '' }}
           NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ matrix.app == 'web-customer' && secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '' }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ matrix.app != 'web-marketing' && vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '' }}
-        run: ../../node_modules/.bin/opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
+        run: ../../node_modules/.bin/opennextjs-cloudflare build
 
       # Static assets are served by Cloudflare before the Worker runs, so next.config's headers
       # never reach them; Workers reads the assets' own headers from _headers in that directory.

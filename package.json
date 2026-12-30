@@ -15,6 +15,13 @@
     "dev:web-marketing": "npm run dev -w apps/web-marketing",
     "test:web-smoke": "playwright test -c tests/web-smoke"
   },
+  "browserslist": [
+    "chrome 64",
+    "edge 79",
+    "firefox 67",
+    "opera 51",
+    "safari 12"
+  ],
   "overrides": {
     "next": {
       "postcss": "^8.5.28"
