@@ -337,7 +337,12 @@ async function process(
         await deps.failPayment(gateway, reference, "gateway_declined");
         return undefined;
       }
-      // Still pending on the gateway's side, whatever the webhook said.
+      // Neither paid nor failed on the gateway's side, whatever the webhook said. Money that was
+      // reported as paid stays open here too, for the reason given above.
+      if (verification.kind === "charge.succeeded") {
+        deps.log("warn", "payments.webhook.not_final", { gateway, event_id: eventId });
+        throw new Error("not_final");
+      }
       return "not_final";
     }
     case "transfer.succeeded":

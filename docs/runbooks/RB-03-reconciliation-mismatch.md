@@ -145,7 +145,9 @@ commission, provider share, refunds, payouts and money held per country and curr
 `amount_mismatch`, `currency_mismatch`, `unknown_reference`, and the excess of a `customer_overcharged`.
 Case 3 below has a day, because it closes by itself as a rule. The alarm says how many, how much in each
 currency and how old the oldest is, and names nobody: open *Finance*, *Payment exceptions*. It clears when
-the row is closed, so return the money first and close the row afterwards. The same payment reported again
+the row is closed, so return the money first and close the row afterwards. **Do that the same day.** While a
+row is open the money alarm is already on, and a payout or a refund that gets stuck meanwhile sends no email of
+its own: it only stands in the next day's reminder (RB-01). The same payment reported again
 does not open a closed row; one reported with a new reason does. `ops.unbooked_payment_alarm_hours` in
 `remote_config` changes the hour, and 0 turns the check off. An `unknown_reference` may be a payment on the
 company's Flutterwave account that has nothing to do with Suskii: find out whose it is before anything goes
@@ -160,12 +162,16 @@ means one of four cases:
 1. a distinct second charge on a `failed` payment;
 2. a distinct second charge on a `held` payment (new; detail carries `status`, `charge_id` and
    `recorded_charge_id`). Usually somebody paid twice on one page, a transfer and then a card
-   (ADR-0068): return the charge named in `charge_id` at the gateway and tell the customer, who has heard
-   nothing yet;
+   (ADR-0068). **First search the reference in Flutterwave's dashboard and count the successful payments of
+   the right amount.** With two, return the one named in `charge_id` there and tell the customer, who has
+   heard nothing yet. With one, return nothing: after a payment of the wrong amount the row can name the
+   good one, and the `amount_mismatch` row of the same reference is the money to look at;
 3. a paid-after-close success with no charge id (detail `reason` = `charge_id_unknown`), which is
    resolved automatically once a later report names the charge and the refund is made, so finance
    must not return that money by hand;
-4. a payment already refunded that is paid again.
+4. a payment already refunded that is paid again. The row names no charge, and one payment can cause it
+   too: refunded, after a dispute for example, and only then reported to us (again). Here as well, return
+   money only if Flutterwave shows a second successful payment that has not gone back.
 
 The exceptions table is UNIQUE on (gateway, reference, kind), so a further distinct charge on the
 same reference writes no new row: check the gateway's dashboard for the reference too.

@@ -207,11 +207,24 @@ ten payments individually before declaring it over.
     the id must be 1 to 20 digits) and falls back to `verify_by_reference` only without one. The
     reference lookup gave the paid attempt in every order tried in test mode on 2026-12-25 (ADR-0068);
     Flutterwave does not document it. `tx_ref`, amount and currency are still checked.
-  - **A charge reported as paid whose lookup gets no answer stays open** (`processed_at` NULL) and is
-    answered 500, so that Flutterwave sends it again (since 2026-12-25; before, it was closed). That
-    needs its retries: *Settings*, *Webhooks* in its dashboard, every box ticked (the owner looked in
-    live mode on 2026-12-25: all are). Then it tries three more times, 30 minutes apart. When they have
-    run out, resend it from the dashboard.
+  - **A charge reported as paid whose lookup gets no answer, or one that still says "pending", stays
+    open** (`processed_at` NULL) and is answered 500, so that Flutterwave sends it again (since
+    2026-12-25; before, it was closed). That needs its retries: *Settings*, *Webhooks* in its dashboard,
+    every box ticked (the owner looked in live mode on 2026-12-25: all are). Then it tries three more
+    times, 30 minutes apart. When they have run out, resend it from the dashboard. **No alarm says that
+    they have run out.** This lists them; each row is a payment at Flutterwave that we never finished
+    checking, and no row is the normal answer:
+
+    ```sql
+    SELECT w.received_at, w.attempts, split_part(w.gateway_event_id, ':', 2) AS flutterwave_transaction
+    FROM public.webhook_events w
+    WHERE w.gateway = 'flutterwave' AND w.signature_valid AND w.processed_at IS NULL
+      AND w.gateway_event_id LIKE 'charge.completed:%:successful'
+      AND w.received_at < now() - interval '2 hours'
+      AND NOT EXISTS (SELECT 1 FROM public.payments p
+                      WHERE p.gateway = w.gateway
+                        AND p.gateway_charge_id = split_part(w.gateway_event_id, ':', 2));
+    ```
   - A verified success on a `failed` or `expired` payment **funds the job** when the request is
     still `agreed` and waiting for exactly that payment (same terms and currency, payer is the
     customer, no promo, not direct payment, no other job payment open or paid). The job event is

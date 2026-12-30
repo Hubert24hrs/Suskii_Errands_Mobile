@@ -50,9 +50,11 @@ Depends on the failed step:
 
 1. Open the failed run and note the **failed step** and the **SHA**.
 2. If the failure is in *Configuration check*, *Link* or *Migrations — dry run*: nothing changed. Fix the configuration and re-run. Stop here.
-3. If production users are affected (smoke test or uptime alert): declare an incident per RB-01 and go to **Roll back functions** below. Do not wait for a diagnosis.
+3. If *Edge Functions* failed: re-run the failed jobs with the same SHA (production asks for approval again). Old, new and mixed functions all work with the migrated database, so there is time. **Believe the green step, not `/health`**: the name of the release is written one step earlier, so `/health` can already give the new one while the functions are still the old ones.
+4. If production users are affected (smoke test or uptime alert): declare an incident per RB-01 and go to **Roll back functions** below. Do not wait for a diagnosis.
+   - **First read `checks` in the smoke test's log.** A check that was red before the run, or that counts something older than the release (`outbox_stuck`, a notice that waits), stays red with the old functions too, and rolling back only makes a second red run. See to that check (RB-01), then re-run the job. Asking `/health` once right before a production deploy tells the two apart.
    - **One exception.** In the smoke test's log, `payment_exceptions` is the only check that fails, with `refunds_failed` or `refunds_held` above 0: the release is good, and a customer is still owed money. Do not roll back. Follow RB-02 (*A refund the gateway refused*, *A refund whose outcome is unknown*), then re-run the job.
-4. If a migration **apply** failed in production: go to **Migration failed** below.
+5. If a migration **apply** failed in production: go to **Migration failed** below.
 
 **Stop conditions:**
 - **Never roll back a migration by hand** (no manual `DROP`, no editing `supabase_migrations.schema_migrations`). Fix forward, or restore per RB-09.
@@ -80,6 +82,7 @@ Depends on the failed step:
 2. The workflow checks the SHA is on `main`, then redeploys that commit's Edge Functions and secrets. It does **not** touch migrations or auth config.
 3. Expected: the smoke test passes with `release` equal to the rollback SHA; the uptime alert clears within 5 minutes.
 4. If the rolled-back functions are incompatible with a migration that already applied: migrations are expand-only (§6.3), so older functions keep working. If they do not, that expand/contract rule was broken — escalate as SEV1 and fix forward.
+5. A website or an app build that went out after the functions keeps its words, and may speak of something the older functions do not do: *Change payment method* on the payment page is one (ADR-0068). No money is at risk, but customers look for what is not there. Repair forwards, or put the previous version of the website back as well.
 
 ### Migration failed
 

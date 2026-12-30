@@ -102,7 +102,9 @@ Each check is `ok`, `warn` (shown in the body, pages nobody), `fail` (pages) or 
 count check whose threshold is 0, or a share of a ceiling that is unset or 0). The thresholds are global `remote_config` integers: change them on the console's
 config page, or in an emergency with the upsert RB-13 uses. **An open alarm cannot page again**
 while it stays open, so close it on purpose: fix the cause, or move the threshold and write down why
-in the incident log, so that the next problem can page.
+in the incident log, so that the next problem can page. The money alarm covers many things at once, so its
+email is sent again every day while any of them is open (from the first `infra-deploy` after 2026-12-25).
+Read every check each time, not only the one you know.
 
 | Check | What it counts | First action | Threshold (default) |
 |---|---|---|---|
