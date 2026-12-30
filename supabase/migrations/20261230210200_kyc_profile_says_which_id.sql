@@ -1,4 +1,4 @@
--- The provider's ID in one form (ADR-0070), part 3: a person's own profile says which ID is on
+-- The provider's ID in one form (ADR-0070), part 4: a person's own profile says which ID is on
 -- file.
 --
 -- Somebody who sent the number before there was one form may still owe the photo. The statuses

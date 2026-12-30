@@ -115,7 +115,7 @@
       "sqlstate": "22023",
       "http_status": 400,
       "retryable": false,
-      "description": "A required argument is missing or malformed. submit_identity and submit_identity_document name the answer in DETAIL: `id_type` (a kind this country does not take), `id_number` (the number does not fit its kind), `photo_path` (no photo sent and none on file that waits or is approved), `first_name`, `last_name` (1 to 80 letters, spaces, hyphens and apostrophes) or `date_of_birth` (under 18 or over 100).",
+      "description": "A required argument is missing or malformed. submit_identity and submit_identity_document name the answer in DETAIL: `id_type` (a kind this country does not take), `id_number` (the number does not fit its kind), `issuing_country` (not the two letters of a country), `photo_path` (no photo sent and none on file that waits or is approved), `first_name`, `last_name` (1 to 80 letters, spaces, hyphens and apostrophes) or `date_of_birth` (under 18 or over 100).",
       "client_action": "Treat as an app bug: log with the request id; show a generic retry message. On the ID form, mark the answer DETAIL names."
     },
     {
@@ -368,7 +368,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Wrong input for the KYC step or an illegal step transition. For an ID: the number on file is approved and another one was sent, or the same one with another name or birth date, or the number and the photo are both approved already.",
+      "description": "Wrong input for the KYC step or an illegal step transition. For an ID: the number on file is approved and another one was sent, or the same one as another kind of ID, with another name or with another birth date, or the number and the photo are both approved already.",
       "client_action": "Reload the KYC profile; the screen is stale."
     },
     {

@@ -1,12 +1,13 @@
--- The officer's side of the provider's ID (migrations 20261230210200 to 20261230210500, ADR-0070):
+-- The officer's side of the provider's ID (migrations 20261230210200 to 20261230210600, ADR-0070):
 -- a person's own profile says which ID is on file, the officer sees the whole ID on one page even
 -- when one half is decided, an approval can be taken back, and what was decided is listed for 90
 -- days. What an approval taken back does to somebody at work is held against what a document that
--- ran out does, because it is meant to be the same. At the end, the kinds of ID Nigeria takes.
+-- ran out does, because it is meant to be the same. At the end, the kinds of ID Nigeria and Rwanda
+-- take.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(116);
+SELECT plan(120);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1870000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -154,6 +155,7 @@ CREATE FUNCTION pg_temp.whole_id(p_number_status text, p_photo_status text) RETU
 LANGUAGE sql AS $fn$
   SELECT jsonb_build_object(
     'id_type', 'nin', 'id_number', '18700000001', 'issuing_country', 'NG',
+    'issuing_country_given', false, 'number_on_another_account', false,
     'first_name', 'Ada', 'last_name', 'Nwosu', 'date_of_birth', '1992-03-04',
     'number', jsonb_build_object('step_id', pg_temp.step(1, 'government_id'),
       'status', p_number_status, 'reason_key', NULL, 'submitted_at', now(),
@@ -207,14 +209,16 @@ SELECT is(cardinality(pg_temp.opened(1)), 6, 'and none of them left a line that 
 -- Half an ID, and one without a name.
 SELECT is((pg_temp.page(20, pg_temp.step(2, 'government_id'))::jsonb)
           - ARRAY['number', 'issuing_country'],
-  '{"id_type": "drivers_licence", "id_number": "ABC187002", "first_name": null, "last_name": null,
+  '{"id_type": "drivers_licence", "id_number": "ABC187002", "issuing_country_given": false,
+    "number_on_another_account": false, "first_name": null, "last_name": null,
     "date_of_birth": null, "photo": null}'::jsonb,
   'a number without a photo and without a name says so');
 SELECT is(pg_temp.opened(2), ARRAY['payload:government_id'],
   'and no name is written down as opened where there is none');
 SELECT is((pg_temp.page(20, pg_temp.step(3, 'id_document_capture'))::jsonb) - 'photo',
-  '{"id_type": null, "id_number": null, "issuing_country": null, "first_name": null,
-    "last_name": null, "date_of_birth": null, "number": null}'::jsonb,
+  '{"id_type": null, "id_number": null, "issuing_country": null, "issuing_country_given": null,
+    "number_on_another_account": false, "first_name": null, "last_name": null,
+    "date_of_birth": null, "number": null}'::jsonb,
   'a photo without a number has a page as well');
 SELECT is(pg_temp.page(20, pg_temp.step(3, 'id_document_capture'))::jsonb #>> '{photo,upload_refs,0}',
   pg_temp.uid(3) || '/front.jpg', 'with the photo');
@@ -239,12 +243,36 @@ VALUES (pg_temp.uid(4), 'vehicle_documents', 'in_review', '{}', now());
 SELECT is(pg_temp.page(20, pg_temp.step(4, 'vehicle_documents')), NULL,
   'a step that is no ID answers what it did');
 
+-- One passport number, issued by two countries.
+SELECT is((
+  SELECT array_agg(pg_temp.call(v.who, format(
+           $$SELECT public.submit_identity(p_idempotency_key => %L, p_id_type => %L,
+               p_id_number => 'B1870008', p_photo_path => %L, p_first_name => 'Efe',
+               p_last_name => 'Ali', p_date_of_birth => '1988-08-08',
+               p_issuing_country => %L) ->> 'issuing_country'$$,
+           'key-187-issued-to-' || v.who, v.kind, pg_temp.uid(v.who) || '/front.jpg', v.country))
+         ORDER BY v.who)
+  FROM (VALUES (8, 'passport', 'NG'), (9, 'passport', 'GH'), (17, 'drivers_licence', 'GH'))
+       AS v(who, kind, country)), ARRAY['NG', 'GH', 'GH'],
+  'two people send one passport number, each from another country, and one has it on a licence');
+SELECT is((
+  SELECT array_agg(concat_ws(' ', p ->> 'issuing_country', p ->> 'issuing_country_given',
+                             p ->> 'number_on_another_account') ORDER BY v.who)
+  FROM (VALUES (8, 'government_id'), (9, 'id_document_capture'), (17, 'government_id'))
+       AS v(who, kind)
+  CROSS JOIN LATERAL (SELECT pg_temp.page(20, pg_temp.step(v.who, v.kind))::jsonb) t(p)),
+  ARRAY['NG true true', 'GH true true', 'GH true false'],
+  'the officer sees the country each one named, and that the passport number is there twice');
+
 -- ---------------------------------------------------------------------------
 -- Taking an approval back: who may not, and what cannot be.
 -- ---------------------------------------------------------------------------
 SELECT is(pg_temp.decide(20, 'one-photo', 1, 'id_document_capture', 'approved'), 'verified',
   'person 1 is approved whole');
 SELECT is(pg_temp.standing(1), 'verified / approved', 'and is a verified provider');
+SELECT is((SELECT count(*)::int FROM kyc.kyc_steps s
+           WHERE s.user_id = pg_temp.uid(1) AND s.expires_at IS NOT NULL), 0,
+  'whose approval has no end that nobody decided on');
 SELECT is(pg_temp.page(20, pg_temp.step(1, 'government_id'))::jsonb,
   pg_temp.whole_id('verified', 'verified'), 'whose ID can still be opened, decided or not');
 SELECT ok(NOT has_function_privilege('anon', 'public.reopen_kyc_step(text,uuid,text)', 'EXECUTE')
@@ -531,8 +559,13 @@ SELECT is(pg_temp.call(1, $$SELECT count(*)::text FROM public.kyc_decided_steps(
   'ERR_PERMISSION_DENIED', 'nor does anybody who is not staff');
 
 -- ---------------------------------------------------------------------------
--- Nigeria takes three kinds of ID. What is on file under the two that left goes on.
+-- Rwanda takes five kinds of ID and Nigeria three. What is on file under the two that left
+-- Nigeria's list goes on.
 -- ---------------------------------------------------------------------------
+SELECT is(pg_temp.call(11, $$SELECT public.get_bootstrap('RW', 'android')
+                             #>> '{country_pack,client,accepted_id_types}'$$),
+  '["national_id", "passport", "drivers_licence", "resident_id", "refugee_id"]',
+  'in Rwanda the apps are given five kinds of ID, in this order');
 CREATE FUNCTION pg_temp.nigeria_takes(p_kinds jsonb) RETURNS void LANGUAGE sql AS $fn$
   UPDATE public.countries SET config = jsonb_set(config, '{client,accepted_id_types}', p_kinds)
   WHERE code = 'NG';
@@ -541,7 +574,7 @@ CREATE TEMP TABLE kinds AS
 SELECT config #> '{client,accepted_id_types}' AS now_taken FROM public.countries WHERE code = 'NG';
 SELECT is(pg_temp.call(13, $$SELECT public.get_bootstrap('NG', 'android')
                              #>> '{country_pack,client,accepted_id_types}'$$),
-  '["nin", "passport", "drivers_licence"]', 'the apps are given three kinds of ID, in this order');
+  '["nin", "passport", "drivers_licence"]', 'and in Nigeria three');
 SELECT pg_temp.nigeria_takes('["nin", "bvn", "voters_card", "drivers_licence", "passport"]');
 SELECT ok(pg_temp.call(14,
   $$SELECT public.submit_identity_document('key-187-bvn-before01', 'bvn', '22300000187')$$)

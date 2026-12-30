@@ -1,4 +1,4 @@
--- The provider's ID in one form (ADR-0070), part 4: an approval can be taken back, and what was
+-- The provider's ID in one form (ADR-0070), part 5: an approval can be taken back, and what was
 -- decided can be found again.
 --
 -- `decide_kyc_step` takes a step that waits and nothing else. `reopen_kyc_step` takes an approved

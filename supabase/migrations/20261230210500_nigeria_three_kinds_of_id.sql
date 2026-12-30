@@ -1,4 +1,4 @@
--- The provider's ID in one form (ADR-0070), part 6: the kinds of ID Nigeria takes.
+-- The provider's ID in one form (ADR-0070), part 7: the kinds of ID Nigeria takes.
 --
 -- The owner, 2026-12-30: the National Identification Number, the international passport and the
 -- driver's licence, in this order. The BVN and the voter's card leave the list.

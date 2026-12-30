@@ -7,7 +7,7 @@
 -- takes all of it off file, and nobody reads one without the other being written down.
 --
 -- The apps ask only while `kyc.id_details` is on. It starts off, and while it is off nothing that
--- is sent for these answers is kept (`submit_identity`, in the next migration).
+-- is sent for these answers is kept (`submit_identity`, 20261230210100).
 
 ALTER TABLE kyc.identity_documents
   ADD COLUMN first_name_ciphertext    bytea,

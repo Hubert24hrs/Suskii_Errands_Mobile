@@ -1,4 +1,4 @@
--- The provider's ID in one form (ADR-0070), part 2: one call for the whole form.
+-- The provider's ID in one form (ADR-0070), part 3: one call for the whole form.
 --
 -- The number of an ID and the photo of it are two steps, sent by two functions. Between the two
 -- calls a person could stop, and a number without its photo is something no officer can check
@@ -13,10 +13,16 @@
 -- 1. The rules, once.
 -- ---------------------------------------------------------------------------
 
--- The kind and the number as they will be kept. DETAIL names the answer that is wrong, which
--- somebody who has just filled in a whole form needs to know.
-CREATE FUNCTION private.check_id_number(p_user uuid, p_id_type text, p_id_number text)
-RETURNS TABLE (country char(2), id_type text, id_number text, number_index bytea)
+-- The kind, the number and the country, as they will be kept. DETAIL names the answer that is
+-- wrong, which somebody who has just filled in a whole form needs to know.
+--
+-- `country` is the account's own. `issuing_country` is the one the person named for a passport or
+-- a driver's licence, which may be another country's, and NULL where none was named. Every other ID
+-- is taken as the account's own country's, whatever was sent.
+CREATE FUNCTION private.check_id_number(
+  p_user uuid, p_id_type text, p_id_number text, p_issuing_country text DEFAULT NULL)
+RETURNS TABLE (
+  country char(2), id_type text, id_number text, number_index bytea, issuing_country char(2))
 LANGUAGE plpgsql STABLE
 SET search_path = ''
 AS $$
@@ -29,14 +35,20 @@ BEGIN
   IF id_type IS NULL THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'id_type';
   END IF;
+  IF id_type IN ('passport', 'drivers_licence') AND btrim(p_issuing_country) <> '' THEN
+    issuing_country := private.iso_country_code(p_issuing_country);
+    IF issuing_country IS NULL THEN
+      RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'issuing_country';
+    END IF;
+  END IF;
   id_number := private.normalise_identifier(p_id_number);
-  IF NOT private.identity_number_fits(country, id_type, id_number) THEN
+  IF NOT private.identity_number_fits(coalesce(issuing_country, country), id_type, id_number) THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'id_number';
   END IF;
   number_index := private.blind_index('identity_number', id_number);
   RETURN NEXT;
 END $$;
-REVOKE ALL ON FUNCTION private.check_id_number(uuid, text, text)
+REVOKE ALL ON FUNCTION private.check_id_number(uuid, text, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- Every upload must sit in the person's own folder, `kyc-docs/<user_id>/<file>`, and be there.
@@ -114,32 +126,48 @@ REVOKE ALL ON FUNCTION private.lock_id_steps(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- The number half, from the 20261222120400 definition of `submit_identity_document`. New: the
--- name and the birth date beside the number, all three or none. Without them, what is on file for
--- the same number stays, and another number starts with none.
+-- issuing country, the kinds that share a register, and the name and the birth date beside the
+-- number, all three or none. What is not given does not change what is on file for the same
+-- number; another number starts with none of it.
 CREATE FUNCTION private.store_id_number(
   p_user uuid, p_country char(2), p_id_type text, p_id_number text, p_number_index bytea,
-  p_first_name text DEFAULT NULL, p_last_name text DEFAULT NULL,
-  p_date_of_birth date DEFAULT NULL)
+  p_issuing_country char(2) DEFAULT NULL, p_first_name text DEFAULT NULL,
+  p_last_name text DEFAULT NULL, p_date_of_birth date DEFAULT NULL)
 RETURNS uuid
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 DECLARE
   v_approved boolean;
+  v_named    boolean := p_issuing_country IS NOT NULL;
+  v_issuer   char(2) := coalesce(p_issuing_country, p_country);
   v_told     boolean := num_nulls(p_first_name, p_last_name, p_date_of_birth) = 0;
   v_doc      kyc.identity_documents%ROWTYPE;
   v_same     boolean;
-  v_differs  boolean := false;
+  v_renamed  boolean := false;
+  v_changed  boolean;
   v_place    text;
   v_moved    integer;
 BEGIN
   SELECT s.number_status = 'verified' INTO v_approved FROM private.lock_id_steps(p_user) s;
+  -- Two accounts sending one number at the same moment take turns, so the second finds the first.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('id_number:' || encode(p_number_index, 'hex'), 0));
 
   -- One identity, one account. The index tells us two submissions match without anything here
-  -- reading either number.
-  SELECT * INTO v_doc FROM kyc.identity_documents d
-  WHERE d.issuing_country = p_country AND d.id_type = p_id_type
-    AND d.id_number_blind_index = p_number_index;
+  -- reading either number. Where only one of the two names a country, the countries of the two
+  -- accounts count, as they did for everybody before there was a country to name.
+  SELECT d.* INTO v_doc
+  FROM kyc.identity_documents d
+  WHERE d.id_number_blind_index = p_number_index
+    AND d.register = private.id_register(v_issuer, p_id_type)
+    AND (d.issuing_country = v_issuer
+         OR (v_named AND NOT d.issuing_country_given AND d.issuing_country = p_country)
+         OR (NOT v_named AND d.issuing_country_given AND EXISTS (
+               SELECT 1 FROM public.profiles p
+               WHERE p.user_id = d.user_id AND p.country_code = p_country)))
+  ORDER BY d.user_id = p_user DESC
+  LIMIT 1;
   v_same := v_doc.id IS NOT NULL;
   IF v_same AND v_doc.user_id <> p_user THEN
     RAISE EXCEPTION 'ERR_IDENTITY_ALREADY_REGISTERED' USING ERRCODE = 'P0001';
@@ -150,7 +178,7 @@ BEGIN
   v_place := 'identity_document:' || v_doc.id;
 
   IF v_same AND v_told THEN
-    v_differs := (private.open('identity_details', v_doc.first_name_ciphertext,
+    v_renamed := (private.open('identity_details', v_doc.first_name_ciphertext,
                                v_place || ':first_name'),
                   private.open('identity_details', v_doc.last_name_ciphertext,
                                v_place || ':last_name'),
@@ -161,30 +189,41 @@ BEGIN
 
   -- An approved number is the one this account stands on, and its holder cannot swap it: the swap
   -- would free it for a second account, which is the way round a suspension. Nor can they change
-  -- the name and the birth date it was approved with. Where it was approved without them, they
-  -- stay off file: no officer would be asked to look at them.
+  -- the kind, the name or the birth date it was approved with. What it was approved without, a
+  -- name or an issuing country, stays off file: no officer would be asked to look at it.
   IF v_approved
-     AND (NOT v_same OR (v_differs AND v_doc.first_name_ciphertext IS NOT NULL)) THEN
+     AND (NOT v_same OR v_doc.id_type <> p_id_type
+          OR (v_renamed AND v_doc.first_name_ciphertext IS NOT NULL)) THEN
     RAISE EXCEPTION 'ERR_KYC_STEP_INVALID' USING ERRCODE = 'P0001';
   END IF;
   v_told := v_told AND NOT v_approved;
+  -- The same number, and something else about it that the officer may have read already.
+  v_changed := NOT v_approved
+               AND (v_renamed OR v_doc.id_type <> p_id_type
+                    OR (v_named AND v_doc.issuing_country <> v_issuer));
 
-  IF NOT v_same THEN
-    BEGIN
+  BEGIN
+    IF NOT v_same THEN
       INSERT INTO kyc.identity_documents (id, user_id, id_type, id_number_ciphertext,
-                                          id_number_blind_index, issuing_country)
+                                          id_number_blind_index, issuing_country,
+                                          issuing_country_given)
       VALUES (v_doc.id, p_user, p_id_type,
-              private.seal('identity_number', p_id_number, v_place), p_number_index, p_country);
-    EXCEPTION WHEN unique_violation THEN
-      -- Somebody else registered the same number between the look and the write.
-      RAISE EXCEPTION 'ERR_IDENTITY_ALREADY_REGISTERED' USING ERRCODE = 'P0001';
-    END;
-  ELSE
-    -- The same person sending the same number again re-seals it under the current key version.
-    UPDATE kyc.identity_documents d
-    SET id_number_ciphertext = private.seal('identity_number', p_id_number, v_place)
-    WHERE d.id = v_doc.id;
-  END IF;
+              private.seal('identity_number', p_id_number, v_place), p_number_index, v_issuer,
+              v_named);
+    ELSE
+      -- The same person sending the same number again re-seals it under the current key version.
+      UPDATE kyc.identity_documents d
+      SET id_number_ciphertext = private.seal('identity_number', p_id_number, v_place),
+          id_type = p_id_type,
+          issuing_country = CASE WHEN v_named AND NOT v_approved
+                                 THEN v_issuer ELSE d.issuing_country END,
+          issuing_country_given = d.issuing_country_given OR (v_named AND NOT v_approved)
+      WHERE d.id = v_doc.id;
+    END IF;
+  EXCEPTION WHEN unique_violation THEN
+    -- Somebody else's, under the country that was named just now.
+    RAISE EXCEPTION 'ERR_IDENTITY_ALREADY_REGISTERED' USING ERRCODE = 'P0001';
+  END;
   IF v_told THEN
     UPDATE kyc.identity_documents d
     SET first_name_ciphertext = private.seal('identity_details', p_first_name,
@@ -201,8 +240,8 @@ BEGIN
   DELETE FROM kyc.identity_documents d WHERE d.user_id = p_user AND d.id <> v_doc.id;
 
   -- The verdict is an officer's until a vendor's lookup can give one (CR-20260923-09). The same
-  -- answers sent again change nothing that is already waiting or already approved. Another name
-  -- for a number that waits does: the officer may have read the old one.
+  -- answers sent again change nothing that is already waiting or already approved. Other ones for
+  -- a number that waits do.
   INSERT INTO kyc.kyc_steps (user_id, kind, status, upload_refs, attempt_count, submitted_at)
   VALUES (p_user, 'government_id', 'in_review', '{}'::text[], 1, now())
   ON CONFLICT (user_id, kind) DO UPDATE
@@ -212,7 +251,7 @@ BEGIN
       reviewer_id = NULL,
       reviewed_at = NULL,
       submitted_at = now()
-  WHERE NOT (v_same AND NOT (v_told AND v_differs)
+  WHERE NOT (v_same AND NOT v_changed
              AND kyc.kyc_steps.status IN ('in_review', 'verified'));
   GET DIAGNOSTICS v_moved = ROW_COUNT;
   IF v_moved > 0 THEN
@@ -221,7 +260,8 @@ BEGIN
   END IF;
   RETURN v_doc.id;
 END $$;
-REVOKE ALL ON FUNCTION private.store_id_number(uuid, char, text, text, bytea, text, text, date)
+REVOKE ALL ON FUNCTION private.store_id_number(
+  uuid, char, text, text, bytea, char, text, text, date)
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- A step made of files, from the 20261222120330 definition of `submit_kyc_step`.
@@ -355,24 +395,29 @@ END $$;
 -- 3. The whole form.
 -- ---------------------------------------------------------------------------
 
--- `p_photo_path` may be NULL when a photo is already waiting or approved, and that photo stays: an
--- officer can refuse the number alone, and a number goes off file with the name and the birth date
--- beside it, so the person sends those again and no picture.
+-- Every kind of ID needs its photo. `p_photo_path` may be missing only when a photo is already
+-- waiting or approved, and that photo stays: an officer can refuse the number alone, and a number
+-- goes off file with the name and the birth date beside it, so the person sends those again and no
+-- picture. The argument has a default so that a kind can go without a photo one day, should a
+-- country's rules ask for that, without a new version of the app.
 --
 -- What is approved stays. Another number over an approved one is refused, and so is a form for an
 -- ID that is approved whole. While the number is not approved, a new photo replaces the one on
 -- file even if that one was approved: another ID comes with its own photo.
 --
--- Answers what was taken and never repeats it:
---   {"document_id", "id_type", "number_status", "photo_status"}
+-- `p_issuing_country` is two letters and counts for a passport and a driver's licence only.
+--
+-- Answers what is on file now and never the number, the name or the birth date:
+--   {"document_id", "id_type", "issuing_country", "number_status", "photo_status"}
 CREATE FUNCTION public.submit_identity(
   p_idempotency_key text,
   p_id_type text,
   p_id_number text,
-  p_photo_path text,
+  p_photo_path text DEFAULT NULL,
   p_first_name text DEFAULT NULL,
   p_last_name text DEFAULT NULL,
-  p_date_of_birth date DEFAULT NULL
+  p_date_of_birth date DEFAULT NULL,
+  p_issuing_country text DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -391,7 +436,8 @@ DECLARE
   v_id         uuid;
   v_answer     jsonb;
 BEGIN
-  SELECT * INTO v_number FROM private.check_id_number(v_uid, p_id_type, p_id_number);
+  SELECT * INTO v_number
+  FROM private.check_id_number(v_uid, p_id_type, p_id_number, p_issuing_country);
 
   -- The record of a request keeps no name and no date, only a keyed fingerprint of them. It is
   -- made of what was sent and not of what is asked, so a retry is still a retry when the switch
@@ -400,6 +446,7 @@ BEGIN
     jsonb_build_object(
       'id_type', v_number.id_type,
       'blind_index', encode(v_number.number_index, 'hex'),
+      'issuing_country', v_number.issuing_country,
       'photo_path', p_photo_path,
       'details', encode(private.blind_index('identity_details',
         jsonb_build_array(p_first_name, p_last_name, p_date_of_birth)::text), 'hex')));
@@ -426,7 +473,8 @@ BEGIN
   END IF;
 
   v_id := private.store_id_number(v_uid, v_number.country, v_number.id_type, v_number.id_number,
-                                  v_number.number_index, v_first, v_last, v_born);
+                                  v_number.number_index, v_number.issuing_country, v_first, v_last,
+                                  v_born);
   -- The photo that is on file and good, sent again, stays as it is.
   IF p_photo_path IS NOT NULL
      AND NOT (v_photo_good AND p_photo_path = ANY (v_steps.photo_refs)) THEN
@@ -438,12 +486,14 @@ BEGIN
   v_answer := jsonb_build_object(
     'document_id', v_id,
     'id_type', v_number.id_type,
+    'issuing_country', (SELECT d.issuing_country FROM kyc.identity_documents d
+                        WHERE d.id = v_id),
     'number_status', v_steps.number_status,
     'photo_status', v_steps.photo_status);
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key, v_answer);
   RETURN v_answer;
 END $$;
-REVOKE ALL ON FUNCTION public.submit_identity(text, text, text, text, text, text, date)
+REVOKE ALL ON FUNCTION public.submit_identity(text, text, text, text, text, text, date, text)
   FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.submit_identity(text, text, text, text, text, text, date)
+GRANT EXECUTE ON FUNCTION public.submit_identity(text, text, text, text, text, text, date, text)
   TO authenticated;

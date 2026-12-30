@@ -1,10 +1,11 @@
--- The provider's ID in one form (ADR-0070), part 5: the officer sees the whole ID on one page.
+-- The provider's ID in one form (ADR-0070), part 6: the officer sees the whole ID on one page.
 --
 -- The number and the photo of an ID are two steps, and an officer holds one against the other. The
 -- number could be opened from its own step only, which leaves the officer's list once it is
 -- decided: with the number approved first, the photo was judged without it. Both steps now answer
--- with everything that is on file about that person's ID: the kind and the number, the name and
--- the birth date where they were asked for, and how each of the two halves stands.
+-- with everything that is on file about that person's ID: the kind, the number and the country
+-- that issued it, the name and the birth date where they were asked for, and how each of the two
+-- halves stands.
 
 -- One row for each thing that is opened, written before it is answered.
 CREATE FUNCTION private.record_payload_access(
@@ -25,6 +26,10 @@ REVOKE ALL ON FUNCTION private.record_payload_access(uuid, uuid, text, text)
 
 -- Replaced whole. Otherwise the 20261220160000 definition. New, for the two steps of an ID and for
 -- no other:
+--   * `issuing_country_given`: false where nobody was asked, and `issuing_country` is then only the
+--     country of the account;
+--   * `number_on_another_account`: the same kind and number is on file for another account under
+--     another country, for the officer to compare with the photo;
 --   * `first_name`, `last_name` and `date_of_birth`, NULL where they were not asked for;
 --   * `number` and `photo`, each {"step_id", "status", "reason_key", "submitted_at",
 --     "reviewed_at"} and for the photo its files as well, or NULL where that half was never sent;
@@ -88,6 +93,11 @@ BEGIN
       'id_type', v_doc.id_type,
       'id_number', private.open('identity_number', v_doc.id_number_ciphertext, v_place),
       'issuing_country', v_doc.issuing_country,
+      'issuing_country_given', v_doc.issuing_country_given,
+      'number_on_another_account', EXISTS (
+        SELECT 1 FROM kyc.identity_documents o
+        WHERE o.id_number_blind_index = v_doc.id_number_blind_index
+          AND o.register = v_doc.register AND o.user_id <> v_doc.user_id),
       'first_name', private.open('identity_details', v_doc.first_name_ciphertext,
                                  v_place || ':first_name'),
       'last_name', private.open('identity_details', v_doc.last_name_ciphertext,

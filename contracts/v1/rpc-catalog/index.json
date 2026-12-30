@@ -20100,7 +20100,7 @@
     {
       "name": "submit_identity",
       "schema": "public",
-      "signature": "public.submit_identity(text, text, text, text, text, text, date)",
+      "signature": "public.submit_identity(text, text, text, text, text, text, date, text)",
       "arguments": [
         {
           "name": "p_idempotency_key",
@@ -20132,7 +20132,8 @@
           "schema": {
             "type": "string"
           },
-          "optional": false
+          "optional": true,
+          "default": "NULL"
         },
         {
           "name": "p_first_name",
@@ -20158,6 +20159,15 @@
           "schema": {
             "type": "string",
             "format": "date"
+          },
+          "optional": true,
+          "default": "NULL"
+        },
+        {
+          "name": "p_issuing_country",
+          "sql_type": "text",
+          "schema": {
+            "type": "string"
           },
           "optional": true,
           "default": "NULL"
