@@ -10,6 +10,7 @@ export 'src/mock/mock_behavior.dart';
 export 'src/mock/mock_repositories.dart';
 export 'src/mock/mock_subscription_store.dart';
 export 'src/mock/server_sim.dart';
+export 'src/supabase/session_clock.dart';
 export 'src/supabase/supabase_auth_repository.dart';
 export 'src/supabase/supabase_bootstrap_repository.dart';
 export 'src/supabase/supabase_catalog_repository.dart';

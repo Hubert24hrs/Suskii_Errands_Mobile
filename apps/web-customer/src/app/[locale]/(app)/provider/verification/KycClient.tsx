@@ -10,7 +10,14 @@ import { newIdempotencyKey } from '@/lib/idempotency';
 import { idTypeLabel } from '@/lib/idTypes';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import { idTypesFor } from '@/mocks/types';
-import type { KycStep, KycStepInput, KycStepKind, KycStepStatus, PayoutAccountResult } from '@/mocks/types';
+import type {
+  KycStep,
+  KycStepInput,
+  KycStepKind,
+  KycStepStatus,
+  PayoutAccountResult,
+  ProviderKycProfile,
+} from '@/mocks/types';
 import { PhoneNumberField, usePhoneNumber } from '@/components/PhoneNumberField';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
@@ -49,6 +56,20 @@ function tone(status: KycStepStatus) {
   }
 }
 
+const WAITS_FOR_THE_PERSON: readonly KycStepStatus[] = ['not_started', 'consent_pending', 'rejected', 'expired'];
+
+/** The first step that still waits for the person; undefined once staff have everything. A number
+ * without its photo reads "in progress": what is missing is the photo, not the number. */
+function nextToSend(profile: ProviderKycProfile): KycStep | undefined {
+  return profile.steps.find((s) => s.required && WAITS_FOR_THE_PERSON.includes(s.status));
+}
+
+/** Why staff turned a step down, in the app's words. A reason this version does not know still gets some. */
+function refusalText(t: Dictionary['provider']['kyc'], step: KycStep): string {
+  const reasons: Record<string, string> = t.refused;
+  return reasons[step.rejectionReasonKey ?? ''] ?? t.refused.kycRejectOther;
+}
+
 export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider.kyc;
   const queryClient = useQueryClient();
@@ -57,6 +78,7 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
   const reviewKey = useRef<string>(undefined);
+  const next = profile.data && nextToSend(profile.data);
   // From onboarding at sign up: the documents can wait (owner brief 2026-12-01).
   const [firstRun, setFirstRun] = useState(false);
   useEffect(() => setFirstRun(new URLSearchParams(window.location.search).get('firstRun') === '1'), []);
@@ -120,21 +142,37 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
                     ) : null}
                   </div>
                 </div>
+                {step.status === 'rejected' ? (
+                  <p data-testid={`kyc-refused-${step.kind}`} className="text-body-medium text-error dark:text-error-dark">
+                    {refusalText(t, step)}
+                  </p>
+                ) : null}
                 {open === step.kind ? (
                   <StepForm
                     step={step}
                     dict={dict}
-                    onDone={() => {
-                      setOpen(undefined);
+                    onDone={(sent) => {
+                      // On to the next one still missing: people typed the ID number, saw it
+                      // listed and left, and nobody can check a number without the photo.
+                      const following = nextToSend(sent)?.kind;
+                      setOpen(following === step.kind ? undefined : following);
                       setNotice({ text: t.saved, tone: 'success' });
-                      void queryClient.invalidateQueries({ queryKey: ['provider', 'kyc'] });
+                      queryClient.setQueryData(['provider', 'kyc'], sent);
                     }}
                   />
                 ) : null}
               </li>
             ))}
           </ul>
-          {profile.data.overallStatus !== 'verified' && profile.data.overallStatus !== 'in_review' ? (
+          {next ? (
+            open === next.kind ? null : (
+              <div>
+                <button type="button" data-testid="kyc-next" onClick={() => setOpen(next.kind)} className={btnPrimary}>
+                  {t.next.replace('{step}', t.steps[next.kind])}
+                </button>
+              </div>
+            )
+          ) : profile.data.overallStatus !== 'verified' && profile.data.overallStatus !== 'in_review' ? (
             <div>
               <button type="button" data-testid="kyc-submit-review" disabled={busy} onClick={() => void submitForReview()} className={btnPrimary}>
                 {t.submit}
@@ -182,7 +220,15 @@ function FileField({ label, onFile }: { label: string; onFile: (file: File | und
   );
 }
 
-function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onDone: () => void }) {
+function StepForm({
+  step,
+  dict,
+  onDone,
+}: {
+  step: KycStep;
+  dict: Dictionary;
+  onDone: (sent: ProviderKycProfile) => void;
+}) {
   const t = dict.provider.kyc;
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
   const [values, setValues] = useState<Record<string, string>>({});
@@ -202,10 +248,17 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
   const idType = idTypes.includes(v('idType')) ? v('idType') : idTypes[0];
   // A photo of a document is re-encoded first, so the camera's location and the rest of its
   // metadata never reach storage; a PDF goes as it is.
+  // Sent once: after an answer that got lost the next press repeats the same request, and with a
+  // second copy of the file the server would refuse that.
+  const uploaded = useRef(new Map<File, string>());
   const upload = async (original: File) => {
+    const before = uploaded.current.get(original);
+    if (before) return before;
     const file = await prepareDocumentForUpload(original);
     if (!bucketAccepts('kyc-docs', file)) throw new FileNotAccepted();
-    return mediaUploadRepository.upload({ bucket: 'kyc-docs', file });
+    const path = await mediaUploadRepository.upload({ bucket: 'kyc-docs', file });
+    uploaded.current.set(original, path);
+    return path;
   };
 
   async function build(): Promise<KycStepInput | undefined> {
@@ -269,11 +322,11 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
         setNotice({ text: dict.errors.ERR_INVALID_ARGUMENT, tone: 'error' });
         return;
       }
-      const forInput = JSON.stringify({ ...input, uploadRef: undefined });
+      const forInput = JSON.stringify(input);
       if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
-      await providerKycRepository.submitStep(input, key.current.key);
+      const sent = await providerKycRepository.submitStep(input, key.current.key);
       key.current = undefined;
-      onDone();
+      onDone(sent);
     } catch (error) {
       setNotice({ text: error instanceof FileNotAccepted ? t.fileType : errorText(dict, error), tone: 'error' });
     } finally {

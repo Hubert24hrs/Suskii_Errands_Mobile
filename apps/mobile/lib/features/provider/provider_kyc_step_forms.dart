@@ -14,7 +14,8 @@ import '../../app/providers.dart';
 
 /// Per-step KYC form, shown in a modal sheet from the checklist. Builds the
 /// typed input for [kind] and submits via the KYC repository — the mock
-/// "server" validates and moves the step to in-review (or rejects it).
+/// "server" validates and moves the step to in-review (or rejects it). Once
+/// the step is sent the sheet answers with how everything stands then.
 class KycStepForm extends ConsumerStatefulWidget {
   const KycStepForm({required this.kind, super.key});
 
@@ -139,11 +140,11 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
       _error = null;
     });
     try {
-      await ref
+      final profile = await ref
           .read(providerKycRepositoryProvider)
           .submitStep(widget.kind, input, idempotencyKey: _submitKey.of(input));
       _submitKey.done();
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).pop(profile);
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -454,6 +455,7 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   Widget _idCaptureFields(AppLocalizations l10n) {
     return _CaptureTile(
       captured: _idUploadRef != null,
+      uploading: _uploading,
       onCapture: _uploading
           ? null
           : () => _capture((path) => _idUploadRef = path),
@@ -496,6 +498,7 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
         const SizedBox(height: SSpacing.lg),
         _CaptureTile(
           captured: _policeUploadRef != null,
+          uploading: _uploading,
           onCapture: _uploading
               ? null
               : () => _capture((path) => _policeUploadRef = path),
@@ -711,11 +714,13 @@ class _CaptureTile extends StatelessWidget {
   const _CaptureTile({
     required this.captured,
     required this.onCapture,
+    this.uploading = false,
     this.label,
   });
 
   final String? label;
   final bool captured;
+  final bool uploading;
   final VoidCallback? onCapture;
 
   @override
@@ -725,12 +730,24 @@ class _CaptureTile extends StatelessWidget {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       onTap: captured ? null : onCapture,
-      leading: Icon(
-        captured ? Icons.check_circle_outline : Icons.document_scanner_outlined,
-        color: captured ? theme.colorScheme.primary : null,
-      ),
+      leading: uploading
+          ? const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              captured
+                  ? Icons.check_circle_outline
+                  : Icons.document_scanner_outlined,
+              color: captured ? theme.colorScheme.primary : null,
+            ),
       title: Text(
-        label ?? (captured ? l10n.kycCaptured : l10n.kycCaptureDocument),
+        label ??
+            (uploading
+                ? l10n.kycUploading
+                : captured
+                ? l10n.kycCaptured
+                : l10n.kycCaptureDocument),
       ),
       trailing: captured || label == null
           ? null

@@ -42,7 +42,7 @@ export class MockMeetAccessRepository extends MockRepo {
       profile: meetV5Mock.hasProfile && this.behavior.meetAgeGiven
         ? {
             id: 'meet-p-ada',
-            status: 'active',
+            status: this.behavior.meetSignUpLeft ? 'draft' : 'active',
             discoverable: meetV5Mock.discoverable,
             paused: meetV5Mock.paused,
             verified: false,
@@ -83,7 +83,7 @@ export class MockMeetProfileRepository extends MockRepo {
       profile: meetV5Mock.hasProfile
         ? {
             id: 'meet-p-ada',
-            status: 'active',
+            status: this.behavior.meetSignUpLeft ? 'pending_review' : 'active',
             discoverable: meetV5Mock.discoverable,
             paused: meetV5Mock.paused,
             verified: false,

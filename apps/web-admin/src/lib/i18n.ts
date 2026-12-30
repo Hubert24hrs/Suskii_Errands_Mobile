@@ -81,6 +81,8 @@ const en = {
     ERR_PAYMENT_NOT_FOUND: 'No funds are held for this job.',
     ERR_COUNTRY_PACK_INCOMPLETE: 'This country pack is incomplete, so it cannot go live yet.',
     ERR_KYC_STEP_INVALID: 'This verification step no longer exists.',
+    ERR_KYC_INCOMPLETE:
+      'The photo of this ID is missing or was refused. You can approve the number once a new photo is here.',
     ERR_DISPUTE_NOT_FOUND: 'This dispute does not exist or is outside your countries.',
     ERR_WITHDRAWAL_NOT_FOUND: 'This withdrawal does not exist or is outside your countries.',
     ERR_INSUFFICIENT_BALANCE:

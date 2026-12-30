@@ -16,6 +16,10 @@ abstract class KycStep with _$KycStep {
     DateTime? submittedAt,
     DateTime? reviewedAt,
     String? rejectionReasonKey,
+
+    /// Whether the person's country asks for it. One filed before the
+    /// country stopped asking is still listed.
+    @Default(true) bool isRequired,
   }) = _KycStep;
 
   factory KycStep.fromJson(Map<String, dynamic> json) =>

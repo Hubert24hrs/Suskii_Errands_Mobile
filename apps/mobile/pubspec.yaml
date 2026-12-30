@@ -65,6 +65,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   geolocator_platform_interface: ^4.4.0
+  http: ^1.6.0
   image_picker_platform_interface: ^2.11.1
 
 flutter:

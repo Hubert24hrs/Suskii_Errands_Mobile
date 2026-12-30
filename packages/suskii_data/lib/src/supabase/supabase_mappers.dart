@@ -1449,6 +1449,7 @@ KycStep kycStepFromProfileRow(Map<String, dynamic> row) => KycStep(
       ? null
       : SupabaseGateway.asTimestamp(row['reviewed_at']),
   rejectionReasonKey: row['rejection_reason_key'] as String?,
+  isRequired: row['required'] != false,
 );
 
 /// The profile's overall status as the server states it (`overall_status`,

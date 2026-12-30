@@ -485,7 +485,7 @@ export class MockMediaUploadRepository extends MockRepo {
   }
 }
 
-const REQUIRED_STEPS: readonly KycStepKind[] = [
+const KYC_STEPS: readonly KycStepKind[] = [
   'government_id',
   'provider_facial',
   'id_document_capture',
@@ -493,9 +493,12 @@ const REQUIRED_STEPS: readonly KycStepKind[] = [
   'address',
   'guarantor',
   'payout_account',
+  'vehicle_documents',
+  'credentials',
 ];
 
-const MOTORIZED = new Set(['motorcycle', 'tricycle', 'car', 'van', 'truck']);
+/** What Nigeria and Rwanda ask for (ADR-0063). */
+const REQUIRED_STEPS = new Set<KycStepKind>(['government_id', 'id_document_capture']);
 
 export class MockProviderKycRepository extends MockRepo {
   constructor(db: MockDatabase, behavior: MockBehavior) {
@@ -512,9 +515,10 @@ export class MockProviderKycRepository extends MockRepo {
       serviceCategoryIds: [],
       serviceAreaIds: [],
       overallStatus: 'not_started',
-      steps: [...REQUIRED_STEPS, 'vehicle_documents', 'credentials'].map((kind) => ({
-        kind: kind as KycStepKind,
+      steps: KYC_STEPS.map((kind) => ({
+        kind,
         status: 'not_started',
+        required: REQUIRED_STEPS.has(kind),
         attemptCount: 0,
       })),
     };
@@ -596,11 +600,9 @@ export class MockProviderKycRepository extends MockRepo {
     await this.gate();
     return this.idempotent('submitKycForReview', idempotencyKey, '', () => {
       const profile = this.profile();
-      const required = [...REQUIRED_STEPS];
-      if (profile.vehicleType && MOTORIZED.has(profile.vehicleType)) required.push('vehicle_documents');
-      const done = (kind: KycStepKind) =>
-        profile.steps.some((s) => s.kind === kind && (s.status === 'in_review' || s.status === 'verified'));
-      if (!required.every(done)) throw new AppError(ErrorCodes.kycIncomplete);
+      if (profile.steps.some((s) => s.required && s.status !== 'in_review' && s.status !== 'verified')) {
+        throw new AppError(ErrorCodes.kycIncomplete);
+      }
       const updated: ProviderKycProfile = {
         ...profile,
         overallStatus: profile.overallStatus === 'verified' ? 'verified' : 'in_review',

@@ -589,6 +589,18 @@ test.describe('customer: Meet on the website', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-30: a member who left the sign-up after the photo read that it was being checked, and
+  // nothing asked for the area that was missing.
+  test('a Meet sign-up that was left is not called "in review"', async ({ page, context }) => {
+    await context.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ meetOn: true, meetSignUpLeft: true })),
+    );
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/meet/account`);
+    await expect(page.getByTestId('meet-account-profile')).toContainText('Not finished');
+    expect(errors).toEqual([]);
+  });
+
   // 2026-12-23: a blocked list that could not be read was shown as an empty one, and a page that could
   // not ask said that Meet was off.
   test('what the Meet account page could not read is said, and read again', async ({ page, context }) => {
@@ -1421,6 +1433,74 @@ test.describe('provider mode', () => {
     await expect(page.getByTestId('kyc-steps')).toBeVisible();
     await go(page, '/en');
     await expect(reminder).toHaveAttribute('href', '/en/provider/verification');
+    expect(errors).toEqual([]);
+  });
+
+  // 2026-12-30: a provider typed the number of their ID, read that it was in review and left. Nobody
+  // can check a number without the photo.
+  test('the number of an ID leads to its photo, and only then to the review', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
+    );
+    await page.goto(`${base}/en/provider/verification`);
+    const next = page.getByTestId('kyc-next');
+    const submit = page.getByTestId('kyc-submit-review');
+    await expect(next).toHaveText('Next: Government ID number');
+    await expect(submit).toHaveCount(0);
+    await next.click();
+    await page.getByTestId('kyc-id-number').fill('12345678901');
+    await page.getByTestId('kyc-save-government_id').click();
+
+    // The photo's form opens by itself; closed again, the button still names it.
+    const photo = page.getByTestId('kyc-form-id_document_capture');
+    await expect(photo).toBeVisible();
+    await expect(page.getByTestId('kyc-form-government_id')).toHaveCount(0);
+    await page.getByTestId('kyc-open-id_document_capture').click();
+    await expect(photo).toHaveCount(0);
+    await expect(submit).toHaveCount(0);
+    await expect(next).toHaveText('Next: Photo of your ID');
+    await next.click();
+    await photo
+      .getByLabel('Upload a photo or PDF')
+      .setInputFiles({ name: 'id.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+    await page.getByTestId('kyc-save-id_document_capture').click();
+
+    await expect(photo).toHaveCount(0);
+    await expect(next).toHaveCount(0);
+    await submit.click();
+    await expect(page.getByText('Submitted for review.')).toBeVisible();
+    await expect(submit).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // A person who is not told why sends the same photo again. On a weak connection the second press
+  // sent a second copy, and the server refused that for good although it had the first.
+  test('a refused photo of an ID says why, and a lost answer does not stand in the way', async ({ page }) => {
+    const keza = { currentUserId: 'user-keza' };
+    const errors = watchErrors(page);
+    await page.addInitScript(
+      (behavior) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(behavior)),
+      keza,
+    );
+    await page.goto(`${base}/en/provider/verification`);
+    const why = page.getByTestId('kyc-refused-id_document_capture');
+    await expect(why).toHaveText('We could not read your document. Upload a clearer photo.');
+    await page.getByTestId('kyc-next').click();
+    const photo = page.getByTestId('kyc-form-id_document_capture');
+    await photo
+      .getByLabel('Upload a photo or PDF')
+      .setInputFiles({ name: 'id.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+
+    const send = page.getByTestId('kyc-save-id_document_capture');
+    await setBehavior(page, { ...keza, answersLost: true });
+    await send.click();
+    await expect(photo.getByText('No connection. Check your network and try again.')).toBeVisible();
+    await setBehavior(page, keza);
+    await send.click();
+    await expect(photo).toHaveCount(0);
+    await expect(why).toHaveCount(0);
+    await expect(page.getByTestId('kyc-submit-review')).toBeVisible();
     expect(errors).toEqual([]);
   });
 

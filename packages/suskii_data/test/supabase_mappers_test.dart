@@ -1412,6 +1412,19 @@ void chatMapperTests() {
     });
   });
 
+  test('a step says whether the country asks for it', () {
+    KycStep read(Map<String, dynamic> more) =>
+        kycStepFromProfileRow(<String, dynamic>{
+          'kind': 'police_clearance',
+          'status': 'expired',
+          ...more,
+        });
+    expect(read({'required': false}).isRequired, isFalse);
+    expect(read({'required': true}).isRequired, isTrue);
+    // A server that does not say lists only what it asks for.
+    expect(read({}).isRequired, isTrue);
+  });
+
   group('kycOverallFromProfileRows', () {
     const steps = <KycStep>[
       KycStep(

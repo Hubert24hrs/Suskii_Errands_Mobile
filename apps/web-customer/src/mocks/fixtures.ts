@@ -1466,6 +1466,7 @@ export class MockDatabase {
     const step = (kind: ProviderKycProfile['steps'][number]['kind'], status: ProviderKycProfile['steps'][number]['status']) => ({
       kind,
       status,
+      required: kind === 'government_id' || kind === 'id_document_capture',
       attemptCount: status === 'not_started' ? 0 : 1,
       submittedAt: status === 'not_started' ? undefined : daysFrom(now, -40),
       reviewedAt: status === 'verified' ? daysFrom(now, -38) : undefined,
@@ -1511,6 +1512,19 @@ export class MockDatabase {
           'credentials',
         ] as const
       ).map((kind) => step(kind, 'not_started')),
+    };
+
+    // Keza applied as a provider, and staff could not read the photo of the ID.
+    this.kycProfiles['user-keza'] = {
+      userId: 'user-keza',
+      kind: 'individual',
+      serviceCategoryIds: ['errands_delivery'],
+      serviceAreaIds: ['kigali'],
+      overallStatus: 'rejected',
+      steps: [
+        step('government_id', 'in_progress'),
+        { ...step('id_document_capture', 'rejected'), rejectionReasonKey: 'kycRejectDocUnreadable' },
+      ],
     };
 
     this.earningsGoals['user-ada'] = { target: ngn(15000000), period: 'weekly', progress: ngn(9200000) };

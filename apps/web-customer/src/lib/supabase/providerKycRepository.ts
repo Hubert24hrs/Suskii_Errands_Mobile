@@ -31,6 +31,7 @@ export function kycStepFromProfileRow(row: Row): KycStep {
   return {
     kind: kycStepKindFromWire(row['kind']),
     status: kycStepStatusFromWire(row['status']),
+    required: row['required'] !== false,
     attemptCount: Number(row['attempt_count'] ?? 0),
     submittedAt: row['submitted_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['submitted_at']),
     reviewedAt: row['reviewed_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['reviewed_at']),
