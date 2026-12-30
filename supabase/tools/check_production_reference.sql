@@ -95,11 +95,13 @@ BEGIN
       (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'NG');
   END IF;
   -- Any valid identification card (the owner, 2026-12-21; 20261221110000, ADR-0063): Rwanda takes
-  -- a driver's licence as Nigeria does. The dev seed sets the pack whole, so only a database built
-  -- from the migrations shows that the migration added it.
+  -- a driver's licence as Nigeria does, and since 20261230210600 the cards of foreign residents and
+  -- of refugees too. The dev seed sets the pack whole, so only a database built from the migrations
+  -- shows that they added them.
   IF (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW')
-       IS DISTINCT FROM '["national_id", "passport", "drivers_licence"]'::jsonb THEN
-    RAISE EXCEPTION 'Rwanda does not accept a national ID, a passport and a driver''s licence: %',
+       IS DISTINCT FROM '["national_id", "passport", "drivers_licence", "resident_id",
+                          "refugee_id"]'::jsonb THEN
+    RAISE EXCEPTION 'Rwanda does not accept its five kinds of ID: %',
       (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW');
   END IF;
 
