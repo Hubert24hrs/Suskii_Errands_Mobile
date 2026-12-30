@@ -71,6 +71,16 @@ Since 2026-12-22 (`20261222120510`) the queue alarm (`health?scope=queues`, RB-0
 Meet report of any kind has waited longer than a day, unless it is escalated. Photos that wait, and
 held words that are not about a child, page nobody.
 
+**Selfies for the blue tick are answered within 24 hours.** Whoever asks for the tick sends a selfie,
+and a person compares it with their photos: console, *Meet selfies*, for a verification officer, a Meet
+moderator or a super admin. Nobody decides their own. The person reads that it is in review, not for
+how long. The dashboard's card *Meet selfies to check* says how many wait and how long the oldest has,
+and the same number stands beside the page in the menu (`20261230200000`). A Meet moderator with no
+other role has no dashboard and starts on the page itself. Once a selfie has waited longer than a day,
+the queue alarm fails, as `meet_selfies`. The card and the alarm count what can be answered: the
+picture is there, and its owner has a Meet profile and is neither suspended nor turned away from Meet.
+So the page can list one more than the card.
+
 **What pages** is the safety alarm (`health?scope=safety`), the same alert as an unacknowledged SOS
 (RB-06). Since 2026-12-22 (`20261222130100`) it fails while any of these counts is above zero:
 
