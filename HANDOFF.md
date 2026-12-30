@@ -8176,3 +8176,15 @@ word it differently, and never wave a real key through.**
   belongs to the same deploy as ADR-0068 and OD-106. The text of the email is in `alarms.tf` and changes only when
   `infra-deploy` runs with its own yes: until then the email does not speak of payments that came in twice, though it
   is sent for them.
+
+**The new logo and its blue (ADR-0069, branch `feat/new-logo`, for version 1.7).** What to know when working on it:
+
+- **One picture, one script.** `python apps/mobile/tool/brand/brand_icons.py` writes every icon, the logo in the app, the
+  marks of the three websites and the emails' picture from the two pictures in `tool/brand/source/`. `--store DIR` writes
+  the icon for Google Play, `--hat` puts the December hat on, `--preview DIR` shows the icon in each launcher's shape.
+- **The public website goes online before the email templates.** They show `https://suskiierrand.com/brand/suskii_email.png`,
+  and a server deploy sends the templates along.
+- **Suskii Meet keeps its own colours**, and so do the drawings of Meet and the pin on the map. Everything else reads the
+  tokens: `colors.dart` and `tokens.json`, never a number in a page.
+- **It waits for 1.6.1.** Nothing of 1.7 goes into `main` before build 40 is cut.
+- Google Play needs the new icon and the new banner in the same release (RB-15), and new screenshots after that.
