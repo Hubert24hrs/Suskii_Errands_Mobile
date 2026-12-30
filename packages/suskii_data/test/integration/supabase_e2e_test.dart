@@ -885,8 +885,8 @@ void main() {
               .status,
           KycStepStatus.inReview,
         );
-        // The typed number is a step of its own. Without a photo of the same ID
-        // an officer has nothing to hold it against, so it waits for the person.
+        // The typed number is a step of its own, and there is no photo of the
+        // ID yet to hold it against: it waits for the person, not for staff.
         expect(
           afterPolice.steps
               .firstWhere((s) => s.kind == KycStepKind.governmentId)
