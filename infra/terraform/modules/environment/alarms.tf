@@ -311,12 +311,17 @@ resource "google_monitoring_alert_policy" "queue_alarm" {
     }
   }
 
+  # As for money: an open incident sends nothing when something else joins it, so it comes again daily.
   alert_strategy {
     auto_close = "3600s"
+    notification_channel_strategy {
+      notification_channel_names = [for c in google_monitoring_notification_channel.email : c.name]
+      renotify_interval          = "86400s"
+    }
   }
 
   documentation {
     mime_type = "text/markdown"
-    content   = "**Something has waited for staff for more than a day.** `GET /functions/v1/health?scope=queues` with the `monitoring` key says what, under `checks`: `tickets` (support tickets nobody has answered), `id_checks` (ID documents and businesses to check), `withdrawals` (to approve), `exports` (copies of personal data to send), `reports` (about people) and `meet_reports`. Each says how many wait (`waiting`), how many have waited too long (`late`) and for how long the oldest has (`oldest_hours`). Open the console's Dashboard: each queue has a card there and opens its page, except the copies of personal data, which RB-01 explains. The oldest first. The alarm clears when nothing is late, and while it is open it cannot page again, so do not leave one behind. Not an outage. Counts only: nobody is named. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+    content   = "**Something has waited for staff for more than a day.** `GET /functions/v1/health?scope=queues` with the `monitoring` key says what, under `checks`: `tickets` (support tickets nobody has answered), `id_checks` (ID documents and businesses to check), `withdrawals` (to approve), `exports` (copies of personal data to send), `reports` (about people) and `meet_reports`. Each says how many wait (`waiting`), how many have waited too long (`late`) and for how long the oldest has (`oldest_hours`). Open the console's Dashboard: each queue has a card there and opens its page, except the copies of personal data, which RB-01 explains. The oldest first. An ID number with no photo of the ID is not counted: it waits for the person, not for staff. The alarm clears when nothing is late. While it is open, something new that is late sends no email of its own: this one is sent again every day, so look at every card each time. Not an outage. Counts only: nobody is named. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
   }
 }

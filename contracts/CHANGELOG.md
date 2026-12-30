@@ -6,6 +6,18 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
+the released app reads all of it.
+- `meet_get_state`: `profile.status` is `draft` for somebody who left the sign-up with a photo and no area. It is
+  stored as `pending_review`, and is reported so until six hours after the last photo, to everybody whom others have
+  met, and to whoever hosts or goes to a meet-up that is still ahead. From `draft` an app leads back to the sign-up.
+- `get_my_kyc_profile` for a provider: `government_id` is `in_progress`, not `in_review`, while the country asks for a
+  photo of the ID and none is in review or verified.
+- `decide_kyc_step` refuses to approve such a number (`ERR_KYC_INCOMPLETE`). It can still be refused.
+- `provider_verification` and `customer_verification` become `in_review` only once every required step is sent, as
+  `submit_kyc_for_review` demands. A step refused and sent again while another is missing makes them `pending`.
+- `health?scope=queues` leaves such a number out of `id_checks`. With the photo it counts from the later of the two.
+
 **MINOR**: an alarm for payments that are not in the books (2026-12-25, `20261225180000`, ADR-0068).
 - `edge-functions.openapi.yaml`: `health?scope=money` has `checks.unbooked_payments` and also fails for it. Only the
   monitoring reads it, no app does.

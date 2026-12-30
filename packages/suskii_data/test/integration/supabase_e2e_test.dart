@@ -885,12 +885,13 @@ void main() {
               .status,
           KycStepStatus.inReview,
         );
-        // The typed number is a step of its own, waiting for an officer.
+        // The typed number is a step of its own, and there is no photo of the
+        // ID yet to hold it against: it waits for the person, not for staff.
         expect(
           afterPolice.steps
               .firstWhere((s) => s.kind == KycStepKind.governmentId)
               .status,
-          KycStepStatus.inReview,
+          KycStepStatus.inProgress,
         );
         // No face check is asked for (ADR-0062), so nothing here waits on a
         // vendor. The photo of the ID has not been sent, and the server says

@@ -79,9 +79,12 @@ SELECT throws_ok(
   '22023', 'ERR_INVALID_ARGUMENT', 'a kind of document nobody offers is refused');
 SELECT ok(public.submit_identity_document('key-pv-id-a-00000000001', 'votersCard', '12345678901')
           IS NOT NULL, 'the applicant types an ID number, as the app names the document');
-SELECT is((SELECT status FROM public.get_my_kyc_profile('provider') WHERE kind = 'government_id'),
+RESET ROLE;
+SELECT is((SELECT s.status FROM kyc.kyc_steps s
+           WHERE s.user_id = 'e3111111-1111-4111-8111-000000000143' AND s.kind = 'government_id'),
   'in_review'::public.kyc_step_status,
   'and the step goes to an officer, where it used to wait for a vendor nobody had contracted');
+SET LOCAL ROLE authenticated;
 SELECT ok(public.submit_identity_document('key-pv-id-a-00000000002', 'voters_card',
             '123-4567-8901') IS NOT NULL,
   'the same number typed with dashes, as the website names the document');

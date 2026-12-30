@@ -69,7 +69,20 @@ Kimi edits **this same working tree at the same time**. Untracked files that are
 
 Phases 0 and 1 produce documents only. Spike code is throwaway: `spike/*` branches, under `spikes/`, never in `apps/`, `supabase/` or `services/`. From Phase 2, `supabase/` holds production code — see `supabase/README.md` for its rules.
 
-## Start here next session (as of 2026-12-25)
+## Start here next session (as of 2026-12-30)
+
+**2026-12-30: the first people on 1.6.0 met three faults that stop somebody for good**
+(`docs/audit/AUDIT-2026-12-22.md`, *What the first people met, 30 December*). (1) **A phone whose clock is an hour or
+more ahead is signed out within two minutes.** The library holds a ticket's end, which is the server's time, against
+the phone's clock. `SessionClock`, one in `packages/suskii_data` and one in the website's `src/lib/supabase`, learns
+from the server's answers how far the device's clock is off and moves the end by as much. **Delete the app's with the
+move to `supabase_flutter` 3**, which has its own repair, and never build a session's end from the phone's clock again.
+(2) A Meet sign-up left between the photo and the area never came back. (3) A provider's ID number without its photo
+read "in review", and rang the alarm for work nobody could do. The server's half of (2) and (3)
+(`20261230120000`) helps 1.6.0 at once and goes out with the server deploy below; the rest is build 40 and the next
+website deploy. **An ID number without a photo is not ready to approve** (RB-05), and the console refuses it from then
+on. After the deploy somebody runs `infra-deploy` for `prod`: the emails of the money and the staff alarm then come
+again every day while anything is open.
 
 **2026-12-25: version 1.6.1 is on `main` (#283, `b7005f4d`), and its website half is online.** Ten small faults of 1.6.0, all in the app and the customer website, none on the server: `docs/audit/AUDIT-2026-12-22.md`, *Version 1.6.1*. With #279 the app's half becomes build 40. Building, uploading and sending to Google are three separate yeses of the owner. **Before it is built: one call in both directions on a phone**, because three of the changes touch calls. **Before it goes to Google: one tap on a live alert with build 40.** **A customer can now change the way to pay on the payment page (ADR-0068, #284, on `main` since 17:45 UTC):** three payment functions and Ask Suskii's facts. Two small migrations go with it: bank transfer is the way already ticked in Nigeria (OD-106, `20261225170000`, #285, on `main` since 18:10 UTC), and a payment that is not in the books sounds the money alarm after an hour (`20261225180000`). **The live server has none of this yet: the owner allowed the main code only.** **Its order: the server first; straight after it a look at the live page, without paying (a bank transfer opens on Bank Transfer with *Change payment method*, a card in Nigeria on Card with USSD beside it); only if both are so, `web-deploy` and build 40, at least 30 minutes later.** One page can be paid twice, so somebody opens *Finance*, *Payment exceptions* every day (RB-01), and Flutterwave's webhook retries have to be on (RB-02; the owner looked on 25 December: they are). The owner has signed in to the hosted staff console, and GitHub now blocks keys and protects `main`. The first night on production was quiet: seven of seven health checks, every alarm answered. The first providers are registering, so somebody has to look at *Verifications* every day. The ₦1,350 of the first job was sent and has arrived (the owner's word).
 
