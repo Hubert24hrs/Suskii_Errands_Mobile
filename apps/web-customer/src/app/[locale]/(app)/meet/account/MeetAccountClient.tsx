@@ -196,7 +196,8 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
               {fill(t.summary, { name: profile.firstName ?? '', photos: mine?.approvedPhotos ?? 0 })}
             </p>
             <p className="mt-xs text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-              {statusLabel(profile.status)}
+              {/* As `meet_get_state` tells it: a sign-up that was left is not "in review". */}
+              {statusLabel(state.data?.profile?.status ?? profile.status)}
             </p>
             <div className="mt-lg flex flex-col gap-lg">
               <Toggle

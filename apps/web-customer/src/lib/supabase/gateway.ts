@@ -16,7 +16,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { referralCodeInQuery } from '@/lib/referralLink';
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import { mapSupabaseError } from './errors';
-import { deviceClockFetch } from './sessionClock';
+import { SessionClock } from './sessionClock';
 
 export type Row = Record<string, unknown>;
 export type Unsubscribe = () => void;
@@ -50,11 +50,10 @@ export class SupabaseGateway {
     // tokens themselves in the URL. The emailed six-digit codes are unaffected. An invitation
     // link has a `code` in its query as well, which is not Supabase's to exchange.
     const invited = typeof window !== 'undefined' && referralCodeInQuery(window.location.search) !== null;
+    const clock = new SessionClock(async () => (await client.auth.getSession()).data.session?.access_token);
     const client: SupabaseClient = createClient(url, anonKey, {
-      auth: { flowType: 'pkce', detectSessionInUrl: !invited },
-      global: {
-        fetch: deviceClockFetch(async () => (await client.auth.refreshSession()).data.session?.access_token),
-      },
+      auth: { flowType: 'pkce', detectSessionInUrl: !invited, storage: clock.storage },
+      global: { fetch: clock.fetch },
     });
     return new SupabaseGateway(client);
   }

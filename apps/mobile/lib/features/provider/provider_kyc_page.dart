@@ -61,7 +61,7 @@ class ProviderKycPage extends ConsumerWidget {
     KycStepKind? kind = step.kind;
     while (kind != null) {
       final open = kind;
-      final sent = await showModalBottomSheet<bool>(
+      final sent = await showModalBottomSheet<ProviderKycProfile>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
@@ -71,15 +71,12 @@ class ProviderKycPage extends ConsumerWidget {
       // The list would show the old state of a step just sent until its
       // timer.
       ref.invalidate(_kycProfileProvider);
-      if (sent != true) return;
-      try {
-        final profile = await ref.read(_kycProfileProvider.future);
-        kind = _nextToSend(profile)?.kind;
-      } on Object {
-        return;
-      }
+      if (sent == null) return;
+      // By the answer to the step, not by the list: on a slow connection that
+      // comes seconds later, when something else may be open.
+      kind = _nextToSend(sent)?.kind;
       // Refused at once, which its tile says.
-      if (kind == open || !context.mounted) return;
+      if (kind == open) return;
     }
   }
 
@@ -111,6 +108,8 @@ class ProviderKycPage extends ConsumerWidget {
           ),
           data: (ProviderKycProfile data) {
             final next = _nextToSend(data);
+            // What was just sent still stands here as missing.
+            final reading = profile.isLoading;
             return ListView(
               padding: const EdgeInsets.all(SSpacing.lg),
               children: <Widget>[
@@ -137,9 +136,7 @@ class ProviderKycPage extends ConsumerWidget {
                 for (final KycStep step in data.steps)
                   _StepTile(
                     step: step,
-                    onTap:
-                        step.status == KycStepStatus.inReview ||
-                            step.status == KycStepStatus.verified
+                    onTap: reading
                         ? null
                         : () => unawaited(_openStep(context, ref, step)),
                   ),
@@ -148,6 +145,7 @@ class ProviderKycPage extends ConsumerWidget {
                   SButton(
                     key: const ValueKey<String>('kyc.next'),
                     label: l10n.kycNextStep(kycStepKindLabel(l10n, next.kind)),
+                    loading: reading,
                     onPressed: () => unawaited(_openStep(context, ref, next)),
                   )
                 else
@@ -280,10 +278,12 @@ class _StepTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final locked = onTap == null;
+    final locked =
+        step.status == KycStepStatus.inReview ||
+        step.status == KycStepStatus.verified;
     return Card(
       child: InkWell(
-        onTap: onTap,
+        onTap: locked ? null : onTap,
         borderRadius: SRadius.borderMd,
         child: Padding(
           padding: const EdgeInsets.all(SSpacing.lg),

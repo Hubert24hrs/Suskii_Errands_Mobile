@@ -348,6 +348,7 @@
   "kycExpiryDate": "Expiry date",
   "kycCriminalConsent": "I agree to a criminal-record check for provider verification",
   "kycCaptureDocument": "Photograph document",
+  "kycUploading": "Uploading your photo. Keep this open.",
   "kycCaptured": "Document captured",
   "kycBankCode": "Bank code",
   "kycAccountNumber": "Account number",

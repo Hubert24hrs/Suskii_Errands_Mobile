@@ -8,6 +8,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/device_location.dart';
+import 'package:suskii_mobile/app/meet_providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/features/meet/common/meet_media.dart';
 
@@ -108,6 +109,8 @@ void main() {
       ..go(AppRoutes.customerHome);
     await settle(tester);
 
+    // The server has an answer to this page from the start, and it is not
+    // theirs.
     router.go(AppRoutes.meetOnboarding);
     await settle(tester);
     expect(find.text(l10n.meetOnboardingIntent), findsOneWidget);
@@ -132,6 +135,40 @@ void main() {
     await settle(tester);
     await tap(tester, byKey('meet.area.continue'));
     expect(byKey('meet.onboarding.areaSet'), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('whoever only wanted a look gets back to the errands', (
+    tester,
+  ) async {
+    final app = await open(tester, (_) {});
+    final router = app.container.read(routerProvider);
+    app.database.meet.people['meet-p-ada']!
+      ..areaLabel = null
+      ..gender = null;
+    app.container.invalidate(meetMyProfileProvider);
+    router.go(AppRoutes.meetOnboarding);
+    await settle(tester);
+    expect(find.text(l10n.meetYouTitle), findsOneWidget);
+    await tap(tester, byKey('meet.onboarding.close'));
+    expect(path(app), AppRoutes.customerHome);
+
+    // The phone's own Back goes page by page, and out from the first one.
+    router.go(AppRoutes.meetOnboarding);
+    await settle(tester);
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+    }
+
+    await back();
+    expect(find.text(l10n.meetOnboardingIntent), findsOneWidget);
+    await back();
+    expect(find.text(l10n.meetOnboardingPhotos), findsOneWidget);
+    await back();
+    expect(find.text(l10n.meetOnboardingName), findsOneWidget);
+    await back();
+    expect(path(app), AppRoutes.customerHome);
     await app.dispose(tester);
   });
 

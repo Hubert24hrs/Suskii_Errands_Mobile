@@ -53,6 +53,8 @@ export interface MockBehavior {
   meetOn: boolean;
   /** Off, the account has never given Meet a date of birth. */
   meetAgeGiven: boolean;
+  /** The account left Meet's sign-up after the photo: kept as waiting for staff, told as not finished. */
+  meetSignUpLeft: boolean;
   /** The store that charges the account for a Meet plan. */
   meetPlanStore: 'play_store' | 'app_store' | null;
   /** What Meet refuses the account with. It may still delete its profile, and undo a block unless
@@ -89,6 +91,7 @@ const defaults: MockBehavior = {
   visitorsSignIn: false,
   meetOn: false,
   meetAgeGiven: true,
+  meetSignUpLeft: false,
   meetPlanStore: null,
   meetRefusal: null,
   meetBlocksUnread: false,

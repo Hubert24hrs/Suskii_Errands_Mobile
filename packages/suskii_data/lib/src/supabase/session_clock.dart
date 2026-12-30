@@ -52,6 +52,16 @@ class SessionClock {
     _correct();
   }
 
+  /// For when the app comes back into view: the clock may have been put right
+  /// meanwhile. A phone that still runs ahead renews once and learns so again
+  /// from the answer. Going on with a token that has run out would have the
+  /// first tap refused.
+  void forget() {
+    if (_ahead <= Duration.zero) return;
+    _ahead = Duration.zero;
+    _correct();
+  }
+
   Future<void> dispose() async => _events?.cancel();
 
   void _heard(DateTime sent, DateTime received, DateTime server) {

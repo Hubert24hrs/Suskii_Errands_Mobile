@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:suskii_data/suskii_data.dart';
 
@@ -19,6 +20,9 @@ Future<void> initializeBackend({
     httpClient: clock.client,
   );
   clock.follow(Supabase.instance.client.auth);
+  // Registered before the pages' own, which ask for things as soon as the app
+  // is back in view.
+  AppLifecycleListener(onShow: clock.forget);
 }
 
 /// How the app's Supabase client keeps and finds its session.

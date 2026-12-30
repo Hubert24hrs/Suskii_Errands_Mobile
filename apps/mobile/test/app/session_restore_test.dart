@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show HttpDate;
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -53,7 +54,7 @@ void main() {
 
   // The app's own start, with the parts of SessionClock connected to it.
   test('a phone two hours ahead renews once and stays signed in', () async {
-    const ahead = Duration(hours: 2);
+    var ahead = const Duration(hours: 2);
     DateTime serverNow() => DateTime.now().subtract(ahead);
     stored['supabase.session.new-ref.supabase.co'] = _session(
       userId,
@@ -83,6 +84,22 @@ void main() {
     expect(auth.currentSession!.isExpired, isFalse);
     expect((await auth.getSession())?.user.id, userId);
     expect(renewals, 1);
+
+    // The clock is put right in the phone's settings, and by the server the
+    // sign-in ends meanwhile. Whoever asks first gets a good token.
+    ahead = Duration.zero;
+    final binding = TestWidgetsFlutterBinding.instance;
+    <AppLifecycleState>[
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+    ].forEach(binding.handleAppLifecycleStateChanged);
+
+    expect(auth.currentSession!.isExpired, isTrue);
+    expect((await auth.getSession())!.isExpired, isFalse);
+    expect(renewals, 2);
   });
 }
 

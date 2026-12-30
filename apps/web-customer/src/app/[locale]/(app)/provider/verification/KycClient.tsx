@@ -64,6 +64,12 @@ function nextToSend(profile: ProviderKycProfile): KycStep | undefined {
   return profile.steps.find((s) => s.required && WAITS_FOR_THE_PERSON.includes(s.status));
 }
 
+/** Why staff turned a step down, in the app's words. A reason this version does not know still gets some. */
+function refusalText(t: Dictionary['provider']['kyc'], step: KycStep): string {
+  const reasons: Record<string, string> = t.refused;
+  return reasons[step.rejectionReasonKey ?? ''] ?? t.refused.kycRejectOther;
+}
+
 export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider.kyc;
   const queryClient = useQueryClient();
@@ -136,6 +142,11 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
                     ) : null}
                   </div>
                 </div>
+                {step.status === 'rejected' ? (
+                  <p data-testid={`kyc-refused-${step.kind}`} className="text-body-medium text-error dark:text-error-dark">
+                    {refusalText(t, step)}
+                  </p>
+                ) : null}
                 {open === step.kind ? (
                   <StepForm
                     step={step}
@@ -237,10 +248,17 @@ function StepForm({
   const idType = idTypes.includes(v('idType')) ? v('idType') : idTypes[0];
   // A photo of a document is re-encoded first, so the camera's location and the rest of its
   // metadata never reach storage; a PDF goes as it is.
+  // Sent once: after an answer that got lost the next press repeats the same request, and with a
+  // second copy of the file the server would refuse that.
+  const uploaded = useRef(new Map<File, string>());
   const upload = async (original: File) => {
+    const before = uploaded.current.get(original);
+    if (before) return before;
     const file = await prepareDocumentForUpload(original);
     if (!bucketAccepts('kyc-docs', file)) throw new FileNotAccepted();
-    return mediaUploadRepository.upload({ bucket: 'kyc-docs', file });
+    const path = await mediaUploadRepository.upload({ bucket: 'kyc-docs', file });
+    uploaded.current.set(original, path);
+    return path;
   };
 
   async function build(): Promise<KycStepInput | undefined> {
@@ -304,7 +322,7 @@ function StepForm({
         setNotice({ text: dict.errors.ERR_INVALID_ARGUMENT, tone: 'error' });
         return;
       }
-      const forInput = JSON.stringify({ ...input, uploadRef: undefined });
+      const forInput = JSON.stringify(input);
       if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
       const sent = await providerKycRepository.submitStep(input, key.current.key);
       key.current = undefined;

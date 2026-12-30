@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
 import '../support/drive.dart';
@@ -42,11 +44,23 @@ void main() {
     WidgetTester tester,
     List<KycStep> steps, {
     DateTime? submitted,
+    bool slowly = false,
   }) async {
     final previous = ImagePickerPlatform.instance;
     ImagePickerPlatform.instance = _Picker();
     addTearDown(() => ImagePickerPlatform.instance = previous);
-    final app = await TestApp.pump(tester);
+    final app = await TestApp.pump(
+      tester,
+      overrides: [
+        if (slowly)
+          providerKycRepositoryProvider.overrideWith(
+            (ref) => _SlowList(
+              ref.watch(mockDatabaseProvider),
+              ref.watch(mockBehaviorProvider),
+            ),
+          ),
+      ],
+    );
     await signInThroughUi(tester);
     final id = app.behavior.currentUserId;
     app.database.kycProfiles[id] = ProviderKycProfile(
@@ -90,6 +104,65 @@ void main() {
     await app.dispose(tester);
   });
 
+  testWidgets('on a slow connection the photo follows at once, and nothing is '
+      'asked for twice', (tester) async {
+    final app = await open(tester, slowly: true, <KycStep>[
+      step(KycStepKind.governmentId, KycStepStatus.notStarted),
+      step(KycStepKind.idDocumentCapture, KycStepStatus.notStarted),
+    ]);
+    Future<void> listArrives() async {
+      await tester.pump(_SlowList.takes);
+      await settle(tester);
+    }
+
+    await listArrives();
+    await tapOn(tester, nextNumber);
+    await enterInto(tester, l10n.verifyIdNumberLabel, '12345678901');
+    await tapOn(tester, button(l10n.verifySubmit));
+    expect(photoSheet, findsOneWidget);
+    Navigator.of(tester.element(photoSheet)).pop();
+    await settle(tester);
+
+    // The list still shows the number as missing. Until it is read again
+    // nothing here can be opened.
+    expect(tester.widget<SButton>(nextNumber).loading, isTrue);
+    await tapOn(tester, find.text(l10n.kycStepGovernmentId));
+    expect(find.byType(BottomSheet), findsNothing);
+    await listArrives();
+    expect(tester.widget<SButton>(nextPhoto).loading, isFalse);
+
+    await tapOn(tester, nextPhoto);
+    await tapOn(tester, find.text(l10n.kycCaptureDocument));
+    await tapOn(tester, find.text(l10n.captureFromLibrary));
+    await tapOn(tester, button(l10n.verifySubmit));
+    expect(tester.widget<SButton>(nextPhoto).loading, isTrue);
+    await tapOn(tester, find.text(l10n.kycStepIdDocumentCapture));
+    expect(find.byType(BottomSheet), findsNothing);
+    await listArrives();
+    expect(tester.widget<SButton>(submit).onPressed, isNotNull);
+    await app.dispose(tester);
+  });
+
+  testWidgets('while the photo is on its way the form says so', (tester) async {
+    final app = await open(tester, <KycStep>[
+      step(KycStepKind.governmentId, KycStepStatus.inProgress),
+      step(KycStepKind.idDocumentCapture, KycStepStatus.notStarted),
+    ]);
+    await tapOn(tester, nextPhoto);
+    await tapOn(tester, find.text(l10n.kycCaptureDocument));
+    app.behavior.latency = const Duration(seconds: 30);
+    await tapOn(tester, find.text(l10n.captureFromLibrary));
+    expect(find.text(l10n.kycUploading), findsOneWidget);
+    expect(find.text(l10n.kycCaptureDocument), findsNothing);
+
+    app.behavior.latency = Duration.zero;
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(find.text(l10n.kycCaptured), findsOneWidget);
+    expect(find.text(l10n.kycUploading), findsNothing);
+    await app.dispose(tester);
+  });
+
   testWidgets('a number that waits for its photo is not asked for again', (
     tester,
   ) async {
@@ -130,6 +203,19 @@ void main() {
     expect(tester.widget<SButton>(submit).onPressed, isNotNull);
     await app.dispose(tester);
   });
+}
+
+/// The server's list: each look at it takes a while.
+class _SlowList extends MockProviderKycRepository {
+  _SlowList(super.db, super.behavior);
+
+  static const Duration takes = Duration(seconds: 30);
+
+  @override
+  Stream<ProviderKycProfile> watchKycProfile() async* {
+    await Future<void>.delayed(takes);
+    yield await getKycProfile();
+  }
 }
 
 class _Picker extends ImagePickerPlatform {

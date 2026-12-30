@@ -60,12 +60,15 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
     _gender = own?.gender;
     _showGender = own?.showGender ?? false;
     _hideFromErrands = p.privacy.hideFromErrandContacts;
-    final todo = _unfinished(p);
-    // Gender can be left out, but somebody who never came to its page has
-    // not been asked.
-    _step = todo == _Step.area && own?.gender == null
-        ? _Step.you
-        : todo ?? _Step.name;
+    // Two pages before the area need no answer, and somebody who left before
+    // them has not been asked. Every new profile starts with the intent
+    // "open".
+    final asked = own?.intent != MeetIntent.open || _interests.isNotEmpty;
+    _step = switch (_unfinished(p)) {
+      _Step.area when !asked => _Step.intent,
+      _Step.area when own?.gender == null => _Step.you,
+      final todo => todo ?? _Step.name,
+    };
     if (_step == _Step.area) _promptForArea();
   }
 
@@ -75,7 +78,6 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
     final own = p.profile;
     if ((own?.firstName ?? '').trim().isEmpty) return _Step.name;
     if (!p.photos.any(_usable)) return _Step.photos;
-    if (own?.intent == null) return _Step.intent;
     if (own?.area?.label == null) return _Step.area;
     return null;
   }
@@ -225,6 +227,10 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
     context.go(AppRoutes.meetDiscover);
   }
 
+  void _back() => setState(() => _step = _Step.values[_step.index - 1]);
+
+  void _leave() => context.go(meetErrandsHome(ref));
+
   bool _canContinue(MeetMyProfile p) => switch (_step) {
     _Step.name => _name.text.trim().isNotEmpty,
     _Step.photos => p.photos.any(_usable),
@@ -243,63 +249,67 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
     // without this, Finish on a dropped connection would wait for ever.
     ref.listen<AsyncValue<MeetState>>(meetAccessProvider, (_, _) {});
     final steps = _Step.values.length;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.meetOnboardingTitle),
-        leading: _step != _Step.name
-            ? BackButton(
-                onPressed: () =>
-                    setState(() => _step = _Step.values[_step.index - 1]),
-              )
-            : context.canPop()
-            ? null
-            // As on the gate before it, which opens this alone.
-            : IconButton(
-                key: const ValueKey<String>('meet.onboarding.close'),
-                tooltip: l10n.meetBackToErrands,
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => context.go(meetErrandsHome(ref)),
-              ),
-        // A child-safety concern does not wait for a finished profile.
-        actions: <Widget>[
-          IconButton(
-            key: const ValueKey<String>('meet.onboarding.safety'),
-            tooltip: l10n.meetSafetyCentre,
-            icon: const Icon(Icons.shield_outlined),
-            onPressed: () => context.push(AppRoutes.meetSafety),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(4),
-          child: LinearProgressIndicator(value: (_step.index + 1) / steps),
-        ),
-      ),
-      body: MeetAsync<MeetMyProfile>(
-        value: me,
-        onRetry: () => ref.invalidate(meetMyProfileProvider),
-        data: (p) => Column(
-          children: <Widget>[
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(SSpacing.gutter),
-                children: <Widget>[_body(context, l10n, p)],
-              ),
+    final first = _step == _Step.name;
+    // As on the gate before it, which opens this alone.
+    final close = IconButton(
+      key: const ValueKey<String>('meet.onboarding.close'),
+      tooltip: l10n.meetBackToErrands,
+      icon: const Icon(Icons.close_rounded),
+      onPressed: _leave,
+    );
+    return PopScope(
+      // The phone's own Back would close the app.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) first ? _leave() : _back();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(l10n.meetOnboardingTitle),
+          leading: first ? close : BackButton(onPressed: _back),
+          actions: <Widget>[
+            // A child-safety concern does not wait for a finished profile.
+            IconButton(
+              key: const ValueKey<String>('meet.onboarding.safety'),
+              tooltip: l10n.meetSafetyCentre,
+              icon: const Icon(Icons.shield_outlined),
+              onPressed: () => context.push(AppRoutes.meetSafety),
             ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(SSpacing.gutter),
-                child: SButton(
-                  key: const ValueKey<String>('meet.onboarding.next'),
-                  label: _step == _Step.review
-                      ? l10n.meetOnboardingFinish
-                      : l10n.actionContinue,
-                  loading: _busy,
-                  onPressed: _canContinue(p) ? _next : null,
+            // Somebody who comes back is not on the first page.
+            if (!first) close,
+          ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(4),
+            child: LinearProgressIndicator(value: (_step.index + 1) / steps),
+          ),
+        ),
+        body: MeetAsync<MeetMyProfile>(
+          value: me,
+          onRetry: () => ref.invalidate(meetMyProfileProvider),
+          data: (p) => Column(
+            children: <Widget>[
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(SSpacing.gutter),
+                  children: <Widget>[_body(context, l10n, p)],
                 ),
               ),
-            ),
-          ],
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(SSpacing.gutter),
+                  child: SButton(
+                    key: const ValueKey<String>('meet.onboarding.next'),
+                    label: _step == _Step.review
+                        ? l10n.meetOnboardingFinish
+                        : l10n.actionContinue,
+                    loading: _busy,
+                    onPressed: _canContinue(p) ? _next : null,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

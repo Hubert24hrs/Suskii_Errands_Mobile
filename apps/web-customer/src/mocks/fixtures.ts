@@ -1514,6 +1514,19 @@ export class MockDatabase {
       ).map((kind) => step(kind, 'not_started')),
     };
 
+    // Keza applied as a provider, and staff could not read the photo of the ID.
+    this.kycProfiles['user-keza'] = {
+      userId: 'user-keza',
+      kind: 'individual',
+      serviceCategoryIds: ['errands_delivery'],
+      serviceAreaIds: ['kigali'],
+      overallStatus: 'rejected',
+      steps: [
+        step('government_id', 'in_progress'),
+        { ...step('id_document_capture', 'rejected'), rejectionReasonKey: 'kycRejectDocUnreadable' },
+      ],
+    };
+
     this.earningsGoals['user-ada'] = { target: ngn(15000000), period: 'weekly', progress: ngn(9200000) };
 
     this.organizations['org-swift'] = {

@@ -261,6 +261,37 @@ void main() {
     );
   });
 
+  test('the clock is put right while the app is away', () async {
+    start(ahead: const Duration(hours: 2));
+    await phone.auth.signInWithPassword('a@b.co', 'secret');
+    await phone.settle();
+    final before = server.renewals;
+
+    // By the server, the sign-in ended an hour ago.
+    server.deviceAhead = Duration.zero;
+    phone.clock.forget();
+
+    expect(await phone.ask(), 'Ada');
+    expect(server.refused, 0);
+    expect(server.renewals, before + 1);
+  });
+
+  test('away and back, still ahead: renewed once, then used', () async {
+    start(ahead: const Duration(hours: 2));
+    await phone.auth.signInWithPassword('a@b.co', 'secret');
+    await phone.settle();
+    final before = server.renewals;
+
+    phone.clock.forget();
+    await Future.wait(<Future<String?>>[phone.ask(), phone.ask()]);
+    await phone.settle();
+    await phone.ask();
+
+    expect(server.refused, 0);
+    expect(server.renewals, before + 1);
+    expect(phone.clock.ahead, greaterThan(const Duration(minutes: 119)));
+  });
+
   test('a right clock changes nothing, whatever the session', () async {
     start();
 

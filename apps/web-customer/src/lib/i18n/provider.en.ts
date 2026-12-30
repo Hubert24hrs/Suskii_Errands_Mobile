@@ -371,6 +371,14 @@ const providerEn = {
       rejected: 'Needs changes',
       expired: 'Expired',
     },
+    refused: {
+      kycRejectPoliceClearanceExpired: 'Your police clearance certificate has expired. Submit a current one.',
+      kycRejectDocUnreadable: 'We could not read your document. Upload a clearer photo.',
+      kycRejectDocExpired: 'Your document has expired. Upload a current one.',
+      kycRejectMismatch: 'The details on your document do not match your profile.',
+      kycRejectFailedLiveness: 'Your selfie check did not pass. Try again in good light.',
+      kycRejectOther: 'This step was not approved. Contact support for details.',
+    },
     steps: {
       customer_facial: 'Selfie check',
       government_id: 'Government ID number',

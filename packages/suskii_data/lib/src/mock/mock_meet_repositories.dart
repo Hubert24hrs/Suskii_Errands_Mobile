@@ -441,7 +441,7 @@ class MockMeetProfileRepository extends _MockMeetRepo
       userId: _uid,
       firstName: null,
       age: meet.ages[_uid] ?? 18,
-      intent: null,
+      intent: MeetIntent.open,
       interests: <String>[],
       band: DistanceBand.under5,
       areaLabel: null,
