@@ -206,10 +206,13 @@ SELECT pg_temp.run(:moderator, format(
   'SELECT public.admin_meet_suspend(''key-185-suspend-001'', %L, now() + interval ''7 days'', ''harassment'', NULL)',
   :chike));
 SELECT is(pg_temp.card(:owner) || ', ' || pg_temp.alarm(), '2 0, ok 2 0 0 24', 'a suspended member does not count');
+SELECT pg_temp.sent(:chike, 30);
 SELECT pg_temp.run(:moderator, (SELECT format(
   'SELECT public.admin_meet_lift_suspension(''key-185-lift-00001'', %L, NULL)', s.id)
   FROM public.meet_suspensions s WHERE s.user_id = :chike));
-SELECT is(pg_temp.card(:owner), '3 0', 'and does again once the suspension is lifted');
+SELECT is(pg_temp.card(:owner) || ', ' || pg_temp.alarm(), '3 30, fail 3 1 30 24',
+  'and does again once the suspension is lifted, with all the time since the selfie was sent');
+SELECT pg_temp.sent(:chike, 0);
 INSERT INTO public.meet_suspensions (user_id, reason_code, starts_at, ends_at, decided_by)
 VALUES (:chike, 'harassment', pg_temp.ago(48), pg_temp.ago(24), :owner);
 SELECT is(pg_temp.card(:owner), '3 0', 'as after one that has run out');

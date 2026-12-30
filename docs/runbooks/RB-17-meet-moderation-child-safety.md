@@ -79,7 +79,8 @@ and the same number stands beside the page in the menu (`20261230200000`). A Mee
 other role has no dashboard and starts on the page itself. Once a selfie has waited longer than a day,
 the queue alarm fails, as `meet_selfies`. The card and the alarm count what can be answered: the
 picture is there, and its owner has a Meet profile and is neither suspended nor turned away from Meet.
-So the page can list one more than the card.
+So the page can list some that the card does not count. A selfie counts again when a suspension ends,
+with all the time since it was sent, so it can be late at once.
 
 **What pages** is the safety alarm (`health?scope=safety`), the same alert as an unacknowledged SOS
 (RB-06). Since 2026-12-22 (`20261222130100`) it fails while any of these counts is above zero:
