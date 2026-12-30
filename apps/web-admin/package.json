@@ -8,6 +8,13 @@
     "start": "next start --port 3200",
     "test": "node --experimental-strip-types --no-warnings --test \"tests/**/*.test.mjs\""
   },
+  "browserslist": [
+    "chrome 64",
+    "edge 79",
+    "firefox 67",
+    "opera 51",
+    "safari 12"
+  ],
   "dependencies": {
     "@supabase/supabase-js": "^2.117.1",
     "@tanstack/react-query": "^5",

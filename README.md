@@ -14,7 +14,7 @@ Customer/Provider mode switch, plus Next.js web surfaces and a Supabase backend.
 | `apps/web-customer` / `web-marketing` / `web-admin` | Next.js apps (M7/M8) | Kimi Code |
 | `packages/suskii_*` | Shared Dart packages (design, core, domain, data, l10n) | Kimi Code |
 | `packages/design-tokens` | `tokens.json`, required by all three web apps' `tailwind.config.ts` | Kimi Code |
-| `package.json` (root) | npm workspace over the three web apps; holds the `next`/`postcss` override and the oldest browsers the scripts are built for | Kimi Code |
+| `package.json` (root) | npm workspace over the three web apps; holds the `next`/`postcss` override | Kimi Code |
 | `contracts/` | Official API/data contracts (Claude Code) + `draft/` UI data requirements | Claude Code / Kimi Code |
 | `supabase/`, `services/`, `infra/` | Backend (arrives with Claude Code phases) | Claude Code |
 | `HANDOFF.md` | Shared log between the two build agents | both |
@@ -48,12 +48,14 @@ and so on) because `web-admin` unscoped collides with a package flagged maliciou
 registry (MAL-2025-38963). `npm audit` reports 0 vulnerabilities; `frontend-ci` builds all three
 on every push.
 
-The three sites run on Next.js 16 and are built with webpack (`--webpack`, ADR-0076). Two rules for
-them stand in the root `package.json`:
+The three sites run on Next.js 16 and are built with webpack (`--webpack`, ADR-0076). Two rules:
 
-- `overrides` keeps one copy of `postcss`, 8.5.28 or newer. Next.js brings an older one of its own.
-- `browserslist` names the oldest browsers the scripts are built for. Without it Next.js 16 builds
-  for Chrome 111 and Safari 16.4 and newer only.
+- `overrides` in the root `package.json` keeps one copy of `postcss`, 8.5.28 or newer. Next.js brings
+  an older one of its own.
+- `browserslist` in each site's `package.json` names the oldest browsers the scripts are built for.
+  Without it Next.js 16 builds for Chrome 111 and Safari 16.4 and newer only. It does not belong in
+  the root `package.json`: the tool that shortens the CSS reads the list there, and leaves out what
+  other browsers, Opera Mini for one, still need.
 
 **Taking a new version of `next`:** npm 11.6.4 leaves `next` out of the lock file when it resolves
 it together with the override. Change the version in the three `package.json` files, take the
