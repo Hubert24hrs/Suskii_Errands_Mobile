@@ -8176,3 +8176,31 @@ word it differently, and never wave a real key through.**
   belongs to the same deploy as ADR-0068 and OD-106. The text of the email is in `alarms.tf` and changes only when
   `infra-deploy` runs with its own yes: until then the email does not speak of payments that came in twice, though it
   is sent for them.
+
+## 2026-12-30: the three websites on Next.js 16.5.3 (Claude)
+
+**Branch `chore/next-16`, on top of `chore/next-15-5-31` (#291). Nothing is deployed.** The live sites follow with the
+next `web-deploy`, before 31 January 2027, when the security releases of Next.js 15 end. ADR-0076 has the decision and
+the figures, and R-38 is closed. A visitor sees no difference: the same pages, the same CSS, the same security headers.
+This also closes the request of October to upgrade (part 15). Its hint about the adapter is out of date: 1.20.10 does
+build a 16.5 site, and then every address answers 500.
+
+What to know when working on the websites:
+
+- **Run `npm ci` after the merge** in every folder that builds them. The code and its settings now belong to Next.js 16
+  and React 19.3.1.
+- **Webpack stays**, with `--webpack` in every `dev` and `build` script. `next build` without it is a Turbopack build.
+- **Two settings look odd and are needed.** `process.env.BROWSERSLIST_ENV = 'css'` in each `next.config.ts` keeps the CSS
+  tools away from the list of browsers that is meant for the scripts. `experimental.optimisticRouting: false` keeps the
+  title of a page from being empty for a moment after a click, which made a screen reader name the page that was left.
+- **`next-env.d.ts` is no longer in git.** `next dev` and `next build` write it, each with a text of its own. A type
+  check before the first build works without it.
+- **A new version of `next`** needs the steps in `README.md` (*Web apps*), because npm leaves `next` out of the lock file
+  when it resolves it together with the `postcss` override. The Cloudflare adapter in `web-deploy.yaml` has to know the
+  version too; `infra/web/README.md` says how to start a site as a Worker before it goes out.
+- **The invitation page is opened twice in one test again.** The two tests had been split because of React error #418,
+  which version 16 no longer has: 0 of 5,924 repeated openings, against 351 of 4,000 with version 15.
+- **A first visit loads about 32 KB more of scripts, and a page asks the server for more links ahead**: the home page of
+  the customer website 21 times instead of 9. Both come with version 16.
+- Not done, on purpose: Turbopack, a linter (`next lint` is gone, and none of the sites had one), and the adapter's copy
+  of the finished pages, which would cut the Worker's time for a page to less than half.

@@ -14,17 +14,41 @@ workflow alone.
 `workers_dev` and `preview_urls` are off for all three: a `*.workers.dev` address would be a way
 round Access for the console.
 
-## Measured (2026-10-25, adapter 1.20.10, Next 15.5.28)
+## Measured (2026-12-30, adapter 1.21.1, Next.js 16.5.3)
 
-Compressed Worker size: `web-customer` 1,371 KiB, `web-admin` 1,248 KiB. Workers Free allows
-3 MiB [S], so `WORKERS_PLAN=free`, and the workflow refuses a larger Worker before uploading it.
-`next/image` is served unoptimised: without an `IMAGES` binding the adapter returns the original
-file, which for a 28 px logo is what we want.
+Compressed Worker size: `web-marketing` 1,114 KiB, `web-customer` 1,403 KiB, `web-admin` 1,395 KiB. With
+adapter 1.20.10 and Next.js 15.5.31 it was 1,103, 1,504 and 1,454. Workers Free allows 3 MiB [S], so
+`WORKERS_PLAN=free`, and the workflow refuses a larger Worker before uploading it. `next/image` is
+served unoptimised: without an `IMAGES` binding the adapter returns the original file, which for a
+28 px logo is what we want.
 
-**Next.js 15 is out of the Next.js team's support window** (two years from its October 2024
-release), and the adapter builds it only with `--dangerouslyUseUnsupportedNextVersion`. The owner
-chose to deploy now and upgrade after (2026-10-25); the upgrade to Next 16 is filed in HANDOFF
-part 15.
+The Worker builds a page anew for every view, also a page that was finished when the site was built
+(`x-nextjs-cache: MISS`), as it did with Next.js 15 and in about the same time. The adapter can hand out
+the finished pages instead (`static-assets-incremental-cache`). ADR-0076 has the figures and says why
+that is a decision of its own.
+
+## Trying a build without deploying
+
+For every new version of Next.js, of the adapter or of wrangler, before `web-deploy` gets it. The adapter
+follows Next.js: one that is too old builds without a word, and then every address answers 500. No key
+and no Cloudflare account is needed. Use a checkout whose `node_modules` nobody shares, on Linux or in
+a temporary branch on GitHub:
+
+```bash
+npm ci
+npm install --no-save "@opennextjs/cloudflare@<version>" "wrangler@<version>"   # the pair in web-deploy.yaml
+bash infra/web/write-cloudflare-config.sh web-marketing example.com
+cd apps/web-marketing
+../../node_modules/.bin/opennextjs-cloudflare build
+sed -i 's/"routes": \[.*\],/"routes": [],/' wrangler.jsonc   # answer here, not on the site's own address
+../../node_modules/.bin/wrangler dev --port 3102
+```
+
+`/en` has to answer 200 and `/none` 404. Then the other two sites in the same way, `web-customer` on port
+3101 and `web-admin` on 3103. Built without a backend address they run on their demo data, and
+`npx playwright test -c tests/web-smoke` finds all three on these ports and runs against them (in a
+workflow with `CI: ''`). `web-deploy` with *deploy* off builds with the real settings and tells the
+size, but starts nothing.
 
 ## Deployed (2026-10-25, web-deploy run 40215313910)
 
