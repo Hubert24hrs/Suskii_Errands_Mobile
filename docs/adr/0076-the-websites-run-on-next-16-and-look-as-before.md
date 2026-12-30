@@ -90,7 +90,7 @@ then. For a day after it, look at the figures of the three Workers.
 | Stay on 15.5 | No security releases after 31 January 2027, and the fault in React stays |
 | Version 16 as it comes | Older phones get scripts they cannot read, and a title is empty for a moment on a move by click |
 | Turbopack in the same step | Two large changes in one proof. If something looked different, nobody could say which of them it was |
-| The adapter's read-only copy of the finished pages (`static-assets-incremental-cache`) | Tried, and it is good: 8 to 11 ms of processor time for a page instead of 21 to 24, with the same headers. But it is a cache that was not there before, and the year in the footer and the dates in the sitemap would be those of the build. It deserves a decision of its own |
+| The adapter's read-only copy of the finished pages (`static-assets-incremental-cache`) | Tried, and it is good: the whole browser run passes, and a page takes 8 to 11 ms of processor time instead of 21 to 24, with the same security headers. But it is a cache that was not there before, and the year in the footer and the dates in the sitemap would be those of the build. It deserves a decision of its own |
 
 ## Revisit when
 
