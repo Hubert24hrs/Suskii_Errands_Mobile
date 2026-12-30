@@ -246,15 +246,20 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
   }
 }
 
+/// The colour of one demand bar, as it is seen on the card. It stops at about
+/// half of the brand's colour: stronger, and the words on it cannot be read.
+@visibleForTesting
+Color demandBarColor(ThemeData theme, double intensity) => Color.alphaBlend(
+  theme.colorScheme.primary.withValues(
+    alpha: 0.12 + 0.43 * intensity.clamp(0.0, 1.0),
+  ),
+  theme.cardTheme.color ?? theme.colorScheme.surface,
+);
+
 /// Demand heatmap: a simple grid colored by server-provided zone intensity
 /// (no map SDK in the mock build, same approach as M4 tracking).
 class _HeatmapCard extends ConsumerWidget {
   const _HeatmapCard();
-
-  Color _colorFor(ThemeData theme, double intensity) {
-    final base = theme.colorScheme.primary;
-    return base.withValues(alpha: 0.15 + 0.75 * intensity.clamp(0.0, 1.0));
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -293,7 +298,7 @@ class _HeatmapCard extends ConsumerWidget {
                         margin: const EdgeInsets.only(bottom: SSpacing.sm),
                         padding: const EdgeInsets.all(SSpacing.md),
                         decoration: BoxDecoration(
-                          color: _colorFor(theme, zone.intensity),
+                          color: demandBarColor(theme, zone.intensity),
                           borderRadius: BorderRadius.circular(SRadius.md),
                         ),
                         child: Row(
@@ -306,7 +311,9 @@ class _HeatmapCard extends ConsumerWidget {
                             ),
                             Text(
                               l10n.toolsHeatmapRequests(zone.openRequests),
-                              style: theme.textTheme.bodySmall,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurface,
+                              ),
                             ),
                           ],
                         ),
