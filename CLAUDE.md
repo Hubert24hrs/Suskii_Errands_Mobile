@@ -74,9 +74,9 @@ Phases 0 and 1 produce documents only. Spike code is throwaway: `spike/*` branch
 **2026-12-30: the first people on 1.6.0 met three faults that stop somebody for good**
 (`docs/audit/AUDIT-2026-12-22.md`, *What the first people met, 30 December*). (1) **A phone whose clock is an hour or
 more ahead is signed out within two minutes.** The library holds a ticket's end, which is the server's time, against
-the phone's clock. `SessionClock` in `packages/suskii_data` moves the end by what the server's answers say; on the
-website `sessionClock.ts` counts it from the moment it asked. **Delete `SessionClock` with the move to
-`supabase_flutter` 3**, which has its own repair, and never build a session's end from the phone's clock again.
+the phone's clock. `SessionClock`, one in `packages/suskii_data` and one in the website's `src/lib/supabase`, learns
+from the server's answers how far the device's clock is off and moves the end by as much. **Delete the app's with the
+move to `supabase_flutter` 3**, which has its own repair, and never build a session's end from the phone's clock again.
 (2) A Meet sign-up left between the photo and the area never came back. (3) A provider's ID number without its photo
 read "in review", and rang the alarm for work nobody could do. The server's half of (2) and (3)
 (`20261230120000`) helps 1.6.0 at once and goes out with the server deploy below; the rest is build 40 and the next

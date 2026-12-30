@@ -9,19 +9,22 @@
 --     something nobody could do, and an alarm that is open does not ring again for the next thing.
 --     Until there is a photo, the number now waits for the person: they read that it is not done,
 --     it is not counted as work, and it cannot be approved. The officer's page goes on listing it,
---     because a number keeps everybody else from using it and only a refusal lets it go.
+--     because a number keeps everybody else from using it and only a refusal lets it go. Refused
+--     and sent again, it does not put the whole person "in review" either.
 --
--- Only what is reported changes, for the released app as well. Nothing stored is touched.
+-- The released app reads all of it as well. Nothing already stored is touched.
 
 -- ---------------------------------------------------------------------------
 -- 1. Meet: a sign-up that was left.
 -- ---------------------------------------------------------------------------
 
 -- Not while somebody is in it: the released app goes on from its last page by the state it read
--- before, and `draft` there makes them press Finish twice. Their last photo tells (`updated_at`
--- also moves on the first call of every day). And nobody others have seen, by the test
--- `meet_set_area` makes: after a change of country the area is empty too, and the sign-up would
--- stand between them and their chats.
+-- before, and `draft` there makes them press Finish twice. Nor while they look around afterwards,
+-- because the app leaves whatever is open for the sign-up. Their last photo tells (`updated_at`
+-- also moves on the first call of every day), and six hours fall between two visits.
+-- And nobody for whom the sign-up would stand in the way: of the people they have met, by the test
+-- `meet_set_area` makes (a change of country empties the area too), or of a meet-up they host or
+-- go to, which needs no finished profile.
 CREATE FUNCTION private.meet_signup_left(p_profile public.meet_profiles)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -32,11 +35,18 @@ AS $$
      AND p_profile.newcomer_until IS NULL
      AND NOT EXISTS (SELECT 1 FROM public.meet_photos ph
                      WHERE ph.profile_id = p_profile.id
-                       AND ph.created_at > now() - interval '10 minutes')
+                       AND ph.created_at > now() - interval '6 hours')
      AND NOT EXISTS (SELECT 1 FROM public.meet_matches m
                      WHERE p_profile.id IN (m.profile_low, m.profile_high))
      AND NOT EXISTS (SELECT 1 FROM public.meet_swipes s WHERE s.to_profile_id = p_profile.id)
-     AND NOT EXISTS (SELECT 1 FROM public.meet_signals g WHERE g.to_profile_id = p_profile.id);
+     AND NOT EXISTS (SELECT 1 FROM public.meet_signals g WHERE g.to_profile_id = p_profile.id)
+     AND NOT EXISTS (SELECT 1 FROM public.meetups e
+                     WHERE e.host_id = p_profile.user_id
+                       AND e.status = 'published' AND e.ends_at > now())
+     AND NOT EXISTS (SELECT 1 FROM public.meetup_attendees a
+                     JOIN public.meetups e ON e.id = a.meetup_id
+                     WHERE a.user_id = p_profile.user_id
+                       AND e.status = 'published' AND e.ends_at > now());
 $$;
 REVOKE ALL ON FUNCTION private.meet_signup_left(public.meet_profiles)
   FROM PUBLIC, anon, authenticated;
@@ -121,6 +131,44 @@ AS $$
                        AND ph.status IN ('in_review', 'verified'));
 $$;
 REVOKE ALL ON FUNCTION private.id_number_lacks_photo(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Replaced whole. Otherwise the 20260921120100 definition.
+CREATE OR REPLACE FUNCTION private.refresh_verification(p_user uuid)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_country char(2);
+  v_mode    public.user_mode;
+BEGIN
+  SELECT p.country_code INTO v_country FROM public.profiles p WHERE p.user_id = p_user;
+
+  FOREACH v_mode IN ARRAY ARRAY['customer', 'provider']::public.user_mode[] LOOP
+    UPDATE public.profiles p
+    SET customer_verification = CASE WHEN v_mode = 'customer' THEN v_new.value
+                                     ELSE p.customer_verification END,
+        provider_verification = CASE WHEN v_mode = 'provider' THEN v_new.value
+                                     ELSE p.provider_verification END
+    FROM (
+      SELECT CASE
+        -- Any required step expired: the whole standing lapses, which is what stops new work.
+        WHEN bool_or(coalesce(s.status, 'not_started') = 'expired') THEN 'expired'
+        WHEN bool_and(coalesce(s.status, 'not_started') = 'verified') THEN 'verified'
+        WHEN bool_or(coalesce(s.status, 'not_started') = 'rejected') THEN 'rejected'
+        -- Once nothing is missing any more, by the test `submit_kyc_for_review` makes. Before that
+        -- the app would stop asking for what is.
+        WHEN bool_or(coalesce(s.status, 'not_started') = 'in_review')
+             AND bool_and(coalesce(s.status, 'not_started')
+                          IN ('in_progress', 'in_review', 'verified')) THEN 'in_review'
+        WHEN bool_or(coalesce(s.status, 'not_started') <> 'not_started') THEN 'pending'
+        ELSE 'unverified' END::public.verification_status AS value
+      FROM unnest(private.required_kyc_steps(v_country, v_mode)) AS r(kind)
+      LEFT JOIN kyc.kyc_steps s ON s.user_id = p_user AND s.kind = r.kind
+    ) AS v_new
+    WHERE p.user_id = p_user;
+  END LOOP;
+END $$;
 
 -- Replaced whole. Otherwise the 20261024140000 definition.
 CREATE OR REPLACE FUNCTION public.get_my_kyc_profile(p_mode public.user_mode DEFAULT NULL)

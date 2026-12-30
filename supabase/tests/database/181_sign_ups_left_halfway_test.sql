@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(39);
+SELECT plan(46);
 
 CREATE FUNCTION pg_temp.who(p_n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1810000-0000-4000-8000-00000000000' || p_n)::uuid;
@@ -82,11 +82,29 @@ SELECT is(pg_temp.told(1), 'draft', 'a name and no photo is a sign-up under way'
 SELECT pg_temp.photo(1, 'pending_review');
 SELECT is(pg_temp.told(1), 'pending_review',
   'just after the photo they hear what they heard before: they are still on the sign-up''s pages');
-SELECT pg_temp.photo_sent(1, interval '9 minutes');
-SELECT is(pg_temp.told(1), 'pending_review', 'nine minutes later too');
-SELECT pg_temp.photo_sent(1, interval '11 minutes');
+SELECT pg_temp.photo_sent(1, interval '5 hours');
+SELECT is(pg_temp.told(1), 'pending_review', 'for the rest of that visit too');
+SELECT pg_temp.photo_sent(1, interval '7 hours');
 SELECT is(pg_temp.told(1), 'draft',
   'left there, the app is told to go back to the sign-up, although the profile was stamped today');
+SAVEPOINT plans;
+CREATE FUNCTION pg_temp.meetup(p_host integer) RETURNS uuid LANGUAGE sql AS $fn$
+  INSERT INTO public.meetups (host_id, country_code, title, venue_name, venue_point, starts_at, ends_at, capacity)
+  VALUES (pg_temp.who(p_host), 'NG', 'A walk', 'Freedom Park',
+          extensions.ST_SetSRID(extensions.ST_MakePoint(3.3958, 6.4478), 4326)::extensions.geography,
+          now() + interval '1 day', now() + interval '26 hours', 10)
+  RETURNING id;
+$fn$;
+SELECT pg_temp.meetup(1);
+SELECT is(pg_temp.told(1), 'pending_review', 'whoever hosts a meet-up tomorrow still gets to it, to call it off');
+UPDATE public.meetups SET starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour'
+WHERE host_id = pg_temp.who(1);
+SELECT is(pg_temp.told(1), 'draft', 'until it is over');
+INSERT INTO public.meetup_attendees (meetup_id, user_id) VALUES (pg_temp.meetup(4), pg_temp.who(1));
+SELECT is(pg_temp.told(1), 'pending_review', 'and so does whoever has a seat at one');
+UPDATE public.meetups SET status = 'cancelled', cancelled_at = now() WHERE host_id = pg_temp.who(4);
+SELECT is(pg_temp.told(1), 'draft', 'until it is called off');
+ROLLBACK TO plans;
 SELECT is(pg_temp.stored(1), 'pending_review', 'and nothing stored has moved: the photo still waits for staff');
 SELECT isnt(pg_temp.area(1, 6.5095, 3.3711), NULL, 'they come back and set their area');
 SELECT is(pg_temp.told(1), 'pending_review', 'with everything done, "in review" is the truth about their photo');
@@ -194,6 +212,10 @@ BEGIN
   RESET ROLE;
   RETURN v;
 END $fn$;
+-- Whether the app still asks them to finish: `pending` and `rejected` do, `in_review` does not.
+CREATE FUNCTION pg_temp.standing(p_n integer) RETURNS text LANGUAGE sql AS $fn$
+  SELECT p.provider_verification::text FROM public.profiles p WHERE p.user_id = pg_temp.who(p_n);
+$fn$;
 CREATE FUNCTION pg_temp.hours_pass(p_n integer, p_hours integer) RETURNS void LANGUAGE sql AS $fn$
   UPDATE kyc.kyc_steps SET submitted_at = submitted_at - make_interval(hours => p_hours)
   WHERE user_id = pg_temp.who(p_n);
@@ -221,11 +243,19 @@ SELECT is(pg_temp.decide(5, 'government_id', 'rejected', 'k181-decide-000000002'
   'so an officer can refuse it as it is');
 SELECT ok(pg_temp.number(6, 'k181-number-000000003'), 'which lets the number go');
 ROLLBACK TO refused;
+SELECT pg_temp.decide(5, 'government_id', 'rejected', 'k181-decide-000000007');
+SELECT is(pg_temp.standing(5), 'rejected', 'refused, they are told');
+SELECT pg_temp.number(5, 'k181-number-000000006');
+SELECT is(pg_temp.standing(5), 'pending', 'sent again, the number alone does not put them in review');
 
 SELECT pg_temp.id_photo(5, 'k181-photo-0000000001', 'one.jpg');
 SELECT is(pg_temp.reads(5), 'government_id in_review, id_document_capture in_review',
   'the photo comes, and both are in review');
 SELECT is(pg_temp.work(5), '2, 0 h', 'both are work for staff, and they have waited since the photo came');
+SELECT pg_temp.act(5);
+SET LOCAL ROLE authenticated;
+SELECT is(public.submit_kyc_for_review('k181-review-000000001')::text, 'in_review', 'and so are they, once they ask');
+RESET ROLE;
 SELECT pg_temp.hours_pass(5, 25);
 SELECT is(pg_temp.work(5) || ', ' || (public.get_queue_alarm() #>> '{checks,id_checks,status}'), '2, 25 h, fail',
   'a day later the alarm rings');
@@ -241,8 +271,7 @@ SELECT is(pg_temp.decide(5, 'id_document_capture', 'approved', 'k181-decide-0000
 SELECT is(pg_temp.reads(5) || ' / ' || pg_temp.work(5), 'government_id in_review, id_document_capture verified / 1, 0 h',
   'and the number is still in review, against the approved photo');
 SELECT is(pg_temp.decide(5, 'government_id', 'approved', 'k181-decide-000000005'), 'verified', 'and is approved');
-SELECT is((SELECT p.provider_verification::text FROM public.profiles p WHERE p.user_id = pg_temp.who(5)), 'verified',
-  'which makes them a provider');
+SELECT is(pg_temp.standing(5), 'verified', 'which makes them a provider');
 
 -- Where the list asks for no photo, the number is checked as it is.
 INSERT INTO public.remote_config (key, country_code, value, client_visible)
