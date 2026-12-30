@@ -1,11 +1,12 @@
 -- 20261230200000: Meet selfies among what waits for staff. What has to hold: a selfie is counted, with
--- the age of the oldest, for the roles that decide selfies and in their countries; only one that
--- somebody can decide counts; the alarm pages after a day and stops with the decision; and the numbers
--- of the other queues do not move.
+-- the age of the oldest, for the roles that decide selfies and in their countries; it does not count
+-- without its picture, nor while its member is suspended, turned away or gone; the alarm pages after a
+-- day and stops with the decision; the page goes on listing what the card leaves out, because RB-01 has
+-- somebody decide it there every day; and the numbers of the other queues do not move.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(47);
+SELECT plan(53);
 
 CREATE FUNCTION pg_temp.act(p_user text, p_aal text DEFAULT 'aal2') RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -74,9 +75,15 @@ BEGIN
   END IF;
   RETURN v_id;
 END $fn$;
-CREATE FUNCTION pg_temp.sent(p_user uuid, p_hours integer) RETURNS void LANGUAGE sql AS $fn$
-  UPDATE public.meet_verifications SET submitted_at = pg_temp.ago(p_hours)
+CREATE FUNCTION pg_temp.sent(p_user uuid, p_hours integer, p_minutes integer DEFAULT 0) RETURNS void
+LANGUAGE sql AS $fn$
+  UPDATE public.meet_verifications SET submitted_at = pg_temp.ago(p_hours) - make_interval(mins => p_minutes)
   WHERE user_id = p_user AND status = 'submitted';
+$fn$;
+-- Who the page of the selfies lists for somebody.
+CREATE FUNCTION pg_temp.page(p_by text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.run(p_by, $q$SELECT string_agg(q ->> 'first_name', ', ' ORDER BY q ->> 'first_name')
+                              FROM public.admin_meet_verification_queue() q$q$);
 $fn$;
 CREATE FUNCTION pg_temp.decide(p_by text, p_user text, p_reason text DEFAULT NULL) RETURNS text
 LANGUAGE sql AS $fn$
@@ -104,12 +111,13 @@ $fn$;
 \set finance '''e1850016-0000-4000-8000-000000000016'''
 \set disputes '''e1850017-0000-4000-8000-000000000017'''
 \set verifier_rw '''e1850018-0000-4000-8000-000000000018'''
+\set second '''e1850019-0000-4000-8000-000000000019'''
 
 INSERT INTO auth.users (id, email, raw_user_meta_data)
 SELECT ('e18500' || n || '-0000-4000-8000-0000000000' || n)::uuid, 'selfies185-' || n || '@example.test',
        '{"country_code": "NG"}'
 FROM unnest(ARRAY['01', '02', '03', '04', '05', '06', '07', '08', '10', '11', '12', '13', '14', '15', '16',
-                  '17', '18']) n;
+                  '17', '18', '19']) n;
 UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'e18500%';
 UPDATE public.profiles SET country_code = 'RW' WHERE user_id = :gael;
 INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
@@ -121,7 +129,8 @@ INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   (:support, ARRAY['support_agent']::public.admin_role[], ARRAY['NG']::char(2)[]),
   (:finance, ARRAY['finance_officer']::public.admin_role[], ARRAY['NG']::char(2)[]),
   (:disputes, ARRAY['dispute_officer']::public.admin_role[], ARRAY['NG']::char(2)[]),
-  (:verifier_rw, ARRAY['verification_officer']::public.admin_role[], ARRAY['RW']::char(2)[]);
+  (:verifier_rw, ARRAY['verification_officer']::public.admin_role[], ARRAY['RW']::char(2)[]),
+  (:second, ARRAY['super_admin']::public.admin_role[], NULL);
 UPDATE public.feature_flags SET enabled = true
 WHERE key IN ('meet.v5', 'meet.photo_verification') AND country_code IS NULL;
 INSERT INTO private.meet_testers (user_id) SELECT id FROM auth.users WHERE id::text LIKE 'e18500%';
@@ -192,7 +201,7 @@ SELECT alike(pg_temp.refused(:owner, 'SELECT public.get_queue_alarm()'), 'permis
   'and the alarm is for the health function alone');
 
 -- ---------------------------------------------------------------------------------------------
--- 3. Only what somebody can decide
+-- 3. What does not count
 -- ---------------------------------------------------------------------------------------------
 SELECT pg_temp.selfie(:bola, 'Bola', 'NG', true, 'pending_review');
 SELECT is(pg_temp.card(:owner), '2 0', 'a member whose first photo still waits may ask for the tick, and counts');
@@ -259,10 +268,11 @@ SELECT is(pg_temp.alarm(), 'ok 6 0 0 24', 'the alarm counts them all');
 -- ---------------------------------------------------------------------------------------------
 -- 5. The age, the alarm and the decision
 -- ---------------------------------------------------------------------------------------------
-SELECT pg_temp.sent(:ama, 23);
+SELECT pg_temp.sent(:ama, 23, 59);
 SELECT pg_temp.sent(:gael, 5);
 SELECT is(pg_temp.card(:owner) || ', ' || pg_temp.card(:owner, 'RW') || ', ' || pg_temp.alarm(),
-  '5 23, 1 5, ok 6 0 23 24', 'the card says how long the oldest of its country has waited');
+  '5 23, 1 5, ok 6 0 23 24',
+  'the card says how many whole hours the oldest of its country has waited');
 SELECT pg_temp.sent(:ama, 25);
 SELECT is(pg_temp.card(:verifier) || ', ' || pg_temp.alarm() || ', ' || (public.get_queue_alarm() ->> 'status'),
   '4 25, fail 6 1 25 24, fail', 'after a day it is late and the alarm fails');
@@ -299,6 +309,37 @@ SELECT private.meet_erase_account(:hadiza);
 SELECT is((SELECT v.status FROM public.meet_verifications v WHERE v.user_id = :hadiza) || ', '
           || pg_temp.card(:owner) || ', ' || pg_temp.alarm(), 'submitted, 3 400, skipped 3 0 400 0',
   'an erased account does not, though what was sent is still kept for the report');
+
+-- ---------------------------------------------------------------------------------------------
+-- 7. What the card leaves out is still on the page, to be decided like any other
+-- ---------------------------------------------------------------------------------------------
+UPDATE public.remote_config SET value = '24' WHERE key = 'ops.queue_alarm_hours' AND country_code IS NULL;
+SELECT pg_temp.run(:owner, format(
+  'SELECT public.admin_meet_suspend(''key-185-suspend-002'', %L, NULL, ''ban_evasion'', NULL)', :chike));
+SELECT pg_temp.run(:second, (SELECT format('SELECT public.admin_meet_approve_ban(''key-185-ban-000001'', %L)',
+  s.approval_id) FROM public.meet_suspensions s WHERE s.user_id = :chike AND s.approval_id IS NOT NULL));
+SELECT pg_temp.run(:owner, format(
+  'SELECT public.admin_meet_correct_birth_date(''key-185-birth-0003'', %L, ''2012-04-04'', ''ID seen'')', :dayo));
+SELECT is(pg_temp.card(:owner) || ', ' || pg_temp.alarm(), '1 0, ok 1 0 0 24',
+  'somebody banned for good and somebody turned away are on no card and in no alarm');
+SELECT is(pg_temp.page(:moderator), 'Chike, Dayo, Efe, Vero', 'the page lists them all the same');
+SELECT is(pg_temp.decide(:moderator, :chike, 'other') || ', ' || pg_temp.decide(:moderator, :dayo, 'other'),
+  'rejected, rejected', 'and takes a decision on both');
+SELECT is((SELECT string_agg(v.purge_after::date - now()::date || ' days', ', ') FROM public.meet_verifications v
+           WHERE v.user_id IN (:chike, :dayo) AND v.status = 'rejected'), '30 days, 30 days',
+  'which starts the days until their pictures are deleted');
+
+-- One person who decides alone, and sent one: RB-17 section 1 says what ends it.
+UPDATE public.admin_users SET disabled_at = now() WHERE user_id <> :owner;
+UPDATE public.meet_verifications SET status = 'expired' WHERE status = 'submitted';
+SELECT pg_temp.selfie(:owner, 'Ola');
+SELECT pg_temp.sent(:owner, 30);
+SELECT is(pg_temp.card(:owner) || ', ' || coalesce(pg_temp.page(:owner), 'nobody') || ', ' || pg_temp.alarm(),
+  '0 -, nobody, fail 1 1 30 24', 'their own is on neither their card nor their page, and the alarm counts it');
+SELECT is(pg_temp.refused(:owner, format(
+    'SELECT public.admin_meet_decide_verification(''key-185-own-000001'', %L, true, NULL)',
+    (SELECT v.id FROM public.meet_verifications v WHERE v.user_id = :owner))), 'ERR_PERMISSION_DENIED',
+  'and they cannot decide it');
 
 SELECT * FROM finish();
 ROLLBACK;
