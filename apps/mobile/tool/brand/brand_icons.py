@@ -194,6 +194,10 @@ def write_logos(logo: Artwork, icon: Artwork) -> None:
         icon.tile.resize((256, 256), Image.LANCZOS).save(
             app / "src" / "app" / "icon.png", optimize=True
         )
+    # The emails' picture: many mail programs cannot draw a WebP, and no email carries a file.
+    logo.tile.resize((144, 144), Image.LANCZOS).save(
+        ROOT / "apps" / "web-marketing" / "public" / "brand" / "suskii_email.png", optimize=True
+    )
     for scale, name in ((1, "LaunchImage"), (2, "LaunchImage@2x"), (3, "LaunchImage@3x")):
         icon.tile.resize((96 * scale, 96 * scale), Image.LANCZOS).save(
             IOS / "LaunchImage.imageset" / f"{name}.png", optimize=True

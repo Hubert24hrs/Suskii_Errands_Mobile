@@ -254,6 +254,8 @@ otp_expiry = 600
 # website take in place of a link, so confirming an account and resetting a password need no deep
 # link. The hosted projects need the same templates set in the dashboard (PR "Sign in with email
 # and password or Google", owner steps).
+# The logo in them is a file of the public website (apps/web-marketing/public/brand/
+# suskii_email.png): put the website online before the templates, or the picture is missing.
 [auth.email.template.confirmation]
 subject = "Your Suskii : Errands & Meet confirmation code"
 content_path = "./supabase/templates/confirmation.html"
