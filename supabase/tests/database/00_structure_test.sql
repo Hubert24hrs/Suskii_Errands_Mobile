@@ -115,6 +115,8 @@ SELECT is(
        'public.submit_identity_document', 'public.submit_police_clearance',
        -- The number and the photo of an ID in one call (20261230210100, ADR-0070).
        'public.submit_identity',
+       -- An approval taken back, and what was decided (20261230210300), checking for staff inside.
+       'public.reopen_kyc_step', 'public.kyc_decided_steps',
        'public.get_my_kyc_profile', 'public.kyc_review_queue',
        'public.decide_kyc_step', 'public.request_document_access',
        'public.verification_summary',

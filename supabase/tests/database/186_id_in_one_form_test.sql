@@ -313,10 +313,14 @@ SELECT is(pg_temp.form(4, 'other', 'passport', 'B1860004', 'second.jpg'), 'in_re
   'another ID with its own photo is judged whole, although the old photo was approved');
 SELECT is(pg_temp.on_file(4), 'passport B1860004; number in_review x3; photo in_review x2 second.jpg',
   'and nothing of the first one is left');
-UPDATE public.profiles SET provider_verification = 'suspended' WHERE user_id = pg_temp.uid(12);
+UPDATE public.provider_profiles SET suspended_until = now() + interval '7 days'
+WHERE user_id = pg_temp.uid(12);
 SELECT is(pg_temp.form(12, 'suspended', 'nin', '18600000012', 'front.jpg'), 'in_review / in_review',
   'somebody who is suspended may send the form');
-SELECT is(pg_temp.standing(12), 'suspended', 'and stays suspended');
+SELECT is(pg_temp.decide(12, 'twelve-number', 'number', 'approved') || ' '
+          || pg_temp.decide(12, 'twelve-photo', 'photo', 'approved') || ' '
+          || private.provider_status(pg_temp.uid(12)), 'verified verified suspended',
+  'and approved or not, stays suspended');
 
 -- ---------------------------------------------------------------------------
 -- The switch on, for one country.

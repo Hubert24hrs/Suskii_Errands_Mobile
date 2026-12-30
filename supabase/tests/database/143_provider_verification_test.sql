@@ -145,8 +145,11 @@ SELECT is((SELECT array_agg(kind::text ORDER BY kind::text) FROM public.kyc_revi
 INSERT INTO pv
 SELECT kind::text, step_id FROM public.kyc_review_queue()
 WHERE user_id = 'e3111111-1111-4111-8111-000000000143';
+-- The three answers an installed console reads. Those beside them came with 20261230210400, for the
+-- page that shows the whole ID, and are held to their exact shape in 187.
 SELECT is(public.get_kyc_step_payload((SELECT id FROM pv WHERE name = 'government_id'),
-            'kyc_review'),
+            'kyc_review')
+          - ARRAY['first_name', 'last_name', 'date_of_birth', 'number', 'photo'],
   jsonb_build_object('id_type', 'nin', 'id_number', '99988877766', 'issuing_country', 'NG'),
   'the officer reads the type and the number last sent, to hold against the photograph');
 RESET ROLE;
