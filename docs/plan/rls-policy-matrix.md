@@ -125,14 +125,18 @@ No role has table privileges on `kyc.*`. The matrix is expressed as **functions*
 | Function | User | Verification Officer | Support | Super admin |
 |---|---|---|---|---|
 | `start_verification_session(kind)` / `submit_kyc_step(kind, input)` | own | — | — | — |
-| `get_my_kyc_profile()` → outcomes + reason keys | own | — | — | — |
+| `submit_identity(kind, number, photo)`, the number and the photo of an ID in one call, with the legal name and the birth date while `kyc.id_details` is on (rev. 2026-12-30); `submit_identity_document(kind, number)` for the number alone, which installed apps still call. Ten accepted a day, both together | own | — | — | — |
+| `get_my_kyc_profile()` → outcomes + reason keys, and which kind of ID is on file (rev. 2026-12-30), never its number | own | — | — | — |
 | payout name check: not a client function (rev. 2026-10-13). `add_payout_account()` takes the account; the gateway's name enquiry runs in `payments-worker` and returns through `gateway_record_account_verification()` | own | — | — | — |
 | `kyc_review_queue()` (the ID number's row carries the same person's ID photo, whatever was decided about the photo; rev. 2026-12-22), `business_verification_queue()` (one queue per surface, rev. 2026-10-13) | — | scope | — | — |
 | `decide_kyc_step(step_id, decision, reason_key)` | — | scope; **writes `audit.log`** | — | — |
+| `reopen_kyc_step(step_id, reason_key)` takes an approval back (rev. 2026-12-30) | — | scope, never their own and never of an account they onboarded; **writes `audit.log`**; TOTP code within 5 min | — | as Verification, every country |
+| `kyc_decided_steps()`: who was approved or refused in the last 90 days, by whom and why; no number and no file (rev. 2026-12-30) | — | scope, never their own | — | as Verification, every country |
+| `get_kyc_step_payload(step_id, reason_code)`: what was typed for a step. Either step of an ID answers with all of it: kind, number, name, birth date and how each half stands (rev. 2026-12-30) | — | scope, never their own; **writes `audit.kyc_access` and `audit.log`**, one line for the number and one for the name with the birth date; TOTP code within 5 min | — | as Verification, every country |
 | `request_document_access(upload_ref, reason_code)`, then the `kyc-document-url` Edge Function signs → URL valid 60 s | — | scope; **writes `audit.kyc_access`**; TOTP code within 5 min | — | — |
 | `verification_summary(user_id)` — status only, no documents | — | scope | scope | yes |
 
-**Deny cases that must have tests:** a user reading their own uploaded document (upload-only bucket — denied, spec); support viewing any document; a Verification Officer deciding their *own* KYC; a signed URL used after expiry.
+**Deny cases that must have tests:** a user reading their own uploaded document (upload-only bucket — denied, spec); support viewing any document; a Verification Officer deciding their *own* KYC, or taking back their own approval; a signed URL used after expiry.
 
 ## 5. Marketplace
 
@@ -364,6 +368,15 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-12-30** (ADR-0070, `20261230210000` to `20261230210400`, owner). §4: an ID is sent in one call,
+`submit_identity()`, and an approval can be taken back. `reopen_kyc_step()` is for whoever may decide
+the step, by the same rules and with a TOTP code within 5 min, and does what a refusal does: the
+number goes off file and the person is asked again. `kyc_decided_steps()` lists the decisions of the
+last 90 days without a number or a file. `get_kyc_step_payload()` gets the row it lacked: both steps
+of an ID now answer with the whole ID, so opening the page of the photo is written down as opening the
+number, and the name with the birth date gets a line of its own. The three new columns of
+`kyc.identity_documents` are sealed like the number, and no role reads them.
 
 **2026-12-22** (`20261222130000`, owner). An under-18 date at `meet_check_in()` shuts Meet and the
 meet-up list to that account and bars no phone: `meet_age_refusal_devices` is written by a staff

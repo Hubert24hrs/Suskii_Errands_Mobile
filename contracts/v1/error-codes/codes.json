@@ -313,7 +313,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it.",
+      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step).",
       "client_action": "Reload the job or record; its state changed."
     },
     {
@@ -467,7 +467,7 @@
       "sqlstate": "P0001",
       "http_status": 401,
       "retryable": true,
-      "description": "A sensitive admin action (approving a withdrawal, resolving a dispute, opening a KYC document, proposing or signing a configuration change) needs a TOTP code entered in the last five minutes. Read from the session's `amr`; `aal2` alone is not enough. Also, when `payouts.require_recent_auth` is true (remote config, off by default): adding a payout account, making one the default and asking for a withdrawal need a sign-in by any method in the last five minutes.",
+      "description": "A sensitive admin action (approving a withdrawal, resolving a dispute, opening a KYC document, taking back the approval of a KYC step, proposing or signing a configuration change) needs a TOTP code entered in the last five minutes. Read from the session's `amr`; `aal2` alone is not enough. Also, when `payouts.require_recent_auth` is true (remote config, off by default): adding a payout account, making one the default and asking for a withdrawal need a sign-in by any method in the last five minutes.",
       "client_action": "Ask for a fresh code (`mfa.challengeAndVerify` on the same session), then retry with the same idempotency key. For the payout actions, have the person sign in again (one-time code or password), then retry with the same idempotency key."
     },
     {
