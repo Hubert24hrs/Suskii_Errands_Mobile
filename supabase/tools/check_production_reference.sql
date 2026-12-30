@@ -87,6 +87,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW') THEN
     RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
   END IF;
+  -- Nigeria takes the NIN, the passport and the driver's licence, in the order the apps show them
+  -- (the owner, 2026-12-30; 20261230210500, ADR-0070).
+  IF (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'NG')
+       IS DISTINCT FROM '["nin", "passport", "drivers_licence"]'::jsonb THEN
+    RAISE EXCEPTION 'Nigeria does not accept a NIN, a passport and a driver''s licence: %',
+      (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'NG');
+  END IF;
   -- Any valid identification card (the owner, 2026-12-21; 20261221110000, ADR-0063): Rwanda takes
   -- a driver's licence as Nigeria does. The dev seed sets the pack whole, so only a database built
   -- from the migrations shows that the migration added it.

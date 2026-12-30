@@ -7,9 +7,9 @@ INSERT INTO public.countries
   (code, name, status, currency_code, calling_code, default_language, supported_languages, config)
 VALUES
   -- Every country takes payment in the app through Flutterwave (owner, 2026-12-15;
-  -- 20261215130000).
+  -- 20261215130000). Nigeria takes three kinds of ID (20261230210500).
   ('NG', 'Nigeria',      'live', 'NGN', '234', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"],
+   '{"client": {"accepted_id_types": ["nin", "passport", "drivers_licence"],
                 "payment_mode": "in_app", "payment_methods": ["bank_transfer", "card", "ussd"],
                 "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"}]},
      "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],

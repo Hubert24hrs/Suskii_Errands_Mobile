@@ -1,12 +1,12 @@
--- The officer's side of the provider's ID (migrations 20261230210200 to 20261230210400, ADR-0070):
+-- The officer's side of the provider's ID (migrations 20261230210200 to 20261230210500, ADR-0070):
 -- a person's own profile says which ID is on file, the officer sees the whole ID on one page even
 -- when one half is decided, an approval can be taken back, and what was decided is listed for 90
 -- days. What an approval taken back does to somebody at work is held against what a document that
--- ran out does, because it is meant to be the same.
+-- ran out does, because it is meant to be the same. At the end, the kinds of ID Nigeria takes.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(99);
+SELECT plan(116);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1870000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -245,6 +245,8 @@ SELECT is(pg_temp.page(20, pg_temp.step(4, 'vehicle_documents')), NULL,
 SELECT is(pg_temp.decide(20, 'one-photo', 1, 'id_document_capture', 'approved'), 'verified',
   'person 1 is approved whole');
 SELECT is(pg_temp.standing(1), 'verified / approved', 'and is a verified provider');
+SELECT is(pg_temp.page(20, pg_temp.step(1, 'government_id'))::jsonb,
+  pg_temp.whole_id('verified', 'verified'), 'whose ID can still be opened, decided or not');
 SELECT ok(NOT has_function_privilege('anon', 'public.reopen_kyc_step(text,uuid,text)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.kyc_decided_steps(integer,timestamptz)', 'EXECUTE'),
   'nobody comes near it without an account');
@@ -288,6 +290,8 @@ SELECT is(pg_temp.decide(21, 'officer-number', 20, 'government_id', 'approved'),
   'which another officer approves');
 SELECT is(pg_temp.take_back(20, 'own', pg_temp.step(20, 'government_id')), 'ERR_PERMISSION_DENIED',
   'their own approval is not theirs to take back');
+SELECT is(pg_temp.page(20, pg_temp.step(20, 'id_document_capture')), 'ERR_PERMISSION_DENIED',
+  'nor is their own ID theirs to open');
 INSERT INTO public.admin_onboardings (user_id, account_kind, purpose, country_code, onboarded_by)
 VALUES (pg_temp.uid(1), 'individual', 'provider', 'NG', pg_temp.uid(21));
 SELECT is(pg_temp.take_back(21, 'onboarded', pg_temp.step(1, 'government_id')),
@@ -525,6 +529,56 @@ SELECT is(pg_temp.decided(22) || ' | ' || pg_temp.decided(24, '50'),
 SELECT is(pg_temp.decided(23), 'ERR_PERMISSION_DENIED', 'support, finance and dispute staff do not see it');
 SELECT is(pg_temp.call(1, $$SELECT count(*)::text FROM public.kyc_decided_steps()$$),
   'ERR_PERMISSION_DENIED', 'nor does anybody who is not staff');
+
+-- ---------------------------------------------------------------------------
+-- Nigeria takes three kinds of ID. What is on file under the two that left goes on.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.nigeria_takes(p_kinds jsonb) RETURNS void LANGUAGE sql AS $fn$
+  UPDATE public.countries SET config = jsonb_set(config, '{client,accepted_id_types}', p_kinds)
+  WHERE code = 'NG';
+$fn$;
+CREATE TEMP TABLE kinds AS
+SELECT config #> '{client,accepted_id_types}' AS now_taken FROM public.countries WHERE code = 'NG';
+SELECT is(pg_temp.call(13, $$SELECT public.get_bootstrap('NG', 'android')
+                             #>> '{country_pack,client,accepted_id_types}'$$),
+  '["nin", "passport", "drivers_licence"]', 'the apps are given three kinds of ID, in this order');
+SELECT pg_temp.nigeria_takes('["nin", "bvn", "voters_card", "drivers_licence", "passport"]');
+SELECT ok(pg_temp.call(14,
+  $$SELECT public.submit_identity_document('key-187-bvn-before01', 'bvn', '22300000187')$$)
+  !~ 'ERR_', 'a BVN is sent without a photo while it is still taken');
+SELECT is(pg_temp.form(15, 'voter-before', 'votersCard', '90F5B187', 'front.jpg', 'Bola', 'Ade',
+                       '1990-01-01'), 'in_review / in_review', 'and a voter''s card with one');
+SELECT is(pg_temp.form(16, 'bvn-before', 'bvn', '22300000188', 'front.jpg', 'Tayo', 'Eze',
+                       '1990-01-01'), 'in_review / in_review', 'and another BVN with one');
+SELECT is(pg_temp.decide(20, 'bvn-number', 16, 'government_id', 'approved') || ' '
+          || pg_temp.decide(20, 'bvn-photo', 16, 'id_document_capture', 'approved'),
+  'verified verified', 'which is approved');
+SELECT pg_temp.nigeria_takes((SELECT k.now_taken FROM kinds k));
+
+SELECT is(pg_temp.form(13, 'bvn-now', 'bvn', '22300000189', 'front.jpg', 'Bola', 'Ade',
+                       '1990-01-01'), 'ERR_INVALID_ARGUMENT (id_type)', 'now a BVN is refused');
+SELECT is(pg_temp.call(13,
+  $$SELECT public.submit_identity_document('key-187-voter-now001', 'votersCard', '90F5B189')::text$$),
+  'ERR_INVALID_ARGUMENT (id_type)', 'and a voter''s card, sent the way installed apps send it');
+SELECT is(pg_temp.standing(16) || ', ' || pg_temp.own_profile(16),
+  'verified / approved, verified, bvn / verified', 'an approved BVN stays an approved ID');
+SELECT is(pg_temp.own_profile(14), 'in_progress, bvn / not_started',
+  'whose BVN waits for its photo still sees that');
+SELECT is(pg_temp.call(14, format(
+  $$SELECT public.submit_kyc_step('key-187-bvn-photo001', 'id_document_capture', %L)::text$$,
+  ARRAY[pg_temp.uid(14) || '/front.jpg'])), 'in_review', 'and sends the photo');
+SELECT is((SELECT concat_ws(', ', p ->> 'id_type', p ->> 'id_number', p #>> '{photo,status}')
+           FROM (SELECT pg_temp.page(20, pg_temp.step(14, 'government_id'))::jsonb) t(p)),
+  'bvn, 22300000187, in_review', 'the officer sees both');
+SELECT is(pg_temp.decide(20, 'bvn-number-2', 14, 'government_id', 'approved') || ' '
+          || pg_temp.decide(20, 'bvn-photo-2', 14, 'id_document_capture', 'approved') || ', '
+          || pg_temp.standing(14), 'verified verified, verified / approved', 'and approves them');
+SELECT is(pg_temp.decide(20, 'voter-number', 15, 'government_id', 'rejected',
+                         'kycRejectDocUnreadable'), 'rejected', 'a voter''s card is refused');
+SELECT is(pg_temp.form(15, 'voter-again', 'voters_card', '90F5B187', 'second.jpg', 'Bola', 'Ade',
+                       '1990-01-01'), 'ERR_INVALID_ARGUMENT (id_type)', 'and not taken again');
+SELECT is(pg_temp.form(15, 'voter-passport', 'passport', 'B1870015', 'second.jpg', 'Bola', 'Ade',
+                       '1990-01-01'), 'in_review / in_review', 'one of the three is');
 
 SELECT * FROM finish();
 ROLLBACK;
