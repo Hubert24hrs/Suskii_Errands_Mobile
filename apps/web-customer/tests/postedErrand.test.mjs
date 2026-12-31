@@ -383,6 +383,7 @@ test('whatever went wrong twice, the tap that goes through leaves that one erran
 const PAGE_HOLDS = {
   'concierge/ConciergeClient.tsx': 1,
   'concierge/PublishCard.tsx': 0,
+  'requests/new/NewRequestClient.tsx': 1,
 };
 
 test('the pages write an errand in no other way, and hold one for as long as they are open', () => {

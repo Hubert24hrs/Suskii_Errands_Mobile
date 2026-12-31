@@ -9,6 +9,7 @@ import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isUploadableImage, prepareImageForUpload } from '@/lib/imageUpload';
 import { ADDRESS_MIN_MOVE_METRES, metresBetween } from '@/lib/pinAddressLookup';
+import { PostedErrand } from '@/lib/postedErrand';
 import { forgetRequestDraft, keepRequestDraft, keptRequestDraft, type RequestDraft } from '@/lib/requestDraft';
 import { scheduleProblem } from '@/lib/schedule';
 import { serverNow } from '@/lib/serverClock';
@@ -320,11 +321,8 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     enabled: categoryId !== '',
   });
 
-  const draftIntent = useIntentKey();
-  const publishIntent = useIntentKey();
-  // A key names one operation on the server, so the publish step keeps its own: a retry after
-  // a failed publish replays the create (same draft) and publishes under a stable key.
-  const publishStepIntent = useIntentKey();
+  // One for both buttons: what one of them wrote, the other goes on with.
+  const [errand] = useState(() => new PostedErrand(requestRepository));
 
   // Nought is no amount here: the server refuses a price or goods money of nothing.
   const amountOf = (minor: number | null) =>
@@ -352,60 +350,32 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     mediaPaths: photos.flatMap((p) => (p.status === 'uploaded' && p.path ? [p.path] : [])),
   });
 
-  const fingerprint = () => JSON.stringify(buildInput());
+  const business = isBusiness
+    ? {
+        organizationId,
+        poReference,
+        costCenter,
+        onsiteContactName: onsiteName,
+        onsiteContactPhone: onsitePhone,
+      }
+    : undefined;
 
-  const businessDetails = () => ({
-    organizationId,
-    poReference,
-    costCenter,
-    onsiteContactName: onsiteName,
-    onsiteContactPhone: onsitePhone,
-  });
-  const draftBusinessIntent = useIntentKey();
-  const publishBusinessIntent = useIntentKey();
-  /** Names the business on a draft; a personal request skips the step. */
-  const attachBusiness = async (requestId: string, intent: ReturnType<typeof useIntentKey>) => {
-    if (!isBusiness) return;
-    const details = businessDetails();
-    await requestRepository.setRequestBusinessDetails(
-      { requestId, ...details },
-      intent.keyFor(JSON.stringify({ requestId, ...details })),
-    );
+  const openErrand = (id: string) => {
+    forgetRequestDraft();
+    router.push(`/${locale}/requests/${id}`);
   };
 
   const saveDraft = useMutation({
-    mutationFn: async () => {
-      const draft = await requestRepository.createRequest(
-        buildInput(),
-        draftIntent.keyFor(fingerprint()),
-      );
-      await attachBusiness(draft.id, draftBusinessIntent);
-      return draft;
-    },
-    onSuccess: (draft) => {
-      draftIntent.reset();
-      draftBusinessIntent.reset();
-      forgetRequestDraft();
-      router.push(`/${locale}/requests/${draft.id}`);
-    },
+    mutationFn: () => errand.write(buildInput(), business),
+    onSuccess: openErrand,
   });
 
   const publish = useMutation({
-    mutationFn: async () => {
+    mutationFn: () => {
       setVerificationRequired(false);
-      // One intent = create the draft, then publish it, each under its own key.
-      const fp = fingerprint();
-      const draft = await requestRepository.createRequest(buildInput(), publishIntent.keyFor(fp));
-      await attachBusiness(draft.id, publishBusinessIntent);
-      return requestRepository.publishRequest(draft.id, publishStepIntent.keyFor(fp));
+      return errand.post(buildInput(), business);
     },
-    onSuccess: (published) => {
-      publishIntent.reset();
-      publishBusinessIntent.reset();
-      publishStepIntent.reset();
-      forgetRequestDraft();
-      router.push(`/${locale}/requests/${published.id}`);
-    },
+    onSuccess: openErrand,
     onError: (error) => {
       if (isAppError(error, 'ERR_VERIFICATION_REQUIRED')) {
         setVerificationRequired(true);
