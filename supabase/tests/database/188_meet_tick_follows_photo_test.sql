@@ -6,14 +6,14 @@
 -- order, a photo taken away, the worker's check, staff, the backlog); it is back without a new selfie
 -- when a compared photo is first again, but not after a person said that the face is not theirs; the
 -- member is told once and may start again at once, and nobody is told so whom Meet would refuse;
--- staff cannot say yes to a photo they were not shown; and the members who had the tick before keep it
--- on the photos of that day. A selfie nobody answers is closed after its days and its picture erased,
--- whoever it belongs to, unless a child-safety report keeps it; one without a picture is closed after a
--- day; neither is a refusal or a try.
+-- staff cannot say yes to a photo they were not shown, whether their console names the photos or not;
+-- and the members who had the tick before keep it on the photos of that day. A selfie nobody answers is
+-- closed after its days and its picture erased, whoever it belongs to, unless a child-safety report
+-- keeps it; one without a picture is closed after a day; neither is a refusal or a try.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(132);
+SELECT plan(149);
 
 -- ---------------------------------------------------------------------------
 -- People and helpers.
@@ -24,7 +24,8 @@ SELECT u.name, ('c8800000-0000-4000-8000-1881880000' || lpad(u.n::text, 2, '0'))
 FROM unnest(ARRAY['officer', 'moderator', 'viewer', 'ada', 'bola', 'chika', 'dayo', 'efe', 'femi',
                   'gozie', 'hauwa', 'ife', 'jide', 'kemi', 'lola', 'musa', 'ngozi', 'obi', 'pelumi',
                   'quadri', 'rita', 'sola', 'tolu', 'uche', 'vera', 'wale', 'xena', 'yemi', 'zara',
-                  'amara', 'bayo', 'clara', 'dele', 'ebele'])
+                  'amara', 'bayo', 'clara', 'dele', 'ebele', 'farida', 'gbenga', 'halima', 'ikenna',
+                  'joke', 'kunle', 'lami', 'mide', 'nkem', 'ola', 'peju', 'remi', 'sade', 'tara'])
      WITH ORDINALITY u (name, n);
 INSERT INTO auth.users (id, phone)
 SELECT p.id, '23480018800' || right(p.id::text, 2) FROM people p;
@@ -128,6 +129,19 @@ RETURNS text LANGUAGE sql AS $fn$
   SELECT ph.status FROM public.meet_photos ph WHERE ph.id = pg_temp.id(p_photo);
 $fn$;
 
+-- The time at which that check ended, and at which a person decided about a photo it held back. (Here
+-- everything has the one `now()` of this transaction, while the audit log has the time of the clock.)
+CREATE FUNCTION pg_temp.checked_at(p_photo text, p_at timestamptz, p_decided timestamptz DEFAULT NULL)
+RETURNS void LANGUAGE sql AS $fn$
+  UPDATE public.moderation_cases SET created_at = p_at
+  WHERE subject_kind = 'meet_photo' AND subject_id = pg_temp.id(p_photo)::text;
+  UPDATE public.meet_photos ph
+  SET reviewed_at = CASE WHEN EXISTS (SELECT 1 FROM public.moderation_cases c
+                                      WHERE c.subject_kind = 'meet_photo' AND c.subject_id = ph.id::text)
+                         THEN p_decided ELSE p_at END
+  WHERE ph.id = pg_temp.id(p_photo);
+$fn$;
+
 -- The member's new order, as the app sends it.
 CREATE FUNCTION pg_temp.reorder(p_name text, p_key text, VARIADIC p_photos text[])
 RETURNS void LANGUAGE plpgsql AS $fn$
@@ -158,10 +172,11 @@ BEGIN
 END $fn$;
 
 -- The officer's answer, in the words of the console that is there today (four arguments).
-CREATE FUNCTION pg_temp.decide(p_attempt text, p_approve boolean, p_reason text DEFAULT NULL)
+CREATE FUNCTION pg_temp.decide(p_attempt text, p_approve boolean, p_reason text DEFAULT NULL,
+                               p_who text DEFAULT 'officer')
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 BEGIN
-  PERFORM pg_temp.act('officer');
+  PERFORM pg_temp.act(p_who);
   RETURN public.admin_meet_decide_verification(
     p_idempotency_key => 'key-188-decide-' || p_attempt, p_verification_id => pg_temp.id(p_attempt),
     p_approve => p_approve, p_reason_code => p_reason);
@@ -206,8 +221,8 @@ SELECT is(
    FROM pg_proc p, unnest(ARRAY['anon', 'authenticated', 'service_role']) r (role)
    WHERE p.pronamespace = 'private'::regnamespace
      AND p.proname IN ('meet_main_photo', 'meet_may_take_selfie', 'meet_ask_for_selfie',
-                       'meet_refresh_tick', 'meet_approve_verification', 'meet_adopt_ticks',
-                       'meet_verification_daily')
+                       'meet_refresh_tick', 'meet_photo_shown_from', 'meet_approve_verification',
+                       'meet_adopt_ticks', 'meet_verification_daily')
      AND has_function_privilege(r.role, p.oid, 'EXECUTE')),
   NULL, 'the rule, the approval, the daily job and their helpers are nobody''s to call');
 SELECT is(
@@ -221,11 +236,14 @@ SELECT ok(
   AND NOT has_function_privilege('anon',
     'public.admin_meet_decide_verification(text,uuid,boolean,text,uuid[])', 'EXECUTE'),
   'signed-in staff reach it, and nobody without an account');
-SELECT ok(
-  NOT has_column_privilege('authenticated', 'public.meet_profiles', 'photo_verification_id', 'SELECT')
-  AND NOT has_column_privilege('authenticated', 'public.meet_profiles', 'photo_verification_id', 'UPDATE')
-  AND NOT has_column_privilege('service_role', 'public.meet_verifications', 'compared_photo_ids', 'SELECT'),
-  'and no role reads or writes the two new columns');
+SELECT is(
+  (SELECT string_agg(r.role || ' ' || p.privilege || ' ' || c.name, ', ')
+   FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r (role),
+        unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) p (privilege),
+        (VALUES ('public.meet_profiles', 'photo_verification_id'),
+                ('public.meet_verifications', 'compared_photo_ids')) c (relation, name)
+   WHERE has_column_privilege(r.role, c.relation, c.name, p.privilege)),
+  NULL, 'and no role reads or writes the two new columns');
 
 -- The rule is a function that has to be called. One that changes a photo and forgets it fails here.
 CREATE TEMP VIEW photo_writers AS
@@ -357,6 +375,7 @@ SELECT is(
   'the photos themselves are untouched');
 
 -- A new comparison, and then another first photo on the same day: the last word was "verified".
+SELECT pg_temp.checked_at('ada_three', now() - interval '1 hour');
 SELECT pg_temp.selfie('ada', 'selfie2');
 SELECT pg_temp.decide('ada_selfie2', true);
 SELECT is(pg_temp.tick('ada'), 'tick | approved, photo_changed, photo_changed, approved',
@@ -562,7 +581,7 @@ SELECT is((SELECT v.compared_photo_ids FROM public.meet_verifications v
 SELECT pg_temp.reorder('jide', 'jide-1', 'jide_one', 'jide_new');
 SELECT is(pg_temp.tick('jide'), 'none | approved, photo_changed', 'so the other one does not carry the tick');
 
--- A console that does not say what it showed, and a first photo newer than the selfie.
+-- A console that does not say what it showed, and a first photo nobody has seen on the list.
 SELECT pg_temp.member('kemi');
 SELECT pg_temp.photo('kemi', 'one', 1);
 SELECT pg_temp.selfie('kemi', 'selfie');
@@ -572,7 +591,7 @@ UPDATE public.meet_photos SET created_at = now() - interval '3 hours' WHERE id =
 SELECT pg_temp.photo('kemi', 'new', 0, 'approved', now() - interval '1 hour');
 SELECT is(pg_temp.decide('kemi_selfie', true) - 'verification_id',
   '{"status": "approved", "verified": false, "can_try_again": true}'::jsonb,
-  'the yes counts for the photos of the selfie''s day only, and the answer says that no tick shows');
+  'a photo sent after the selfie was on no list this officer has read, and the answer says that no tick shows');
 SELECT is(pg_temp.tick('kemi'), 'none | photo_changed',
   'the member is asked for a new selfie instead of being told that they are verified');
 SELECT pg_temp.remove('kemi', 'kemi_new');
@@ -588,6 +607,152 @@ SELECT is(
   public.admin_meet_decide_verification('key-188-shown-000008', pg_temp.id('kemi_selfie2'), false,
                                         'not_clear', '{}') ->> 'status',
   'rejected', 'a no needs no photos, and what the console sends about them is not looked at');
+
+-- What the list shows next to a waiting selfie, read by this person.
+CREATE FUNCTION pg_temp.listed(p_who text, p_attempt text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_names text;
+BEGIN
+  PERFORM pg_temp.act(p_who);
+  SELECT string_agg(i.name || ' ' || (ph.j ->> 'status'), ', ' ORDER BY ph.o) INTO v_names
+  FROM public.admin_meet_verification_queue(200) q,
+       jsonb_array_elements(q -> 'photos') WITH ORDINALITY ph (j, o)
+  JOIN ids i ON i.id = (ph.j ->> 'photo_id')::uuid
+  WHERE (q ->> 'verification_id')::uuid = pg_temp.id(p_attempt);
+  RETURN v_names;
+END $fn$;
+CREATE FUNCTION pg_temp.compared(p_attempt text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT coalesce(string_agg(i.name, ', ' ORDER BY c.o), 'nothing')
+  FROM public.meet_verifications v, unnest(v.compared_photo_ids) WITH ORDINALITY c (id, o)
+  JOIN ids i ON i.id = c.id
+  WHERE v.id = pg_temp.id(p_attempt);
+$fn$;
+
+-- A photo that was still being checked when the officer read the list, and was let through before the yes.
+SELECT pg_temp.member('farida');
+SELECT pg_temp.photo('farida', 'one', 0, 'approved', now() - interval '10 days');
+SELECT pg_temp.send('farida', 'new', 1);
+SELECT pg_temp.reorder('farida', 'farida-1', 'farida_new', 'farida_one');
+SELECT pg_temp.selfie('farida', 'selfie');
+SELECT is(pg_temp.listed('officer', 'farida_selfie'), 'farida_one approved',
+  'a photo that is still being checked is not on the list');
+SELECT is(pg_temp.check_photo('farida_new'), 'approved', 'a moment later it has passed, and is the first one');
+SELECT pg_temp.checked_at('farida_new', clock_timestamp());
+SELECT is(pg_temp.decide('farida_selfie', true) - 'verification_id',
+  '{"status": "approved", "verified": false, "can_try_again": true}'::jsonb,
+  'a yes without photo ids says nothing about it');
+SELECT is(pg_temp.compared('farida_selfie') || '; ' || pg_temp.tick('farida'),
+  'farida_one; none | photo_changed',
+  'the approval is about the photo that was listed, and the member is asked for a new selfie');
+SELECT pg_temp.reorder('farida', 'farida-2', 'farida_one', 'farida_new');
+SELECT is(pg_temp.tick('farida'), 'tick | photo_changed', 'whose tick shows as soon as it is first');
+
+-- A newcomer: two photos and the selfie at once, the list read after both checks. One photo has to wait
+-- for a person, who decides after the list was read.
+SELECT pg_temp.member('gbenga');
+SELECT pg_temp.send('gbenga', 'one', 0);
+SELECT pg_temp.send('gbenga', 'two', 1);
+SELECT pg_temp.selfie('gbenga', 'selfie');
+SELECT is(pg_temp.check_photo('gbenga_one', false) || ', ' || pg_temp.check_photo('gbenga_two'),
+  'pending_review, approved', 'one photo is held back, the other let through');
+UPDATE public.meet_photos SET created_at = now() - interval '11 minutes' WHERE profile_id = pg_temp.id('gbenga');
+UPDATE public.meet_verifications
+SET created_at = now() - interval '10 minutes', submitted_at = now() - interval '10 minutes'
+WHERE id = pg_temp.id('gbenga_selfie');
+SELECT pg_temp.checked_at(n, now() - interval '9 minutes') FROM unnest(ARRAY['gbenga_one', 'gbenga_two']) n;
+SELECT is(pg_temp.listed('officer', 'gbenga_selfie'), 'gbenga_one pending_review, gbenga_two approved',
+  'photos that were checked after the selfie came in are both on the list');
+SELECT is(
+  (SELECT count(*) || ' ' || bool_and(
+            private.meet_media_visible_to(ph ->> 'media_path', pg_temp.uid('officer'))
+            AND private.meet_media_visible_to(ph ->> 'thumb_path', pg_temp.uid('officer'))
+            AND ph ->> 'media_path' <> ph ->> 'thumb_path')
+   FROM public.admin_meet_verification_queue(200) q, jsonb_array_elements(q -> 'photos') ph
+   WHERE (q ->> 'verification_id')::uuid = pg_temp.id('gbenga_selfie')), '2 true',
+  'with the large and the small picture of each, and staff may open both');
+SELECT pg_temp.act('moderator');
+SELECT public.admin_meet_decide_photo('key-188-photo-000005', pg_temp.id('gbenga_one'), true, NULL);
+SELECT pg_temp.checked_at('gbenga_one', now() - interval '9 minutes', clock_timestamp() + interval '1 minute');
+SELECT is(pg_temp.decide('gbenga_selfie', true) ->> 'verified', 'true',
+  'the yes counts for them, whenever a moderator decides about the one that waits');
+SELECT is(pg_temp.compared('gbenga_selfie') || '; ' || pg_temp.tick('gbenga'),
+  'gbenga_one, gbenga_two; tick | approved', 'and nobody is asked for a second selfie');
+
+-- The same with a photo that was held back only after the list was read.
+SELECT pg_temp.member('halima');
+SELECT pg_temp.photo('halima', 'one', 1, 'approved', now() - interval '10 days');
+SELECT pg_temp.send('halima', 'new', 0);
+SELECT pg_temp.selfie('halima', 'selfie');
+SELECT is(pg_temp.listed('officer', 'halima_selfie'), 'halima_one approved', 'the list is read during the check');
+SELECT pg_temp.check_photo('halima_new', false);
+SELECT pg_temp.act('moderator');
+SELECT public.admin_meet_decide_photo('key-188-photo-000006', pg_temp.id('halima_new'), true, NULL);
+SELECT pg_temp.checked_at('halima_new', clock_timestamp(), clock_timestamp());
+SELECT is((pg_temp.decide('halima_selfie', true) ->> 'verified') || ', ' || pg_temp.compared('halima_selfie'),
+  'false, halima_one', 'a moderator''s yes to a photo is not the officer''s yes to the face on it');
+
+-- Which list counts. Each member has put a new photo first. `p_sent` and `p_checked` are when it was sent
+-- and when its check ended, and the lists are when they were read, all counted from the selfie, which
+-- comes in `p_hour` hours from now. (Not in the past: the audit log may have no place for a line from last
+-- month.) In between the officer has answered somebody else's selfie.
+CREATE FUNCTION pg_temp.new_first_photo(p_name text, p_hour integer, p_sent interval, p_checked interval,
+                                        p_lists interval[], p_colleague interval DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_selfie timestamptz := now() + make_interval(hours => p_hour);
+BEGIN
+  PERFORM pg_temp.member(p_name);
+  PERFORM pg_temp.photo(p_name, 'one', 1, 'approved', now() - interval '10 days');
+  PERFORM pg_temp.photo(p_name, 'new', 0, 'approved', v_selfie + p_sent);
+  PERFORM pg_temp.checked_at(p_name || '_new', v_selfie + p_checked);
+  PERFORM pg_temp.selfie(p_name, 'selfie');
+  UPDATE public.meet_verifications SET created_at = v_selfie, submitted_at = v_selfie
+  WHERE id = pg_temp.id(p_name || '_selfie');
+  INSERT INTO audit.log (actor_id, actor_role, action, target_table, created_at, hash)
+  SELECT pg_temp.uid(l.who), 'authenticated', l.action, 'public.meet_verifications', v_selfie + l.after, '\x00'
+  FROM (SELECT 'officer' AS who, 'meet.verification_queue.read' AS action, unnest(p_lists) AS after
+        UNION ALL SELECT 'officer', 'meet.verification.decide', interval '30 seconds'
+        UNION ALL SELECT 'moderator', 'meet.verification_queue.read', p_colleague
+        WHERE p_colleague IS NOT NULL) l
+  WHERE p_hour > 0;
+END $fn$;
+
+-- Somebody who has read no list since the selfie: what was ready when it came in.
+SELECT pg_temp.new_first_photo('peju', -1, interval '-1 minute', interval '-30 seconds', '{}');
+SELECT pg_temp.new_first_photo('remi', -1, interval '-1 minute', interval '1 minute', '{}');
+SELECT is(
+  (pg_temp.decide('peju_selfie', true, NULL, 'moderator') ->> 'verified') || ' '
+  || (pg_temp.decide('remi_selfie', true, NULL, 'moderator') ->> 'verified'), 'true false',
+  'a yes without any list counts for the photos that were ready when the selfie came in');
+
+SELECT pg_temp.new_first_photo(v.name, v.hour, v.sent, v.checked, v.lists, v.colleague)
+FROM (VALUES
+  ('ikenna', 1, interval '-1 minute', interval '-30 seconds', ARRAY[interval '5 minutes'], NULL::interval),
+  ('joke', 2, interval '-1 minute', interval '1 minute', ARRAY[interval '5 minutes'], NULL),
+  ('tara', 3, interval '20 seconds', interval '1 minute', ARRAY[interval '5 minutes'], NULL),
+  ('nkem', 4, interval '-1 minute', interval '1 minute', ARRAY[interval '-1 minute', interval '5 minutes'], NULL),
+  ('ola', 5, interval '-1 minute', interval '1 minute', ARRAY[interval '5 minutes'], interval '30 seconds'),
+  ('kunle', 6, interval '-1 minute', interval '1 minute', ARRAY[interval '30 seconds', interval '5 minutes'], NULL),
+  ('lami', 7, interval '-1 minute', interval '1 minute', ARRAY[interval '65 seconds', interval '5 minutes'], NULL),
+  ('mide', 8, interval '-1 minute', interval '1 minute', ARRAY[interval '-5 seconds', interval '5 minutes'], NULL))
+  v (name, hour, sent, checked, lists, colleague);
+CREATE TEMP TABLE answers AS
+SELECT n AS name, pg_temp.decide(n || '_selfie', true) ->> 'verified' AS verified
+FROM unnest(ARRAY['ikenna', 'joke', 'tara', 'nkem', 'ola', 'kunle', 'lami', 'mide']) n;
+SELECT is((SELECT string_agg(a.name, ', ' ORDER BY a.name) FROM answers a WHERE a.verified = 'true'),
+  'ikenna, joke, nkem, ola, tara',
+  'a photo counts when the first list after the selfie had it: sent before or after the selfie, and whatever '
+  || 'an earlier list or a colleague''s did not have');
+SELECT is((SELECT string_agg(a.name, ', ' ORDER BY a.name) FROM answers a WHERE a.verified = 'false'),
+  'kunle, lami, mide',
+  'not when only a later list had it, and not when ten seconds decide whether the first one did');
+
+-- A console that names the photos needs none of this.
+SELECT pg_temp.new_first_photo('sade', 9, interval '-1 minute', interval '1 minute', ARRAY[interval '30 seconds']);
+SELECT pg_temp.act('officer');
+SELECT is(public.admin_meet_decide_verification('key-188-shown-000009', pg_temp.id('sade_selfie'), true, NULL,
+            pg_temp.ids('sade_new', 'sade_one')) ->> 'verified', 'true',
+  'with photo ids the yes is about those, whenever the list was read');
 
 -- A yes that no person gives, as an automatic check would write it: the audit line and the approval in
 -- one block, so that neither is there without the other.
@@ -620,6 +785,8 @@ SELECT pg_temp.selfie('ebele', 'selfie');
 SELECT pg_temp.reorder('ebele', 'ebele-1', 'ebele_two', 'ebele_one');
 SELECT is(pg_temp.automatic_yes('ebele_selfie', 'ebele_one'), 'left to a person',
   'the first photo changed while an automatic check was comparing: no yes either');
+SELECT is(pg_temp.automatic_yes('ebele_selfie', VARIADIC '{}'::text[]), 'left to a person',
+  'nor is there one that names neither a photo nor a person');
 SELECT is(pg_temp.answer('ebele_selfie') || '; ' || pg_temp.tick('ebele'),
   'submitted by nobody, audit lines: 0; none | nothing', 'and nothing at all is written');
 SELECT pg_temp.reorder('ebele', 'ebele-2', 'ebele_one', 'ebele_two');
@@ -721,6 +888,9 @@ UPDATE public.meet_profiles SET created_at = now() - interval '20 days',
 WHERE id IN (pg_temp.id('rita'), pg_temp.id('sola'), pg_temp.id('tolu'));
 UPDATE public.meet_photos SET created_at = now() - interval '15 days'
 WHERE profile_id IN (pg_temp.id('rita'), pg_temp.id('sola'));
+-- One of Rita's photos was sent a minute before that decision and checked a minute after it.
+SELECT pg_temp.photo('rita', 'late', 3, 'approved', now() - interval '9 days 1 minute');
+SELECT pg_temp.checked_at('rita_late', now() - interval '9 days' + interval '1 minute');
 -- Tolu's only approval is older than the profile: it was given to photos that went with another one.
 INSERT INTO public.meet_verifications (user_id, pose_key, pose_expires_at, status, submitted_at,
                                        created_at, decided_by, decided_at, purged_at)
@@ -737,7 +907,7 @@ SELECT is(
   (SELECT jsonb_agg(v.compared_photo_ids ORDER BY v.id = pg_temp.id('sola_selfie'))
    FROM public.meet_verifications v WHERE v.id IN (pg_temp.id('rita_selfie'), pg_temp.id('sola_selfie'))),
   jsonb_build_array(pg_temp.ids('rita_one', 'rita_two'), pg_temp.ids('sola_two')),
-  'each with the photos that were there on the day of the decision');
+  'each with the photos staff could see when it was decided');
 SELECT is(pg_temp.tick('rita') || '; ' || pg_temp.tick('sola') || '; ' || pg_temp.tick('tolu'),
   'tick | approved; none | approved, photo_changed; tick | nothing',
   'who still shows a photo of that day keeps the tick, a newer first photo loses it, and the third is left alone');
@@ -923,11 +1093,11 @@ SELECT is(split_part(pg_temp.tick('musa'), ' | ', 1) || ' ' || split_part(pg_tem
 -- The picture of an answered selfie goes after its days. The approval and its photos stay.
 UPDATE public.meet_verifications SET purge_after = now() WHERE id = pg_temp.id('rita_selfie');
 SELECT private.meet_purge_verifications();
-SELECT pg_temp.reorder('rita', 'rita-1', 'rita_new', 'rita_one', 'rita_two');
+SELECT pg_temp.reorder('rita', 'rita-1', 'rita_new', 'rita_one', 'rita_two', 'rita_late');
 SELECT is(pg_temp.attempt('rita_selfie') || '; ' || split_part(pg_temp.tick('rita'), ' | ', 1),
   'approved, no picture, erased 1; none',
   'with the picture of the selfie long gone, a new first photo still takes the tick');
-SELECT pg_temp.reorder('rita', 'rita-2', 'rita_two', 'rita_new', 'rita_one');
+SELECT pg_temp.reorder('rita', 'rita-2', 'rita_two', 'rita_new', 'rita_one', 'rita_late');
 SELECT is(split_part(pg_temp.tick('rita'), ' | ', 1), 'tick', 'and a compared one still brings it back');
 
 -- ---------------------------------------------------------------------------

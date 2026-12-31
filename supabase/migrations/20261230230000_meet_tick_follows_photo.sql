@@ -16,8 +16,9 @@
 --                  audit log, and an approval locks them the other way round.
 --   The member     gets one notice with the way to a new selfie. It is no refusal: nothing counts as
 --                  a try and nothing has to be waited for.
---   Staff          the console may say which photos it showed (`p_photo_ids`). One that does not say
---                  it gets the photos that were there when the selfie was sent.
+--   Staff          the console may say which photos it showed (`p_photo_ids`). Without that, a yes counts
+--                  for the photos that were on the list when this person first read it after the selfie
+--                  came in.
 --
 -- `photo_verified_at` keeps its meaning for every reader, so older apps need nothing new. A tick no
 -- approval stands behind (set by hand in test data) is left alone.
@@ -231,6 +232,24 @@ END $$;
 -- The approval.
 -- ---------------------------------------------------------------------------
 
+-- Since when a photo is on the list that staff compare a selfie with: since its own check ended. For a
+-- photo that was let through that is `reviewed_at`. One that waits for a person got its case at that
+-- moment, and `reviewed_at` only with that person's decision. Both are the start of the report about the
+-- check, so ten seconds are added for the report itself. A photo without either (made by hand in test
+-- data) was there from the start.
+CREATE FUNCTION private.meet_photo_shown_from(p_photo_id uuid)
+RETURNS timestamptz
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT coalesce(
+           least(ph.reviewed_at, (SELECT min(c.created_at) FROM public.moderation_cases c
+                                  WHERE c.subject_kind = 'meet_photo' AND c.subject_id = ph.id::text))
+             + interval '10 seconds',
+           ph.created_at)
+  FROM public.meet_photos ph WHERE ph.id = p_photo_id;
+$$;
+
 -- Everything a yes does, for whoever may say it. The caller has checked that they may, and has
 -- written the audit line first: the audit log is locked before a profile everywhere in Meet.
 --
@@ -240,15 +259,19 @@ END $$;
 --
 -- `p_photo_ids` are the photos that were really looked at, and the main photo has to be one of them:
 -- if it is not, it changed while somebody was comparing, nothing is written, and the comparison is
--- made again. Without ids (a console that does not send them) it is the photos that were there when
--- the selfie was sent, because a later one cannot be vouched for. A photo still waiting for its own
--- check counts as well: staff see it next to the selfie, and it becomes the main photo only once it is
--- approved.
+-- made again. A photo that waits for a person (`pending_review`) counts as well: staff see it next to
+-- the selfie, and it becomes the main photo only once it is approved.
 --
--- Answers whether the tick shows. False only without ids, when the main photo is newer than the
--- selfie: the member is then asked for a new selfie instead of being told that they are verified.
--- NULL when nothing was approved: no waiting selfie, no profile, none of the photos is there any
--- more, or the main photo is not among `p_photo_ids`.
+-- Without ids (a console that does not send them) it is the photos that were on the list when this
+-- person first read it after the selfie came in. The first time and not the last: a selfie that is open
+-- keeps the photos it was opened with, however often the list is read again behind it. With no list
+-- since then it is the photos that were ready when the selfie came in. A yes that no person gives has to
+-- name its photos.
+--
+-- Answers whether the tick shows. False only without ids, when the main photo is not one of those: the
+-- member is then asked for a new selfie instead of being told that they are verified. NULL when nothing
+-- was approved: no waiting selfie, no profile, none of the photos is there any more, the main photo is
+-- not among `p_photo_ids`, or neither a photo nor a person is named.
 CREATE FUNCTION private.meet_approve_verification(
   p_verification_id uuid, p_photo_ids uuid[], p_decided_by uuid)
 RETURNS boolean
@@ -259,9 +282,13 @@ DECLARE
   v_row     public.meet_verifications%ROWTYPE;
   v_profile uuid;
   v_ids     uuid[];
+  v_listed  timestamptz;
   v_main    uuid;
   v_tick    boolean;
 BEGIN
+  IF p_photo_ids IS NULL AND p_decided_by IS NULL THEN
+    RETURN NULL;
+  END IF;
   SELECT * INTO v_row FROM public.meet_verifications v WHERE v.id = p_verification_id FOR UPDATE;
   IF v_row.status IS DISTINCT FROM 'submitted' THEN
     RETURN NULL;
@@ -277,9 +304,15 @@ BEGIN
     RETURN NULL;
   END IF;
   IF p_photo_ids IS NULL THEN
+    -- `admin_meet_verification_queue` writes this line. Ten seconds earlier as well, for a selfie that
+    -- came in while the list was being read.
+    SELECT coalesce(min(l.created_at), v_row.submitted_at) INTO v_listed
+    FROM audit.log l
+    WHERE l.actor_id = p_decided_by AND l.action = 'meet.verification_queue.read'
+      AND l.created_at >= v_row.submitted_at - interval '10 seconds';
     SELECT coalesce(array_agg(ph.id ORDER BY ph.position), '{}'::uuid[]) INTO v_ids
     FROM public.meet_photos ph
-    WHERE ph.id = ANY (v_ids) AND ph.created_at <= v_row.submitted_at;
+    WHERE ph.id = ANY (v_ids) AND private.meet_photo_shown_from(ph.id) <= v_listed;
   END IF;
 
   v_main := private.meet_main_photo(v_profile);
@@ -509,9 +542,9 @@ END $$;
 -- The members who have the tick already.
 -- ---------------------------------------------------------------------------
 
--- Gives a tick that has no approval behind it the member's last approval, with the photos that were
--- there on the day of that decision, and then asks the rule. A tick with no approval at all stays as
--- it is. Safe to run again.
+-- Gives a tick that has no approval behind it the member's last approval, with the photos staff could
+-- see when it was decided, and then asks the rule. A tick with no approval at all stays as it is. Safe
+-- to run again.
 CREATE FUNCTION private.meet_adopt_ticks()
 RETURNS integer
 LANGUAGE plpgsql
@@ -542,7 +575,7 @@ BEGIN
                               FROM public.meet_photos ph
                               WHERE ph.profile_id = v_due.profile_id
                                 AND ph.status IN ('approved', 'pending_review')
-                                AND ph.created_at <= v_due.decided_at)
+                                AND private.meet_photo_shown_from(ph.id) <= v_due.decided_at)
     WHERE v.id = v_due.verification_id AND v.compared_photo_ids IS NULL;
     UPDATE public.meet_profiles mp SET photo_verification_id = v_due.verification_id
     WHERE mp.id = v_due.profile_id;
@@ -560,6 +593,7 @@ REVOKE ALL ON FUNCTION
   private.meet_may_take_selfie(uuid),
   private.meet_ask_for_selfie(uuid, text),
   private.meet_refresh_tick(uuid),
+  private.meet_photo_shown_from(uuid),
   private.meet_approve_verification(uuid, uuid[], uuid),
   private.meet_adopt_ticks()
   FROM PUBLIC, anon, authenticated, service_role;
