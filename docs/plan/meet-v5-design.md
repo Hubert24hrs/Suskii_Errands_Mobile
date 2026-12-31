@@ -347,7 +347,8 @@ web-admin: Meet moderation, reports, verifications, readiness and testers (M1); 
 3. `meet-media-worker` strips metadata in `_shared/media/strip_metadata.ts`:
    - JPEG: APP1–APP15 and COM segments, except the first EXIF block's orientation, which is rewritten alone in a minimal APP1 (phones store a portrait photo as landscape pixels plus that tag, so without it the photo shows sideways). The app writes the same block before upload;
    - PNG: tEXt, iTXt, zTXt, eXIf and tIME chunks;
-   - WebP: EXIF and XMP chunks, clearing the VP8X flags.
+   - WebP: EXIF and XMP chunks, clearing the VP8X flags;
+   - (rev. 2026-12-31) a file in far more parts than encoders write is refused as `corrupt`: over 1,024 segments and scans in a JPEG or chunks in a WebP, or over 8,192 chunks in a PNG (`MAX_PARTS`). In a PNG of 8 MB, the inbox's limit, FFmpeg writes about 2,050 chunks and the phones and browsers 1,030 or fewer.
 4. It checks the magic bytes, the size and the dimensions (main 320–4096 px, thumb 160–480 px), and computes SHA-256.
 5. It writes both files to `meet-media` and deletes the inbox objects.
 6. `gateway_meet_media_ingested` sets the photo to `pending_review`, opens a `meet_photo` case and raises `photo_reuse` when the hash matches another user's photo.
