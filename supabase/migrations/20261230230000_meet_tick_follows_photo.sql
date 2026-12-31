@@ -564,6 +564,6 @@ REVOKE ALL ON FUNCTION
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION
   public.admin_meet_decide_verification(text, uuid, boolean, text, uuid[])
-  TO authenticated, service_role;
+  TO authenticated;
 
 SELECT private.meet_adopt_ticks();

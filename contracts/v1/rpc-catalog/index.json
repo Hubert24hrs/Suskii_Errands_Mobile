@@ -1178,7 +1178,7 @@
     {
       "name": "admin_meet_decide_verification",
       "schema": "public",
-      "signature": "public.admin_meet_decide_verification(text, uuid, boolean, text)",
+      "signature": "public.admin_meet_decide_verification(text, uuid, boolean, text, uuid[])",
       "arguments": [
         {
           "name": "p_idempotency_key",
@@ -1212,6 +1212,19 @@
             "type": "string"
           },
           "optional": false
+        },
+        {
+          "name": "p_photo_ids",
+          "sql_type": "uuid[]",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "optional": true,
+          "default": "NULL"
         }
       ],
       "returns": {
@@ -1223,6 +1236,7 @@
       "errors": [
         "ERR_ILLEGAL_TRANSITION",
         "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_PHOTO_NOT_FOUND",
         "ERR_MEET_VERIFICATION_NOT_FOUND",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED"
@@ -1242,7 +1256,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120800_meet_v5_verification.sql"
+      "defined_in": "20261230230000_meet_tick_follows_photo.sql"
     },
     {
       "name": "admin_meet_lift_suspension",
@@ -10589,7 +10603,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120200_meet_v5_identity.sql"
+      "defined_in": "20261230230000_meet_tick_follows_photo.sql"
     },
     {
       "name": "meet_get_profile",
@@ -11384,7 +11398,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120200_meet_v5_identity.sql"
+      "defined_in": "20261230230000_meet_tick_follows_photo.sql"
     },
     {
       "name": "meet_report",
