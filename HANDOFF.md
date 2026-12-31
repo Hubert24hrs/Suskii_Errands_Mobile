@@ -8176,3 +8176,14 @@ word it differently, and never wave a real key through.**
   belongs to the same deploy as ADR-0068 and OD-106. The text of the email is in `alarms.tf` and changes only when
   `infra-deploy` runs with its own yes: until then the email does not speak of payments that came in twice, though it
   is sent for them.
+
+## 2026-12-31: a call asks for the microphone before it rings anybody (Claude)
+
+- **`CallRoom` has a new step, `openMicrophone()`, and it comes before `call-token`.** The server rings the other person as
+  soon as it is asked, so whatever can keep the caller waiting belongs before that. `setMicrophoneEnabled` sends the
+  waiting microphone the first time; muting works as before.
+- **Whoever adds a step to `startCall` before the call exists gives the room back when it fails** (`_leave`). The room does
+  not know of a microphone that it has not sent yet, so `disconnect()` stops that one itself.
+- **Try it on a real phone before it goes out**: a fresh install, "Don't allow", then allowed in the phone's settings and
+  *Retry*; a call taken by the person who is being rung; sound in both directions. The tests use a stand-in for the room.
+- Meet's last sign-up page says "being checked" only while no photo is through.
