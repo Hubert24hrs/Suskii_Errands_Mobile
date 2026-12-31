@@ -366,6 +366,12 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 
 ## Revisions
 
+**2026-12-31** (`20261231100000` to `20261231100200`, ADR-0073). §11: a member may ask for a person to look at
+a photo or a photo status of their own, six a day for both together, and nobody else sees it before that
+person said yes. The case tells the reviewer why it needs a person. Its owner reads that it is in review, as
+for any other photo. `private.meet_photo_quality_counts` counts how photos came out, by day and version of the
+app; it names no account and no photo, and no role reads it. Nobody reads more about a member than before.
+
 **2026-12-22** (`20261222130000`, owner). An under-18 date at `meet_check_in()` shuts Meet and the
 meet-up list to that account and bars no phone: `meet_age_refusal_devices` is written by a staff
 correction only. After 30 days the account may check in again.
