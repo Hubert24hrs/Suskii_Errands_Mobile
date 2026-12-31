@@ -8,7 +8,8 @@
 --
 -- What it does to somebody at work is what a document that ran out does (`expire_kyc_documents`):
 -- every place that gives out work asks for the standing `verified` and for no other, so nothing
--- new can be taken on, and an errand already under way is finished.
+-- new can be taken on, and an errand already under way is finished. One that was agreed and is not
+-- paid yet is given out only by the payment, and that asks for the same standing.
 
 -- ---------------------------------------------------------------------------
 -- 1. Taking an approval back.
@@ -16,10 +17,15 @@
 
 -- One step per call. The photo of an ID keeps its own approval when the number loses its, and the
 -- other way round: the officer says which of the two was wrong.
+--
+-- A step keeps its id when something else is sent for it. `p_reviewed_at` is the time of the
+-- approval the officer has in front of them, as `kyc_decided_steps` and the officer's page give it:
+-- with it, that approval is taken back and no later one. Without it, the one that stands is.
 CREATE FUNCTION public.reopen_kyc_step(
   p_idempotency_key text,
   p_step_id uuid,
-  p_reason_key text
+  p_reason_key text,
+  p_reviewed_at timestamptz DEFAULT NULL
 )
 RETURNS public.kyc_step_status
 LANGUAGE plpgsql
@@ -44,7 +50,8 @@ BEGIN
   END IF;
 
   v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'reopen_kyc_step',
-    jsonb_build_object('step_id', p_step_id, 'reason_key', p_reason_key));
+    jsonb_build_object('step_id', p_step_id, 'reason_key', p_reason_key,
+                       'reviewed_at', p_reviewed_at));
   IF v_claim IS NOT NULL THEN
     RETURN (v_claim ->> 'status')::public.kyc_step_status;
   END IF;
@@ -73,7 +80,8 @@ BEGIN
                          'guarantor', 'credentials', 'vehicle_documents') THEN
     RAISE EXCEPTION 'ERR_KYC_STEP_INVALID' USING ERRCODE = 'P0001';
   END IF;
-  IF v_step.status <> 'verified' THEN
+  IF v_step.status <> 'verified'
+     OR (p_reviewed_at IS NOT NULL AND v_step.reviewed_at IS DISTINCT FROM p_reviewed_at) THEN
     RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
   END IF;
 
@@ -105,8 +113,8 @@ BEGIN
     jsonb_build_object('status', 'rejected'));
   RETURN 'rejected'::public.kyc_step_status;
 END $$;
-REVOKE ALL ON FUNCTION public.reopen_kyc_step(text, uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.reopen_kyc_step(text, uuid, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.reopen_kyc_step(text, uuid, text, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reopen_kyc_step(text, uuid, text, timestamptz) TO authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 2. What was decided in the last 90 days.

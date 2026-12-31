@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(120);
+SELECT plan(137);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1870000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -69,6 +69,19 @@ RETURNS text LANGUAGE sql AS $fn$
     $$SELECT public.reopen_kyc_step(%L, %L, %L)::text$$, 'key-187-back-' || p_key, p_step, p_reason),
     p_code_ago);
 $fn$;
+-- The same as the console sends it: with the `reviewed_at` its list shows for that approval.
+CREATE FUNCTION pg_temp.take_back_listed(p_officer integer, p_key text, p_step uuid, p_reviewed_at text)
+RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.staff(p_officer, format(
+    $$SELECT public.reopen_kyc_step(p_idempotency_key => %L, p_step_id => %L,
+        p_reason_key => 'kycRejectMismatch', p_reviewed_at => %L)::text$$,
+    'key-187-listed-' || p_key, p_step, p_reviewed_at));
+$fn$;
+CREATE FUNCTION pg_temp.listed(p_officer integer, p_step uuid) RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.staff(p_officer, format(
+    $$SELECT to_jsonb(d) ->> 'reviewed_at' FROM public.kyc_decided_steps() d WHERE d.step_id = %L$$,
+    p_step));
+$fn$;
 -- The officer's page on one step.
 CREATE FUNCTION pg_temp.page(p_officer integer, p_step uuid, p_reason text DEFAULT 'kyc_review')
 RETURNS text LANGUAGE sql AS $fn$
@@ -102,6 +115,8 @@ WHERE user_id IN (SELECT pg_temp.uid(n) FROM generate_series(1, 29) n);
 -- 11 and 12 live in Rwanda.
 UPDATE public.profiles SET country_code = 'RW'
 WHERE user_id IN (pg_temp.uid(11), pg_temp.uid(12));
+-- 10 has not said where they live.
+UPDATE public.profiles SET country_code = NULL WHERE user_id = pg_temp.uid(10);
 UPDATE public.profiles SET display_name = 'Officer One' WHERE user_id = pg_temp.uid(20);
 UPDATE public.profiles SET display_name = '  Ada N.  ' WHERE user_id = pg_temp.uid(1);
 INSERT INTO public.provider_profiles (user_id)
@@ -206,6 +221,20 @@ SELECT is(pg_temp.page(20, pg_temp.step(1, 'id_document_capture'), ' '), 'ERR_IN
   'or who does not say why');
 SELECT is(cardinality(pg_temp.opened(1)), 6, 'and none of them left a line that says it was opened');
 
+-- Somebody without a country is nobody's but the staff's who work for every country.
+SELECT is(pg_temp.call(10, format(
+  $$SELECT public.submit_kyc_step('key-187-photo-ten001', 'id_document_capture', %L)::text$$,
+  ARRAY[pg_temp.uid(10) || '/front.jpg'])), 'in_review',
+  'somebody who has not said where they live sends a photo');
+SELECT is(pg_temp.page(22, pg_temp.step(10, 'id_document_capture')), 'ERR_PERMISSION_DENIED',
+  'an officer for one country does not open it');
+SELECT is(pg_temp.decide(22, 'ten-photo', 10, 'id_document_capture', 'approved'),
+  'ERR_PERMISSION_DENIED', 'just as they do not decide it');
+SELECT is((SELECT array_agg(pg_temp.page(n, pg_temp.step(10, 'id_document_capture'))::jsonb
+                            #>> '{photo,upload_refs,0}') FROM unnest(ARRAY[20, 24]) n),
+  array_fill(pg_temp.uid(10) || '/front.jpg', ARRAY[2]),
+  'an officer for every country does, and a super admin');
+
 -- Half an ID, and one without a name.
 SELECT is((pg_temp.page(20, pg_temp.step(2, 'government_id'))::jsonb)
           - ARRAY['number', 'issuing_country'],
@@ -275,7 +304,8 @@ SELECT is((SELECT count(*)::int FROM kyc.kyc_steps s
   'whose approval has no end that nobody decided on');
 SELECT is(pg_temp.page(20, pg_temp.step(1, 'government_id'))::jsonb,
   pg_temp.whole_id('verified', 'verified'), 'whose ID can still be opened, decided or not');
-SELECT ok(NOT has_function_privilege('anon', 'public.reopen_kyc_step(text,uuid,text)', 'EXECUTE')
+SELECT ok(NOT has_function_privilege('anon', 'public.reopen_kyc_step(text,uuid,text,timestamptz)',
+                                     'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.kyc_decided_steps(integer,timestamptz)', 'EXECUTE'),
   'nobody comes near it without an account');
 SELECT is(pg_temp.take_back(1, 'self-aal1', pg_temp.step(1, 'government_id'), p_code_ago => NULL),
@@ -360,19 +390,27 @@ BEGIN
     v_request, 'key-187-publish-' || p_tag));
   RETURN v_request;
 END $fn$;
--- An errand of that provider, agreed and paid.
-CREATE FUNCTION pg_temp.paid_errand(p_provider integer, p_tag text) RETURNS uuid
+-- An errand of that provider, agreed.
+CREATE FUNCTION pg_temp.agreed_errand(p_provider integer, p_tag text) RETURNS uuid
 LANGUAGE plpgsql AS $fn$
 DECLARE
   v_request uuid := pg_temp.open_errand(p_tag);
   v_offer   uuid;
-  v_payment uuid;
-  v_amount  bigint;
 BEGIN
   v_offer := pg_temp.call(p_provider, format($$SELECT public.create_offer(%L, %L, 1000000)$$,
     'key-187-offer-' || p_tag, v_request))::uuid;
   PERFORM pg_temp.call(5, format($$SELECT public.accept_offer(%L, %L)$$,
     'key-187-accept-' || p_tag, v_offer));
+  RETURN v_request;
+END $fn$;
+-- And one that is paid as well.
+CREATE FUNCTION pg_temp.paid_errand(p_provider integer, p_tag text) RETURNS uuid
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_request uuid := pg_temp.agreed_errand(p_provider, p_tag);
+  v_payment uuid;
+  v_amount  bigint;
+BEGIN
   PERFORM pg_temp.call(5, format($$SELECT public.start_payment(%L, %L, 'card')::text$$,
     'key-187-pay-' || p_tag, v_request));
   SELECT p.id, p.amount_minor INTO v_payment, v_amount FROM public.payments p
@@ -387,6 +425,10 @@ INSERT INTO errand VALUES (1, pg_temp.paid_errand(1, 'one00001')), (6, pg_temp.p
 CREATE TEMP TABLE waiting AS SELECT pg_temp.open_errand('open0001') AS id;
 SELECT is((SELECT array_agg(r.status::text) FROM public.requests r JOIN errand e ON e.id = r.id),
   ARRAY['assigned', 'assigned'], 'both have a paid errand');
+CREATE TEMP TABLE unpaid (provider integer PRIMARY KEY, id uuid);
+INSERT INTO unpaid VALUES (1, pg_temp.agreed_errand(1, 'one00002')), (6, pg_temp.agreed_errand(6, 'six00002'));
+SELECT is((SELECT array_agg(r.status::text) FROM public.requests r JOIN unpaid u ON u.id = r.id),
+  ARRAY['agreed', 'agreed'], 'and one that is agreed and not paid yet');
 
 -- Everything a provider is asked for their standing at: going online, sending an offer, the live
 -- position and the list of errands.
@@ -466,6 +508,54 @@ BEGIN
 END $fn$;
 SELECT is(pg_temp.finish_errand(1), 'confirmed', 'the errand person 1 had started is finished');
 SELECT is(pg_temp.finish_errand(6), 'confirmed', 'just as that of person 6 is');
+
+-- The errand that was not paid yet. The customer pays now: what they are told, what the server
+-- answers to the bank's message, and how the errand stands then, with what was paid back.
+CREATE FUNCTION pg_temp.bank_says(p_provider integer) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_payment public.payments%ROWTYPE;
+  v_answer  text;
+BEGIN
+  SELECT p.* INTO v_payment FROM public.payments p JOIN unpaid u ON u.id = p.request_id
+  WHERE u.provider = p_provider;
+  BEGIN
+    v_answer := private.capture_payment('flutterwave', v_payment.gateway_reference,
+      v_payment.amount_minor, 'NGN', private.apply_bps(v_payment.amount_minor, 140),
+      'ch-187-late-' || p_provider);
+  EXCEPTION WHEN OTHERS THEN
+    v_answer := SQLERRM;
+  END;
+  RETURN v_answer || ', ' || (
+    SELECT concat_ws(' ', r.status, p.status, p.failed_reason_key, f.amount_minor)
+    FROM public.requests r
+    JOIN unpaid u ON u.id = r.id
+    LEFT JOIN public.payments p ON p.request_id = r.id
+    LEFT JOIN public.refunds f ON f.request_id = r.id
+    WHERE u.provider = p_provider);
+END $fn$;
+CREATE FUNCTION pg_temp.pay_late(p_provider integer) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_told text;
+BEGIN
+  v_told := pg_temp.call(5, format(
+    $$SELECT concat_ws(' ', p.status, p.amount_minor) FROM public.start_payment(%L, %L, 'card') p$$,
+    'key-187-pay-late-' || p_provider, (SELECT u.id FROM unpaid u WHERE u.provider = p_provider)));
+  PERFORM private.record_gateway_checkout(p.id, 'flutterwave', 'suskii-187-late-' || p_provider, NULL)
+  FROM public.payments p JOIN unpaid u ON u.id = p.request_id WHERE u.provider = p_provider;
+  RETURN v_told || ', ' || pg_temp.bank_says(p_provider);
+END $fn$;
+SELECT is(pg_temp.pay_late(1), pg_temp.pay_late(6),
+  'an errand that was agreed and not paid goes the same way for both');
+UPDATE public.payments p SET expires_at = now() - interval '1 minute'
+FROM unpaid u WHERE p.request_id = u.id AND p.status = 'pending';
+SELECT private.expire_payments();
+SELECT is(pg_temp.bank_says(1), pg_temp.bank_says(6), 'also when the bank''s message comes late');
+SELECT is((SELECT array_agg(r.status || ', ' || (f.amount_minor = p.amount_minor))
+           FROM unpaid u
+           JOIN public.requests r ON r.id = u.id
+           JOIN public.payments p ON p.request_id = u.id
+           JOIN public.refunds f ON f.payment_id = p.id), ARRAY['agreed, true', 'agreed, true'],
+  'and what the customer paid goes back to them whole');
 
 -- ---------------------------------------------------------------------------
 -- Afterwards.
@@ -557,6 +647,42 @@ SELECT is(pg_temp.decided(22) || ' | ' || pg_temp.decided(24, '50'),
 SELECT is(pg_temp.decided(23), 'ERR_PERMISSION_DENIED', 'support, finance and dispute staff do not see it');
 SELECT is(pg_temp.call(1, $$SELECT count(*)::text FROM public.kyc_decided_steps()$$),
   'ERR_PERMISSION_DENIED', 'nor does anybody who is not staff');
+
+-- A step keeps its id from one ID to the next, so a list that was opened earlier can show an
+-- approval that is no longer the one that stands. Person 18 is approved with a NIN, and two hours
+-- later with a passport.
+SELECT is(pg_temp.form(18, 'eighteen', 'nin', '18700000018', 'front.jpg', 'Zainab', 'Musa',
+                       '1991-01-01') || ', '
+          || pg_temp.decide(20, '18-number', 18, 'government_id', 'approved') || ' '
+          || pg_temp.decide(20, '18-photo', 18, 'id_document_capture', 'approved'),
+  'in_review / in_review, verified verified', 'person 18 is approved with a NIN');
+UPDATE kyc.kyc_steps SET reviewed_at = now() - interval '2 hours'
+WHERE id = pg_temp.step(18, 'government_id');
+CREATE TEMP TABLE old_list AS
+SELECT pg_temp.listed(21, pg_temp.step(18, 'government_id')) AS reviewed_at;
+SELECT is((SELECT l.reviewed_at::timestamptz FROM old_list l), now() - interval '2 hours',
+  'officer 21 has the list open');
+SELECT is(pg_temp.take_back_listed(20, '18-first', pg_temp.step(18, 'government_id'),
+                                   (SELECT l.reviewed_at FROM old_list l)), 'rejected',
+  'officer 20 takes back the approval both of them see');
+SELECT is(pg_temp.form(18, 'eighteen-2', 'passport', 'B1870018', 'second.jpg', 'Zainab', 'Musa',
+                       '1991-01-01') || ', '
+          || pg_temp.decide(20, '18-number-2', 18, 'government_id', 'approved') || ' '
+          || pg_temp.decide(20, '18-photo-2', 18, 'id_document_capture', 'approved'),
+  'in_review / in_review, verified verified', 'and approves the passport that comes instead');
+SELECT is(pg_temp.take_back_listed(21, '18-late', pg_temp.step(18, 'government_id'),
+                                   (SELECT l.reviewed_at FROM old_list l)), 'ERR_ILLEGAL_TRANSITION',
+  'from the old list officer 21 takes back nothing');
+SELECT is(pg_temp.standing(18) || ', ' || pg_temp.own_profile(18),
+  'verified / approved, verified, passport / verified', 'and the passport stays approved');
+SELECT is(pg_temp.take_back_listed(21, '18-now', pg_temp.step(18, 'government_id'),
+                                   pg_temp.listed(21, pg_temp.step(18, 'government_id'))),
+  'rejected', 'from a new one it can be taken back');
+SELECT is(pg_temp.take_back_listed(21, '18-now', pg_temp.step(18, 'government_id'), now()::text),
+  'rejected', 'the same call again has the same answer');
+SELECT is(pg_temp.take_back_listed(21, '18-now', pg_temp.step(18, 'government_id'),
+                                   (SELECT l.reviewed_at FROM old_list l)),
+  'ERR_IDEMPOTENCY_KEY_REUSED', 'and the same key for another approval is another call');
 
 -- ---------------------------------------------------------------------------
 -- Rwanda takes five kinds of ID and Nigeria three. What is on file under the two that left

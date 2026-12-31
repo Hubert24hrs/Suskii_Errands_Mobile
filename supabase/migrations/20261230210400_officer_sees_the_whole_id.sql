@@ -34,6 +34,8 @@ REVOKE ALL ON FUNCTION private.record_payload_access(uuid, uuid, text, text)
 --   * `number` and `photo`, each {"step_id", "status", "reason_key", "submitted_at",
 --     "reviewed_at"} and for the photo its files as well, or NULL where that half was never sent;
 --   * the same answer from the photo's step, which had none.
+-- And for every step: an account without a country is open to the staff who work for all countries
+-- and to nobody else, as everywhere.
 -- The number's step still answers NULL while no number is on file. The photo's step always
 -- answers, with NULL for what is not there, because its files have to be found from it.
 CREATE OR REPLACE FUNCTION public.get_kyc_step_payload(p_step_id uuid, p_reason_code text)
@@ -68,8 +70,8 @@ BEGIN
   END IF;
   -- The officer's country scope, as on the queue (RLS matrix §4).
   SELECT p.country_code INTO v_country FROM public.profiles p WHERE p.user_id = v_step.user_id;
-  IF NOT (SELECT a.country_scope IS NULL OR v_country = ANY (a.country_scope)
-          FROM public.admin_users a WHERE a.user_id = v_uid) THEN
+  IF NOT coalesce((SELECT a.country_scope IS NULL OR v_country = ANY (a.country_scope)
+                   FROM public.admin_users a WHERE a.user_id = v_uid), false) THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
   END IF;
 
