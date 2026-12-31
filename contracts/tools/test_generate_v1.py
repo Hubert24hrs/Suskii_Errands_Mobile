@@ -120,6 +120,20 @@ class TableTest(unittest.TestCase):
         t = pgparse.load_tables(self.root / "supabase" / "migrations")["public.t"]
         self.assertEqual([c.name for c in t.columns], ["id", "a", "b", "c"])
 
+    def test_what_a_later_alter_column_says_of_a_column_is_followed(self):
+        write(self.root, "supabase/migrations/1_a.sql",
+              "CREATE TABLE public.t (id uuid PRIMARY KEY, a uuid NOT NULL, b text, "
+              "c integer NOT NULL DEFAULT 0, d integer);\n")
+        write(self.root, "supabase/migrations/2_b.sql",
+              "ALTER TABLE public.t\n  ALTER COLUMN a DROP NOT NULL,\n"
+              "  ADD CONSTRAINT t_a CHECK (a IS NOT NULL OR b IS NOT NULL);\n"
+              "ALTER TABLE public.t ALTER COLUMN b SET NOT NULL, ALTER COLUMN c DROP DEFAULT, "
+              "ALTER d SET DEFAULT 5;\n")
+        t = pgparse.load_tables(self.root / "supabase" / "migrations")["public.t"]
+        self.assertEqual({c.name: (c.not_null, c.has_default) for c in t.columns},
+                         {"id": (True, False), "a": (False, False), "b": (True, False),
+                          "c": (True, False), "d": (False, True)})
+
     def test_table_constraints_are_not_columns(self):
         write(self.root, "supabase/migrations/1_a.sql",
               "CREATE TABLE public.t (\n  id uuid,\n  a text,\n"

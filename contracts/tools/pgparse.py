@@ -314,6 +314,11 @@ ALTER_DROP_COLUMN = re.compile(
     r"^\s*ALTER\s+TABLE\s+(?:(\w+)\.)?(\w+)\s+DROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?(\w+)",
     re.IGNORECASE,
 )
+# What a later ALTER says of a column that exists. Clients read `nullable`, so a missed
+# `DROP NOT NULL` is a contract that promises a value the table may not have.
+ALTER_COLUMN = re.compile(
+    r"\bALTER\s+(?:COLUMN\s+)?(\w+)\s+(SET|DROP)\s+(NOT\s+NULL|DEFAULT)\b", re.IGNORECASE
+)
 # Things that appear in a CREATE TABLE body but are not columns.
 TABLE_CONSTRAINT = re.compile(
     r"^\s*(CONSTRAINT|PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|EXCLUDE|LIKE)\b", re.IGNORECASE
@@ -414,8 +419,8 @@ def parse_columns(raw: str) -> list[Column]:
 
 
 def load_tables(migrations_dir: Path) -> dict[str, Table]:
-    """Replay CREATE TABLE and ALTER TABLE ADD/DROP COLUMN. Partitions of a partitioned table
-    are skipped: they carry the parent's shape and would drown the catalogue."""
+    """Replay CREATE TABLE and ALTER TABLE ADD/DROP/ALTER COLUMN. Partitions of a partitioned
+    table are skipped: they carry the parent's shape and would drown the catalogue."""
     tables: dict[str, Table] = {}
     for path in sorted(migrations_dir.glob("*.sql")):
         text = strip_line_comments(path.read_text(encoding="utf-8"))
@@ -451,6 +456,15 @@ def load_tables(migrations_dir: Path) -> dict[str, Table]:
                         continue
                     parsed = parse_columns(f"{name} {tail}")
                     t.columns.extend(parsed)
+                for name, verb, what in ALTER_COLUMN.findall(actions):
+                    is_set = verb.upper() == "SET"
+                    for c in t.columns:
+                        if c.name != name.lower():
+                            continue
+                        if what.upper() == "DEFAULT":
+                            c.has_default = is_set
+                        else:
+                            c.not_null = is_set
                 dm = ALTER_DROP_COLUMN.match(stmt)
                 if dm:
                     t.columns = [c for c in t.columns if c.name != dm.group(3).lower()]

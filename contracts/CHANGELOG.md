@@ -25,6 +25,8 @@ code they show their general error.
 - **`analytics_report`** knows `first_countries_monthly`: `day` (the last day of the month, today in a running one),
   `country_code`, `phone_country` (ISO 3166-1, or `other`) and `accounts`, null for a small number.
 - The copy of somebody's data has `onsite_contact` with each errand: null, or `name` and `phone`.
+- **`db-types/tables.json`** follows `ALTER COLUMN` from now on. That also corrects
+  `meet_subscriptions.entitlement`, which has had no default since `20261206150000`.
 
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
 the released app reads all of it.
