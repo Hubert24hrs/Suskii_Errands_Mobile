@@ -421,6 +421,7 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
      AND ((key = 'meet.v5' AND payload = '{"testers_only": true}')
           OR key IN ('meet.discovery', 'meet.nearby', 'meet.chat', 'meet.statuses', 'meet.games',
                      'meet.photo_verification'));
+   -- 'meet.tag_along' is not one of them: it stays off and is opened separately, later.
    ```
 
    It must answer `UPDATE 7`. The readiness guard allows this before the checklist is complete.
