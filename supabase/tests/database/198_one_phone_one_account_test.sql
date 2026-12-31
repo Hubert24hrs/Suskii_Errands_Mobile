@@ -1,15 +1,15 @@
--- One alert address, one installation of the app (20261230130500): it belongs to whoever is signed in
--- there now, and nobody else's phone is touched.
+-- One alert address, one registration (20261230130500): the last one that named it. Every other address
+-- stays where it is.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(21);
+SELECT plan(24);
 
 CREATE FUNCTION pg_temp.who(p_n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1980000-0000-4000-8000-00000000000' || p_n)::uuid;
 $fn$;
 INSERT INTO auth.users (id, phone)
-SELECT pg_temp.who(n), '234800019800' || n FROM generate_series(1, 3) n;
+SELECT pg_temp.who(n), '234800019800' || n FROM generate_series(1, 4) n;
 
 -- The app on one phone, as person p_n registers it after signing in.
 CREATE FUNCTION pg_temp.register(p_n integer, p_phone text, p_address text,
@@ -67,6 +67,19 @@ SELECT is(pg_temp.alerts(1) || ' / ' || pg_temp.alerts(3),
 SELECT is(pg_temp.register(1, 'shared', 'address-shared'), (SELECT id FROM t198 WHERE name = 'first here'),
   'the app registers at every start');
 SELECT is(pg_temp.alerts(1), 'address-other, address-shared', 'and keeps its address');
+
+-- ---------------------------------------------------------------------------
+-- The last registration that names an address has it, from whichever phone.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.register(4, 'fourth', 'address-third') AS fourth;
+SELECT is(pg_temp.alerts(3) || ' / ' || pg_temp.alerts(4), 'nowhere / address-third',
+  'an address stands on one registration, between two phones as well');
+SELECT pg_temp.register(3, 'third', 'address-third') AS third_starts;
+SELECT is(pg_temp.alerts(3) || ' / ' || pg_temp.alerts(4), 'address-third / nowhere',
+  'and is back when the app it belongs to starts again');
+SELECT pg_temp.register(4, 'fourth', 'ADDRESS-THIRD') AS capitals;
+SELECT is(pg_temp.alerts(3) || ' / ' || pg_temp.alerts(4), 'address-third / ADDRESS-THIRD',
+  'capital letters make it another address');
 
 -- ---------------------------------------------------------------------------
 -- A new address for the same installation, and a new installation on the same phone.

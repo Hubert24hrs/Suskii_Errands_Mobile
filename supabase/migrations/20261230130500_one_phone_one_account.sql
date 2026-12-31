@@ -1,7 +1,10 @@
--- An alert address names one installation of the app, so it belongs to whoever is signed in there
--- now. The app gives its address up at sign-out, which needs a connection; registering settles it
--- on this side as well: the address leaves every other row that names it. Somebody's other phones
--- have addresses of their own and keep them.
+-- An alert address names one installation of the app, so it stands on one registration only: the last
+-- one that named it. The app gives its address up at sign-out, which needs a connection; registering
+-- settles it on this side as well, and takes the address off every other row, somebody else's
+-- included. The registration alone decides, because it is all the database hears of a phone. The app
+-- registers whenever it starts and whenever somebody signs in, so an installation has its address
+-- back the next time its app starts. Somebody's other phones have addresses of their own and keep
+-- them.
 
 -- By hash, because an address may be 4,096 characters long (20261218150500) and an ordinary index
 -- takes no more than about 2,700. Calls to an iPhone have an address of their own, `voip_token`,
