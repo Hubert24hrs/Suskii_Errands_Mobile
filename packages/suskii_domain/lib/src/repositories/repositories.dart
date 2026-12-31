@@ -1132,7 +1132,7 @@ abstract interface class ProviderKycRepository {
   ///  * ERR_UPLOAD_NOT_FOUND when nothing was uploaded under the path;
   ///  * ERR_IDENTITY_ALREADY_REGISTERED when another account has the number;
   ///  * ERR_KYC_STEP_INVALID when the ID is approved, or its number is and
-  ///    the form has another one, another kind or another name;
+  ///    the form has another number, kind, name or birth date;
   ///  * ERR_RATE_LIMITED after ten forms in a day.
   Future<ProviderKycProfile> submitIdentity(
     IdentityInput input, {
