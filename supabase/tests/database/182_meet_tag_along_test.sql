@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(138);
+SELECT plan(141);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || to_char(n, 'FM00')
@@ -441,6 +441,9 @@ SELECT matches(pg_temp.create_post('000000000301', pg_temp.evening(3) + interval
 SELECT matches(pg_temp.create_post('000000000302', pg_temp.evening(3) + interval '15 hours', p_title => 'sport'), 'tag_along_id', 'half past nine');
 SELECT matches(pg_temp.create_post('000000000303', pg_temp.evening(3) - interval '1 hour', p_title => 'food', p_lat => 9.06, p_lng => 7.49), 'tag_along_id', 'far away, an hour earlier');
 RESET ROLE;
+-- Its id is made the first of all, so that an order or a page that forgets the distance shows every time.
+UPDATE public.meet_tag_alongs SET id = '00000000-0000-4000-8000-182182182182'
+WHERE profile_id = pg_temp.id('chi') AND title = 'food';
 SELECT pg_temp.act('bola');
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT array_agg((l ->> 'title') || ' ' || ((l ->> 'day')::date - (now() AT TIME ZONE 'Africa/Lagos')::date)
@@ -467,7 +470,7 @@ DECLARE
   v_page jsonb := pg_temp.page(p_size);
   v_all  jsonb := v_page;
 BEGIN
-  WHILE jsonb_array_length(v_page) = p_size LOOP
+  WHILE jsonb_array_length(v_page) = p_size AND jsonb_array_length(v_all) < 20 LOOP  -- a wrong place would never end
     v_page := pg_temp.page(p_size, v_page -> -1);
     v_all := v_all || v_page;
   END LOOP;
@@ -582,6 +585,37 @@ DELETE FROM public.meet_tag_alongs WHERE profile_id = pg_temp.id('joy');
 -- ---------------------------------------------------------------------------
 -- Asking.
 -- ---------------------------------------------------------------------------
+-- Somebody whom Meet has stopped for a while: what stops a message request stops a request and a post
+-- here, and no other stop does.
+SELECT is((SELECT array_agg(split_part(pg_temp.if_so(format(
+             $$INSERT INTO public.meet_restrictions (user_id, scope, source, ends_at) VALUES ($me, %L, 'moderator', now() + interval '1 day')$$,
+             u.scope), 'bola', v.sql), ':', 1) ORDER BY v.n, u.n)
+           FROM unnest(ARRAY['reach', 'new_conversations', 'all', 'messages', 'likes', 'statuses']) WITH ORDINALITY u (scope, n),
+                unnest(ARRAY[
+                  format($$SELECT public.meet_ask_tag_along('c1820000-0000-4000-8000-000000000400', %L, NULL)$$, pg_temp.id('post')),
+                  format($$SELECT public.meet_create_tag_along('c1820000-0000-4000-8000-000000000400', 'food', 'Freedom Park', 6.4487, 3.3963, %L, %L, NULL)$$,
+                         pg_temp.evening(5), pg_temp.evening(5) + interval '2 hours')]) WITH ORDINALITY v (sql, n)),
+  array_fill('P0001 ERR_MEET_RESTRICTED'::text, ARRAY[3]) || array_fill('{"reason"'::text, ARRAY[3])
+  || array_fill('P0001 ERR_MEET_RESTRICTED'::text, ARRAY[3]) || array_fill('{"tag_along_id"'::text, ARRAY[3]),
+  'whoever may not write to somebody new may not do either here');
+SELECT pg_temp.act('bola');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT array_agg(pg_temp.answer(c) ORDER BY n) FROM unnest(ARRAY[
+    $$SELECT public.meet_ask_tag_along('c1820000-0000-4000-8000-000000000399', NULL, NULL)$$,
+    $$SELECT public.meet_withdraw_tag_along_request('c1820000-0000-4000-8000-000000000399', NULL)$$,
+    $$SELECT public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000399', NULL, true)$$,
+    $$SELECT public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000399', gen_random_uuid(), NULL)$$,
+    $$SELECT public.meet_cancel_tag_along('c1820000-0000-4000-8000-000000000399', NULL)$$]) WITH ORDINALITY u (c, n)),
+  ARRAY['22023 ERR_INVALID_ARGUMENT tag_along_id'] || array_fill('22023 ERR_INVALID_ARGUMENT'::text, ARRAY[4]),
+  'nothing is neither an id nor an answer');
+SELECT is((SELECT array_agg(pg_temp.answer(c)) FROM unnest(ARRAY[
+    $$SELECT public.meet_ask_tag_along(NULL, gen_random_uuid(), NULL)$$,
+    $$SELECT public.meet_withdraw_tag_along_request('short', gen_random_uuid())$$,
+    $$SELECT public.meet_respond_tag_along_request(NULL, gen_random_uuid(), true)$$,
+    $$SELECT public.meet_respond_tag_along_request('short', gen_random_uuid(), false)$$,
+    $$SELECT public.meet_cancel_tag_along(NULL, gen_random_uuid())$$]) c),
+  array_fill('22023 ERR_IDEMPOTENCY_KEY_INVALID'::text, ARRAY[5]), 'and without a key nothing is done');
+RESET ROLE;
 SELECT pg_temp.act('bola');
 SET LOCAL ROLE authenticated;
 INSERT INTO got SELECT 'asked', public.meet_ask_tag_along('c1820000-0000-4000-8000-000000000401', pg_temp.id('post'), '  I love films too.  ');

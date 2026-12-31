@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(113);
+SELECT plan(118);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -506,6 +506,32 @@ SELECT is((SELECT ARRAY[v ->> 'place', v -> 'my_request' ->> 'status'] FROM pg_t
   'who left does not see the place any more');
 SELECT is(ARRAY[pg_temp.blocks('gozi', 'lara'), pg_temp.blocks('lara', 'gozi'), pg_temp.notices('lara')::text, array_length(pg_temp.notices('gozi'), 1)::text],
   ARRAY['nothing', 'nothing', '{tag_along.accepted}', '2'], 'a second block says nothing more');
+
+-- ---------------------------------------------------------------------------
+-- Two people who know each other from an errand do not meet here either, unless both have said that
+-- they may. Nothing is written for it: whoever had asked before waits unseen.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.post('boats', 'ngozi', 'Boats on the lagoon.');
+SELECT pg_temp.asks('lara', 'boats', 'I like boats');
+CREATE FUNCTION pg_temp.boats() RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT ARRAY[coalesce('boats' = ANY (pg_temp.listed('lara')), false)::text, pg_temp.reads('lara', 'boats') -> 'my_request' ->> 'status',
+               jsonb_array_length(pg_temp.reads('ngozi', 'boats') -> 'requests')::text];
+$fn$;
+SELECT is(pg_temp.boats(), ARRAY['true', 'waiting', '1'], 'one asks the other, and they do not know each other');
+UPDATE public.profiles SET customer_verification = 'verified' WHERE user_id = pg_temp.uid('lara');
+UPDATE public.profiles SET provider_verification = 'verified' WHERE user_id = pg_temp.uid('ngozi');
+INSERT INTO public.provider_profiles (user_id) VALUES (pg_temp.uid('ngozi'));
+INSERT INTO ids SELECT 'errand', pg_temp.says('lara', $$SELECT public.create_request($key, 'personal_assistance',
+  'Queue at the bank for me', 'GTBank Admiralty', 'standard', false, NULL, NULL, 6.4459, 3.4750)$$)::uuid;
+SELECT pg_temp.says('lara', format('SELECT public.publish_request(%L, $key)', pg_temp.id('errand')));
+INSERT INTO ids SELECT 'offer', pg_temp.says('ngozi', format('SELECT public.create_offer($key, %L, 500000, NULL)', pg_temp.id('errand')))::uuid;
+SELECT pg_temp.says('lara', format('SELECT public.accept_offer($key, %L)', pg_temp.id('offer')));
+SELECT is(pg_temp.boats(), ARRAY['false', 'closed', '0'], 'then one runs an errand for the other, and they are gone for each other');
+SELECT is(pg_temp.answers('ngozi', 'lara boats', true), 'P0001 ERR_MEET_TAG_ALONG_CLOSED', 'nor can the request be accepted');
+UPDATE public.meet_profiles SET hide_from_errand_contacts = false WHERE id = pg_temp.id('lara');
+SELECT is(pg_temp.boats(), ARRAY['false', 'closed', '0'], 'one of them saying that they may is not enough');
+UPDATE public.meet_profiles SET hide_from_errand_contacts = false WHERE id = pg_temp.id('ngozi');
+SELECT is(pg_temp.boats(), ARRAY['true', 'waiting', '1'], 'when both say so it is as before');
 
 -- ---------------------------------------------------------------------------
 -- A person's own data: what they wrote and what they were shown, not what was decided about it.
