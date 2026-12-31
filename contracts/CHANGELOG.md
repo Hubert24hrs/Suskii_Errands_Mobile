@@ -13,6 +13,8 @@ none of it once it is on either: they ignore a feature and a perk they do not na
   `meet_ask_tag_along`, `meet_respond_tag_along_request`, `meet_withdraw_tag_along_request` and `meet_cancel_tag_along`.
   Every reader gets the same shape, with null for what is not theirs to know: `v1/fixtures/meet/tag-along.json`. With
   the flag off they answer `ERR_FEATURE_UNAVAILABLE`, but calling off, taking back and saying no stay possible.
+  `meet_tag_along_count` is for somebody who does not take part yet: how many people here look for company, a number
+  up to 100 and nothing else.
 - **Codes.** `ERR_MEET_TAG_ALONG_NOT_FOUND`, `ERR_MEET_TAG_ALONG_CLOSED`, `ERR_MEET_TAG_ALONG_LIMIT` and
   `ERR_MEET_TAG_ALONG_TIME_INVALID`. `ERR_MEET_PERK_REQUIRED` names the perk `tag_along`, and
   `ERR_MEET_PROFILE_INCOMPLETE` has the detail `paused` here.
@@ -25,6 +27,9 @@ none of it once it is on either: they ignore a feature and a perk they do not na
 - **On the way out.** `meet_unmatch`, `meet_block`, `change_my_country`, `meet_delete_profile` and
   `request_account_deletion` also end what the person had agreed here, and tell whoever was counting on it. Their
   arguments and answers are the same.
+- **Changing country, with the flag on or off.** `change_my_country` answers `ERR_RATE_LIMITED` for the fourth real
+  change in a day, and the six hours between two Meet areas go on in the next country: `meet_set_area` can answer
+  `ERR_MEET_RATE_LIMITED` there. The released apps have words for both.
 
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
 the released app reads all of it.

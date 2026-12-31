@@ -97,7 +97,7 @@
       "request_id": null,
       "restricted_until": null
     },
-    "note": "A note that is refused is answered, not raised, because it can count as a strike (as in blocked-message.json): nothing is sent, the author sees nothing. 'reason' is the category. For 'solicitation' keep the text and say what may be written, because the note can have been meant harmlessly: what a ticket costs, and that everybody pays for themselves. p_note may be null."
+    "note": "A note that is refused is answered, not raised (as in blocked-message.json): nothing is sent, the author sees nothing. 'reason' is the category. What Meet refuses in every message request counts here as it does there, and the third in 24 hours carries restricted_until. What only Tag along refuses ('solicitation', such as an offer to pay for somebody) never counts, because it can be meant kindly: keep the text and say that everybody pays for themselves and that the price of a ticket may be named. p_note may be null."
   },
   "asked_and_waiting": {
     "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
@@ -366,8 +366,19 @@
     "requests": "The first 30 that wait, the oldest first. A person who does not take part at the moment is left out and comes back by themselves."
   },
   "lists": {
-    "meet_tag_alongs(p_limit)": "Rows as somebody_else or asked_and_waiting: what I can ask about, the soonest first and then the nearest. 1 to 50, 30 without a number.",
+    "meet_tag_alongs(p_limit, p_after)": "Rows as somebody_else or asked_and_waiting: what I can ask about, the soonest first and then the nearest. 1 to 50, 30 without a number. For the next page send the last row of the one before as p_after, whole or only the four fields below; nothing is skipped or comes twice, also when that one is gone by then. Fewer rows than asked for: that was the end. After a new area begin from the top, because the kilometres are others.",
+    "p_after": {
+      "day": "2027-03-06",
+      "part_of_day": "evening",
+      "km": 1,
+      "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11"
+    },
     "meet_my_tag_alongs()": "{mine: [...], asked: [...]}, at most 50 each, what is still to come first and of that the nearest day: mine as author_with_requests or author_with_companion, asked as the others. Both this and meet_get_tag_along() take the mark 'unseen' away after the answer."
+  },
+  "number_for_everybody": {
+    "rpc": "meet_tag_along_count",
+    "answer": 12,
+    "note": "For the page of somebody who cannot take part yet: how many people of their Meet country are looking for company right now. People, not Tag alongs; without themselves; 100 means at least 100. With 0, or any error, an app says nothing about it. It is for whomever the feature is listed, and never belongs beside a price or on the page of the plans."
   },
   "reporting": {
     "rpc": "meet_report",
@@ -405,6 +416,7 @@
       "deep_link": "/meet/tag-along/7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11"
     }
   ],
+  "notices_at_night": "left, and called_off for the accepted person, also come in quiet hours when it begins within twelve hours or has begun. Every other notice here waits like the rest of Meet, and a push that is switched off stays off.",
   "notices_never_say": "Where, when, who, or why. A no is told to nobody.",
   "errors_a_client_will_see": {
     "ERR_MEET_TAG_ALONG_NOT_FOUND": "Opening one that is gone, also from an older notice, or answering what is not one's own.",
