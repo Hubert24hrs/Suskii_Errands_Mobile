@@ -32,19 +32,11 @@ every request, at two to three times the processor time. ADR-0076 has the figure
 cache" in a Worker's log is no fault: somebody asked for an address that does not exist, and Next.js tried to keep
 the answer.
 
-### What the plan allows [V, developers.cloudflare.com/workers, read 2026-12-31]
+### After a deployment
 
-| | Workers Free | Workers Paid, from $5 a month for the account |
-|---|---|---|
-| Processor time per request | 10 ms, with some tolerance when it is seldom more | 30 seconds unless set otherwise |
-| Requests that run a Worker | 100,000 a day, from midnight UTC | 10 million a month, then $0.30 per million |
-| Processor time in all | | 30 million ms a month, then $0.02 per million |
-| Over it, a visitor reads | error 1102 (processor time) or 1027 (requests of the day) | |
-
-Files that are served without the Worker (scripts, pictures) are free and count nowhere. **The figure to watch is the
-processor time per request**: 8 to 11 ms for a page from the copy, 21 to 24 ms for one that is made. Look at the
-Worker's metrics (*Errors*, *CPU time*) after a deployment and before any advertising. A Worker uploaded before the
-account moves to the paid plan keeps the free limit until the next `web-deploy`.
+Look at each Worker's metrics (*Errors*, *CPU time*, *Requests*). What the plan allows stands on Cloudflare's own
+pages, *Limits* and *Pricing* (developers.cloudflare.com/workers/platform). A Worker uploaded before a change of plan
+keeps its old limits until the next `web-deploy`.
 
 ## Trying a build without deploying
 
