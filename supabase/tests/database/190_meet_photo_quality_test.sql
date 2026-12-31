@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(66);
+SELECT plan(67);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b9011111-1111-4111-8111-909090909090', '2348000019001'),   -- O: posts photos
@@ -494,6 +494,18 @@ SELECT ok(pg_temp.outcome('b_second') ->> 'is' = 'approved' AND pg_temp.sees('v'
 SELECT pg_temp.photo('b_third', pg_temp.blur('VERY_LIKELY'), 'o', pg_temp.scan(), NULL, 5);
 SELECT is(pg_temp.outcome('b_third') #>> '{case,0,needs_person}', 'blurred', 'every later one goes to a person');
 SELECT is(pg_temp.shown_with(pg_temp.blur('UNLIKELY')), 'approved', 'and a sharp one is shown at once, as ever');
+-- Only the system's own answer is the first time, not a person's with the same reason.
+SELECT pg_temp.photo('v_dull', pg_temp.blur('UNLIKELY'), 'v', pg_temp.scan(), 'asked', 1);
+SELECT pg_temp.act('m');
+SET LOCAL ROLE authenticated;
+SELECT public.admin_meet_decide_photo('key-190-decide-v-dull', pg_temp.id('v_dull'), false, 'low_quality');
+RESET ROLE;
+SELECT pg_temp.photo('v_first', pg_temp.blur('VERY_LIKELY'), 'v', pg_temp.scan(), NULL, 2);
+SELECT results_eq(
+  $$SELECT i.name, ph.status, ph.reason_code, ph.review_source
+    FROM ids i JOIN public.meet_photos ph ON ph.id = i.id WHERE i.name IN ('v_dull', 'v_first') ORDER BY i.name$$,
+  $$VALUES ('v_dull', 'rejected', 'low_quality', 'person'), ('v_first', 'rejected', 'low_quality', 'auto')$$,
+  'a photo that a person sent back does not use up a profile''s one time');
 
 -- A new member whose only photo comes back is not stuck.
 CREATE FUNCTION pg_temp.state_of(p_who text)

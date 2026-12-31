@@ -758,12 +758,17 @@ Deno.test("a photo that is handed back or not checked is no other for having bee
   assertEquals(again.calls.at(-1), "unanswered:9");
   assertEquals(again.reports, [], "nothing is reported, so nothing is counted twice");
 
-  // The last claim, in a run that is out of time: neither answers any more.
+  // The last claim, in a run that is out of time: both are told, and neither answers any more.
+  let told: AbortSignal | undefined;
   const last = measuring(BOTH, {
     scan: (_, signal) => cutOff(signal),
-    blur: (_, signal) => cutOff(signal).then(() => "NO_ANSWER" as const),
+    blur: (_, signal) => {
+      told = signal;
+      return cutOff(signal).then(() => "NO_ANSWER" as const);
+    },
   }, ingest({}, { attempts: 7 }));
   assertEquals((await createMeetMediaWorker(last.deps, { budgetMs: 30 })()).ingested, 1);
+  assert(told?.aborted);
   assertEquals(last.reports[0].scan, { reason: "unavailable" });
   assertEquals(last.reports[0].quality, { ...LIT, blur: "NO_ANSWER" });
 });

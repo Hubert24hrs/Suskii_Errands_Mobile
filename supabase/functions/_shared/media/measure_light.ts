@@ -20,6 +20,11 @@ export type Light = {
 const MIN_SIDE = 64;
 /** Above any small copy the worker takes. It also bounds what is unpacked, whatever the file says. */
 const MAX_SIDE = 512;
+/**
+ * How many bytes are unpacked at a time. What one piece holds comes out whole, and can be a thousand
+ * times as large: 64 KB of a file somebody made for that would fill 64 MB of the worker's memory.
+ */
+const PIECE = 4096;
 
 /** Null when the picture cannot be measured. Never throws. */
 export async function measureLight(picture: Uint8Array): Promise<Light | null> {
@@ -64,11 +69,18 @@ async function measure(b: Uint8Array): Promise<Light | null> {
   return { light, white: Math.round(1000 * white / all) / 10 };
 }
 
+function* pieces(data: Uint8Array<ArrayBuffer>[]) {
+  for (const part of data) {
+    for (let i = 0; i < part.length; i += PIECE) yield part.subarray(i, i + PIECE);
+  }
+}
+
 /** The pixels as they were packed, or null when there are not exactly `size` bytes of them. */
 async function unpacked(data: Uint8Array<ArrayBuffer>[], size: number): Promise<Uint8Array | null> {
   const out = new Uint8Array(size);
   let at = 0;
-  for await (const piece of new Blob(data).stream().pipeThrough(new DecompressionStream("deflate"))) {
+  const packed = ReadableStream.from(pieces(data));
+  for await (const piece of packed.pipeThrough(new DecompressionStream("deflate"))) {
     if (at + piece.length > size) return null;
     out.set(piece, at);
     at += piece.length;

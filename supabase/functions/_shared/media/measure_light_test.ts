@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { measureLight } from "./measure_light.ts";
 import images from "./testdata/images.json" with { type: "json" };
 
@@ -132,10 +132,24 @@ Deno.test("a small file that unpacks to a huge one is given up at the size it na
   // 64 MB of zeros in some 60 KB, under a header that says 64 by 64.
   const bomb = await deflated(new Uint8Array(64 * 1024 * 1024));
   const picture = await png(64, 64, () => grey(0), { data: () => bomb });
-  const before = performance.now();
-  assertEquals(await measureLight(picture), null);
-  const took = performance.now() - before;
-  assertEquals(took < 1000, true, `${took} ms`);
+  const Unpacker = globalThis.DecompressionStream;
+  let unpacked = 0;
+  globalThis.DecompressionStream = function (format: CompressionFormat) {
+    const { writable, readable } = new Unpacker(format);
+    const counted = new TransformStream<Uint8Array, Uint8Array>({
+      transform(piece, out) {
+        unpacked += piece.length;
+        out.enqueue(piece);
+      },
+    });
+    return { writable, readable: readable.pipeThrough(counted) };
+  } as unknown as typeof DecompressionStream;
+  try {
+    assertEquals(await measureLight(picture), null);
+  } finally {
+    globalThis.DecompressionStream = Unpacker;
+  }
+  assert(unpacked > 0 && unpacked < 16 * 1024 * 1024, `${unpacked} bytes`);
 });
 
 Deno.test("part of a longer buffer is measured like a file of its own", async () => {
