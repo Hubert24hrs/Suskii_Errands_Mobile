@@ -162,8 +162,7 @@ extension CountryPackSignIn on CountryPack {
   List<String> get offeredIdTypes => <String>{
     for (final kind
         in acceptedIdTypes.isEmpty ? fallbackIdTypes : acceptedIdTypes)
-      if (knownIdTypes.contains(kind) ||
-          (idTypeDetails[kind]?.canStandAlone ?? false))
+      if (isKnownIdType(kind) || (idTypeDetails[kind]?.canStandAlone ?? false))
         kind,
   }.toList();
 

@@ -76,6 +76,15 @@ void main() {
       ]) {
         expect(_found(typed), <String>['CI'], reason: typed);
       }
+      for (final typed in <String>[
+        'Trinidad & Tobago',
+        'trinidad and tobago',
+        'trinidad tobago',
+      ]) {
+        expect(_found(typed), <String>['TT'], reason: typed);
+      }
+      expect(_found('St. Lucia'), <String>['LC']);
+      expect(_found('saint lucia'), <String>['LC']);
       expect(_found('sao tome'), <String>['ST']);
       expect(_found('reunion'), <String>['RE']);
       expect(_found('st kitts'), <String>['KN']);

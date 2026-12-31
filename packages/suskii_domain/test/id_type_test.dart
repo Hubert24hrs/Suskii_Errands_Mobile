@@ -209,6 +209,25 @@ void main() {
       );
     });
 
+    test('a known kind is known however it is written', () {
+      // The server compares the letters alone (private.canonical_id_type).
+      for (final written in <String>[
+        'drivers_licence',
+        'driversLicence',
+        'DRIVERS LICENCE',
+        'Passport',
+        'Ghana card',
+      ]) {
+        expect(isKnownIdType(written), isTrue, reason: written);
+        expect(_pack(kinds: <String>[written]).offeredIdTypes, <String>[
+          written,
+        ]);
+      }
+      for (final other in <String>['', '  ', '123', 'nin_slip', 'passports']) {
+        expect(isKnownIdType(other), isFalse, reason: other);
+      }
+    });
+
     test('a kind the pack names twice is offered once', () {
       expect(
         _pack(kinds: <String>['passport', 'nin', 'passport']).offeredIdTypes,

@@ -34,6 +34,8 @@ class IssuingCountry {
         (wanted == code.toLowerCase() ||
             <String>[
               name,
+              // As it is said: "Trinidad and Tobago", "Saint Lucia".
+              name.replaceAll('&', 'and').replaceAll('St.', 'Saint'),
               ...otherNames,
             ].any((String called) => _lettersOnly(called).contains(wanted)));
   }

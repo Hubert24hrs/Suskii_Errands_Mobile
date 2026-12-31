@@ -10,8 +10,8 @@ const List<String> fallbackIdTypes = <String>[
   'drivers_licence',
 ];
 
-/// The kinds the apps have words of their own for, as the packs write them.
-/// Any other kind is offered only with the server's words
+/// The kinds the apps have words of their own for, as the packs write them
+/// ([isKnownIdType]). Any other kind is offered only with the server's words
 /// ([IdTypeDetails.canStandAlone]).
 const Set<String> knownIdTypes = <String>{
   'nin',
@@ -25,6 +25,14 @@ const Set<String> knownIdTypes = <String>{
   'resident_id',
   'refugee_id',
 };
+
+/// Whether the apps have words for [idType]. Only the letters count, as on
+/// the server (`private.canonical_id_type`): `votersCard` is `voters_card`.
+bool isKnownIdType(String idType) {
+  String letters(String kind) =>
+      kind.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
+  return knownIdTypes.any((String kind) => letters(kind) == letters(idType));
+}
 
 /// The kinds that another country than the account's own may have issued. The
 /// form says which one it was, and `submit_identity` looks at it for these
