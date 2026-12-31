@@ -3,7 +3,8 @@
 // Posting writes a draft and then publishes it, and a written draft cannot be changed. So it is kept
 // while the customer asks for the same errand, and cancelled and written again when they correct
 // something. The old one may not stay: a draft with a time posts itself, and one whose answer got
-// lost may be posted already. It is RequestDraft of the app
+// lost may be posted already. Once a provider answered to that one it does stay, because the next
+// errand in a conversation may be another one altogether. It is RequestDraft of the app
 // (apps/mobile/lib/features/customer/request_draft.dart), with the business it is for.
 
 import type { requestRepository } from '@/lib/repositories';
@@ -146,7 +147,8 @@ export class PostedErrand {
     naming.answered = true;
   }
 
-  /** Cancels it. When the server cannot be reached this fails, for the customer to try again. */
+  /** Cancels it, unless a provider answered to it. When the server cannot be reached this fails, for
+   * the customer to try again. */
   private async takeBack(errand: SentErrand): Promise<void> {
     if (errand.id === null && errand.unanswered) {
       try {
@@ -156,16 +158,22 @@ export class PostedErrand {
         // Refused, so it never was written.
       }
     }
-    if (errand.id !== null) {
+    if (errand.id !== null && (await this.isUnanswered(errand.id))) {
       errand.cancelling = true;
       try {
         await this.requests.cancelRequest(errand.id, 'replaced', errand.cancelKey);
       } catch (e) {
-        // Gone already, or the customer went on with it on another page.
-        if (!isAppError(e, 'ERR_REQUEST_NOT_FOUND') && !isAppError(e, 'ERR_JOB_NOT_CANCELLABLE')) throw e;
+        // In that moment it was cancelled or went on on another page.
+        if (!isAppError(e, 'ERR_JOB_NOT_CANCELLABLE')) throw e;
       }
     }
     this.forget(errand);
+  }
+
+  /** Whether it is there and no provider made an offer yet. */
+  private async isUnanswered(id: string): Promise<boolean> {
+    const job = (await this.requests.getMyActiveJobs()).find((active) => active.id === id);
+    return job?.status === 'draft' || job?.status === 'published';
   }
 
   private forget(errand: SentErrand): void {

@@ -21,6 +21,9 @@ const fail = (code) => {
   throw new AppError(code);
 };
 
+/** As cancel_request has them. */
+const CANCELLABLE = ['draft', 'published', 'offers_received', 'negotiating', 'agreed'];
+
 /**
  * What the pages call, answering as the functions in supabase/migrations do, over a connection that
  * fails. `wrong` says what becomes of the next call of a kind, or of the tap's nth call: 'lost' never
@@ -125,8 +128,8 @@ class Server {
     return this.call('cancel', () => {
       this.once(key, [id, reason], () => {
         const errand = this.find(id);
-        if (errand.status === 'cancelled') fail('ERR_JOB_NOT_CANCELLABLE');
-        errand.status = 'cancelled';
+        if (!CANCELLABLE.includes(errand.status)) fail('ERR_JOB_NOT_CANCELLABLE');
+        Object.assign(errand, { status: 'cancelled', reason });
       });
       return { ...this.find(id) };
     });
@@ -152,6 +155,7 @@ const business = {
 const SHOWN = { input: parcel };
 const MOVED = { input: { ...parcel, pickup: { ...parcel.pickup, point: { latitude: 2, longitude: 2 } } } };
 const REWORDED = { input: { ...parcel, description: 'Collect two parcels' } };
+const ANOTHER = { input: { ...parcel, categoryId: 'repairs', description: 'Mend the kitchen tap' } };
 /** A text the database cannot hold. */
 const GARBLED = { input: { ...parcel, description: 'Collect a parcel \u0000' } };
 const FOR_BUSINESS = { ...SHOWN, business };
@@ -331,6 +335,52 @@ test('posted, it is over: the next errand in the conversation is another one', a
     ['published', SHOWN.input],
     ['published', REWORDED.input],
   ]);
+});
+
+const statusAndWords = ({ status, input }) => [status, input.description];
+
+// Nothing in a conversation says whether the next card corrects the errand or asks for another one, and
+// a tap comes after a first one only when that one seemed to fail.
+test('an errand a provider answered to stays when something else is posted', async () => {
+  const taps = { 'the card': [[SHOWN, ANOTHER]], 'the form': [[SHOWN, ANOTHER], [FOR_BUSINESS, SHOWN]] };
+  for (const [page, screens] of Object.entries(taps)) {
+    for (const [first, next] of screens) {
+      for (const status of ['offers_received', 'negotiating', 'agreed', 'payment_pending', 'in_progress', 'closed']) {
+        for (const when of WHEN) {
+          const server = new Server();
+          const errand = new PostedErrand(server);
+          server.wrong = { publish: 'unheard' };
+          await assert.rejects(PAGES[page](errand, at(when, first), 'post'), { code: 'ERR_NETWORK' });
+          server.errands[0].status = status;
+          await PAGES[page](errand, at(when, next), 'post');
+          assert.deepEqual(server.errands.map(statusAndWords), [
+            [status, first.input.description],
+            ['published', next.input.description],
+          ]);
+        }
+      }
+    }
+  }
+});
+
+test('an errand that is replaced is cancelled for that reason, unless it went another way in that moment', async () => {
+  for (const meanwhile of [undefined, 'cancelled', 'payment_pending']) {
+    const server = new Server();
+    const errand = new PostedErrand(server);
+    server.wrong = { publish: 'unheard' };
+    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
+    const look = server.getMyActiveJobs.bind(server);
+    server.getMyActiveJobs = async () => {
+      const seen = await look();
+      if (meanwhile) server.errands[0].status = meanwhile;
+      return seen;
+    };
+    await errand.post(MOVED.input);
+    assert.deepEqual(
+      server.errands.map(({ status, reason }) => [status, reason]),
+      [meanwhile ? [meanwhile, undefined] : ['cancelled', 'replaced'], ['published', undefined]],
+    );
+  }
 });
 
 test('two taps at the same moment are one errand', async () => {
