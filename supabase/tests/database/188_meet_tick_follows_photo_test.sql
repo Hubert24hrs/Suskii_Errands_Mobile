@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(120);
+SELECT plan(121);
 
 -- ---------------------------------------------------------------------------
 -- People and helpers.
@@ -364,6 +364,11 @@ SELECT pg_temp.reorder('ada', 'ada-9', 'ada_four', 'ada_one', 'ada_three', 'ada_
 SELECT is(pg_temp.tick('ada'),
   'none | approved, photo_changed, photo_changed, approved, photo_changed',
   'nobody is asked for a selfie while one waits for its answer');
+SELECT pg_temp.act('ada');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_my_profile() -> 'verification',
+  '{"main_photo_changed": true, "in_review": true}'::jsonb, 'and the app reads that one is on its way');
+RESET ROLE;
 
 -- ---------------------------------------------------------------------------
 -- The other ways a main photo changes.
