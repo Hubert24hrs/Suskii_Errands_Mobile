@@ -144,21 +144,27 @@ void main() {
       expect(jobAlertNotificationId(const {}), 0);
     });
 
-    test('the text is the generic line, never the job', () {
+    test('a new errand and a call say what they are, as the push itself does '
+        '(fcm.ts)', () {
       expect(jobAlertTitle, 'Suskii : Errands & Meet');
-      expect(jobAlertText(_jobPush), jobAlertBody);
-      expect(jobAlertBody, 'You have a new update. Open the app to see it.');
-    });
-
-    test('a call says that it is one, as the push itself does (fcm.ts)', () {
+      expect(
+        jobAlertText(_jobPush),
+        'New errand near you. Open the app to see it.',
+      );
       expect(
         jobAlertText(const {'kind': 'call_incoming', 'alert': 'job'}),
         'Someone is calling you about an errand. Tap to answer.',
       );
+      final fcm = File('../../supabase/functions/_shared/notifications/fcm.ts')
+          .readAsStringSync();
+      expect(fcm, contains('request_matched: { body: "$newErrandAlertBody"'));
+      expect(fcm, contains('call_incoming: { body: "$callAlertBody"'));
+    });
+
+    test('a kind this build does not know gets the general line', () {
       expect(
-        File('../../supabase/functions/_shared/notifications/fcm.ts')
-            .readAsStringSync(),
-        contains(callAlertBody),
+        jobAlertText(const {'kind': 'something_new', 'alert': 'job'}),
+        'You have a new update. Open the app to see it.',
       );
     });
   });
