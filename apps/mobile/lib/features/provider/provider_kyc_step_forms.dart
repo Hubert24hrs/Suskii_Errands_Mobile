@@ -65,10 +65,13 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
       bootstrap.value?.countryPack.offeredIdTypes ?? fallbackIdTypes;
 
   /// The kind picked while it is on offer, else the first offered: nothing
-  /// picked yet, or a pack that arrived after the pick.
+  /// picked yet, or a pack that arrived after the pick. Empty where the pack
+  /// names only kinds this app has no words for.
   String _chosenIdType(List<String> offered) {
     final picked = _idType;
-    return picked != null && offered.contains(picked) ? picked : offered.first;
+    return picked != null && offered.contains(picked)
+        ? picked
+        : offered.firstOrNull ?? '';
   }
 
   String get _idTypeToSubmit =>
@@ -216,7 +219,8 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   }
 
   bool get _canSubmit => switch (widget.kind) {
-    KycStepKind.governmentId => _idNumber.text.trim().isNotEmpty,
+    KycStepKind.governmentId =>
+      _idTypeToSubmit.isNotEmpty && _idNumber.text.trim().isNotEmpty,
     KycStepKind.providerFacial => false, // submits via the capture button
     // The number was given in the ID number step; this step is the photo the
     // officer holds it against, and only the photo is sent.

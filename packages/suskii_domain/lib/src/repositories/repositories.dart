@@ -1113,12 +1113,39 @@ abstract interface class ProviderKycRepository {
     required String idempotencyKey,
   });
 
-  /// [input] is typed per [kind]: IdDocumentInput (governmentId,
-  /// idDocumentCapture — capture requires uploadRef), String liveness
-  /// sessionId (providerFacial), PoliceClearanceInput, AddressInput,
-  /// GuarantorInput, PayoutAccountInput, VehicleDocumentsInput,
-  /// CredentialsInput. Throws AppError(ERR_KYC_STEP_INVALID) on a wrong
-  /// input type or an illegal state transition.
+  /// The ID in one form (`submit_identity`): the kind, the number and the
+  /// photo go on file together or not at all. Without a photo path the photo
+  /// on file stays, which is how a refused number is sent again. The photo
+  /// alone goes through [submitStep]. `idStateOf` says which of them it is.
+  ///
+  /// One key belongs to one filled form: hold an `IntentKey` and ask it for
+  /// the key of [input]. A retry with the same form is then answered as the
+  /// first time and nothing is sent twice, and a form with one other answer
+  /// gets a key of its own, because the server refuses a key it knows with
+  /// other contents (ERR_IDEMPOTENCY_KEY_REUSED).
+  ///
+  /// Throws AppError with
+  ///  * ERR_INVALID_ARGUMENT for an answer that is not taken. `details` names
+  ///    it: `id_type`, `issuing_country`, `id_number`, `photo_path` (a photo
+  ///    is needed after all) and, while `kyc.id_details` is on, `first_name`,
+  ///    `last_name` and `date_of_birth`;
+  ///  * ERR_UPLOAD_NOT_FOUND when nothing was uploaded under the path;
+  ///  * ERR_IDENTITY_ALREADY_REGISTERED when another account has the number;
+  ///  * ERR_KYC_STEP_INVALID when the ID is approved, or its number is and
+  ///    the form has another one, another kind or another name;
+  ///  * ERR_RATE_LIMITED after ten forms in a day.
+  Future<ProviderKycProfile> submitIdentity(
+    IdentityInput input, {
+    required String idempotencyKey,
+  });
+
+  /// [input] is typed per [kind]: IdPhotoInput (idDocumentCapture: the photo
+  /// alone, for the number on file), IdDocumentInput (governmentId: the number
+  /// alone; idDocumentCapture with its uploadRef), String liveness sessionId
+  /// (providerFacial), PoliceClearanceInput, AddressInput, GuarantorInput,
+  /// PayoutAccountInput, VehicleDocumentsInput, CredentialsInput. Throws
+  /// AppError(ERR_KYC_STEP_INVALID) on a wrong input type or an illegal state
+  /// transition.
   Future<ProviderKycProfile> submitStep(
     KycStepKind kind,
     Object input, {

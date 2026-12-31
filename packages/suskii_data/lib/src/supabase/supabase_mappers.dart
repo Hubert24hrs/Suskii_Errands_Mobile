@@ -178,6 +178,7 @@ CountryPack countryPackFromBootstrap(
         for (final kind in kinds)
           if (kind is String && kind.trim().isNotEmpty) kind.trim(),
     ],
+    idTypeDetails: idTypeDetailsFromWire(client['id_type_details']),
   );
 }
 
@@ -1450,6 +1451,10 @@ KycStep kycStepFromProfileRow(Map<String, dynamic> row) => KycStep(
       : SupabaseGateway.asTimestamp(row['reviewed_at']),
   rejectionReasonKey: row['rejection_reason_key'] as String?,
   isRequired: row['required'] != false,
+  idType: switch (row['id_type']) {
+    final String kind when kind.trim().isNotEmpty => kind.trim(),
+    _ => null,
+  },
 );
 
 /// The profile's overall status as the server states it (`overall_status`,

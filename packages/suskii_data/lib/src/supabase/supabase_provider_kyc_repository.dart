@@ -15,10 +15,11 @@ import 'supabase_mappers.dart';
 /// Writes: onboarding goes to `update_provider_services` /
 /// `update_provider_service_areas` and a `provider_profiles` update of
 /// vehicle type and business name (`kind` is server-set: a provider becomes a
-/// business by registering an organisation). Upload steps go through
-/// `submit_kyc_step`; the answer steps (address, guarantor, credentials) send
-/// their answer as `p_payload`, which the server validates and seals. The ID
-/// number and the police certificate number go in as plaintext over TLS and
+/// business by registering an organisation). The ID goes in one form to
+/// `submit_identity`. Upload steps go through `submit_kyc_step`, the ID's
+/// photo alone among them; the answer steps (address, guarantor, credentials)
+/// send their answer as `p_payload`, which the server validates and seals. The
+/// ID number and the police certificate number go in as plaintext over TLS and
 /// are sealed server-side (CR-20260923-08). `submitForReview` is the server's
 /// `submit_kyc_for_review`, which refuses an incomplete profile and decides
 /// nothing.
@@ -122,6 +123,29 @@ class SupabaseProviderKycRepository implements ProviderKycRepository {
   }
 
   @override
+  Future<ProviderKycProfile> submitIdentity(
+    IdentityInput input, {
+    required String idempotencyKey,
+  }) async {
+    // What is not there is left out: an empty path, name or country would be
+    // an answer to the server, and a wrong one.
+    await _gateway.rpc('submit_identity', <String, Object?>{
+      'p_idempotency_key': idempotencyKey,
+      'p_id_type': input.idType,
+      'p_id_number': input.idNumber,
+      'p_photo_path': _filled(input.photoPath),
+      'p_first_name': _filled(input.firstName),
+      'p_last_name': _filled(input.lastName),
+      'p_date_of_birth': switch (input.dateOfBirth) {
+        null => null,
+        final date => dateToWire(date),
+      },
+      'p_issuing_country': _filled(input.issuingCountry),
+    });
+    return getKycProfile();
+  }
+
+  @override
   Future<ProviderKycProfile> submitStep(
     KycStepKind kind,
     Object input, {
@@ -129,11 +153,12 @@ class SupabaseProviderKycRepository implements ProviderKycRepository {
   }) async {
     switch (kind) {
       case KycStepKind.idDocumentCapture:
-        final refs = <String>[
-          if (input is IdDocumentInput && input.uploadRef != null)
-            input.uploadRef!,
-        ];
-        await _submitUploadRefs(kind, refs, idempotencyKey);
+        final ref = switch (input) {
+          IdPhotoInput(:final uploadRef) => uploadRef,
+          IdDocumentInput(:final uploadRef) => uploadRef,
+          _ => null,
+        };
+        await _submitUploadRefs(kind, <String>[?ref], idempotencyKey);
       case KycStepKind.vehicleDocuments:
         if (input is! VehicleDocumentsInput) {
           throw const AppError(ErrorCodes.kycStepInvalid);
@@ -251,6 +276,12 @@ class SupabaseProviderKycRepository implements ProviderKycRepository {
             entry.key: (entry.value! as String).trim(),
       },
     });
+  }
+
+  /// [text] without the spaces around it, or null when nothing is left.
+  String? _filled(String? text) {
+    final filled = text?.trim() ?? '';
+    return filled.isEmpty ? null : filled;
   }
 
   Future<void> _submitUploadRefs(
