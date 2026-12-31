@@ -6,6 +6,26 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: ordering at home from abroad, the server's part (2026-12-31, `20261231110000` to `20261231110400`,
+ADR-0074). Every function keeps its arguments and its answer, and the released apps go on as before; for the one new
+code they show their general error.
+- **`publish_request`** refuses an errand whose pickup or drop-off is not in the errand's country: new code
+  `ERR_PLACE_OUTSIDE_COUNTRY`, with `pickup` or `destination` as its detail. The errand stays a draft. A scheduled
+  errand keeps the code in `schedule_failed_reason`, and its customer gets the notice that exists. `create_request`
+  takes any pin, as before.
+- **`set_request_business_details`** without an organisation keeps `p_onsite_contact_name` and
+  `p_onsite_contact_phone`, each optional, for a personal errand; the other details are dropped. It answers null, as
+  before. The number is part of what the idempotency key stands for, so a changed number needs a new key.
+- **`request_business_details`**: `organization_id` can be null. A personal errand has a row only when somebody was
+  named. The same people read it as before, the provider once the errand is paid for and theirs.
+- **`set_first_country`** is new: `set_initial_country` with an idempotency key and the country the phone is in
+  (`p_phone_country`), which is only ever counted. `set_initial_country` stays as it is.
+- **`get_bootstrap`**: `remote_config` has `payments.card_first_abroad`, `false`. While it is true, a client whose phone
+  is outside the errand's country ticks "Card" first.
+- **`analytics_report`** knows `first_countries_monthly`: `day` (the last day of the month, today in a running one),
+  `country_code`, `phone_country` (ISO 3166-1, or `other`) and `accounts`, null for a small number.
+- The copy of somebody's data has `onsite_contact` with each errand: null, or `name` and `phone`.
+
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
 the released app reads all of it.
 - `meet_get_state`: `profile.status` is `draft` for somebody who left the sign-up with a photo and no area. It is
