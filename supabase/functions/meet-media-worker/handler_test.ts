@@ -14,6 +14,7 @@ import {
   type Ingested,
   ingestedArgs,
   ingestTarget,
+  LIGHT_BUDGET_MS,
   type MediaWorkerDeps,
   RUN_BUDGET_MS,
   type Scan,
@@ -750,6 +751,43 @@ Deno.test("measuring runs beside the check for safety, so a photo does not wait 
   });
   assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 1);
   assertEquals(h.reports[0].quality, { ...LIT, blur: "LIKELY" });
+});
+
+Deno.test("a run spends only so long on measuring, and what is left then goes on unmeasured", async () => {
+  const { events, objects } = batch(4);
+  for (const { payload } of events) objects[`meet-inbox/${payload.thumb_inbox_path}`] = bytes("text_chunks.png");
+  const h = harness(events, objects);
+  const { waiting } = h.deps;
+  h.deps.waiting = async (kind, id) => ({ ...await waiting(kind, id), measure: { light: true, blur: false } });
+
+  // A clock that stands still, except that each small copy takes 300 ms to unpack.
+  const [{ now }, Unpacker] = [performance, globalThis.DecompressionStream];
+  let clock = 0;
+  performance.now = () => clock;
+  globalThis.DecompressionStream = class extends Unpacker {
+    constructor(format: CompressionFormat) {
+      super(format);
+      clock += 300;
+    }
+  };
+  try {
+    // The third would pass the 700 ms. The next run begins anew.
+    const run = createMeetMediaWorker(h.deps, { lightBudgetMs: 700 });
+    for (const again of [false, true]) {
+      if (again) {
+        h.rows.clear();
+        for (const [path, file] of Object.entries(objects)) h.store.set(path, file);
+      }
+      assertEquals((await run()).ingested, 4);
+      const reports = h.reports.splice(0).sort((a, b) => a.id < b.id ? -1 : 1);
+      assertEquals(reports.map((r) => r.quality?.light), [224, 224, null, null]);
+    }
+  } finally {
+    performance.now = now;
+    globalThis.DecompressionStream = Unpacker;
+  }
+  // Of two seconds for everything a run does.
+  assert(LIGHT_BUDGET_MS <= 500);
 });
 
 Deno.test("a photo that is handed back or not checked is no other for having been measured", async () => {

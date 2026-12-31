@@ -26,7 +26,8 @@
 // A photo the worker cannot use is reported through `gateway_meet_media_failed` with a reason the
 // app can turn into "try another photo"; that is an answer, not a retry. Storage or database
 // trouble is retried, and so is a check Google did not answer, a few times. Measuring is neither:
-// what cannot be measured is counted as that, and the photo goes on.
+// what cannot be measured, or not in the time a run has for it, is counted as that, and the photo goes
+// on.
 
 import type { FaceBlur, FaceBlurCheck } from "../_shared/google/face_blur.ts";
 import type { NotCheckedReason, SafeSearchCheck, SafeSearchLevels } from "../_shared/google/safe_search.ts";
@@ -50,7 +51,7 @@ export type Scan = { main?: SafeSearchLevels; thumb?: SafeSearchLevels; reason?:
 /** What the database wants measured about a photo. */
 export type Measure = { light: boolean; blur: boolean };
 
-/** What was measured, only as far as it was asked for. The light is null when it could not be. */
+/** What was measured, only as far as it was asked for. The light is null when it was not. */
 export type Quality = Partial<Light | Record<keyof Light, null>> & { blur?: FaceBlur };
 
 export type Ingested = {
@@ -143,6 +144,12 @@ const ORDINARY_BYTES = 2 * 1024 * 1024;
  * hangs up after 30 seconds, and five minutes after its claim an event is another run's to take.
  */
 export const RUN_BUDGET_MS = 22_000;
+/**
+ * What a run may spend on measuring light, of the two seconds of processor time the platform gives it
+ * for everything. Ten small copies from the app need about 250 ms; a file can be made to need far more
+ * than its size says, and then it is the measuring that ends, not the run.
+ */
+export const LIGHT_BUDGET_MS = 400;
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const INBOX_PATH = new RegExp(`^(${UUID})/${UUID}\\.(jpg|png|webp)$`);
@@ -252,7 +259,26 @@ function places(free: number) {
   };
 }
 
-export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs?: number } = {}) {
+/**
+ * Measures one small copy after the other, for `left` milliseconds in all. Measuring waits for
+ * nothing, so the time that passes is the processor's.
+ */
+function lightMeter(left: number) {
+  const turn = places(1);
+  return (small: Uint8Array): Promise<Light | null> =>
+    turn(async () => {
+      const start = performance.now();
+      const light = await measureLight(small, start + left);
+      left -= performance.now() - start;
+      return light;
+    });
+}
+type LightMeter = ReturnType<typeof lightMeter>;
+
+export function createMeetMediaWorker(
+  deps: MediaWorkerDeps,
+  options: { budgetMs?: number; lightBudgetMs?: number } = {},
+) {
   /** Both pictures as they will be stored. The originals, up to 8 MB each, end with this call. */
   async function pictures(target: Target) {
     const [main, thumb] = await Promise.all([
@@ -288,10 +314,11 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
     photo: Uint8Array,
     small: Uint8Array,
     deadline: AbortSignal,
+    meter: LightMeter,
   ): Promise<Quality | undefined> {
     if (!wanted?.light && !wanted?.blur) return undefined;
     const [light, blur] = await Promise.all([
-      wanted.light ? measureLight(small) : undefined,
+      wanted.light ? meter(small) : undefined,
       wanted.blur ? deps.blur(photo, deadline).catch((): FaceBlur => "NO_ANSWER") : undefined,
     ]);
     return { ...(light === null ? { light, white: null } : light), ...(blur && { blur }) };
@@ -336,6 +363,7 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
     target: Target,
     wanted: Measure | undefined,
     deadline: AbortSignal,
+    meter: LightMeter,
   ): Promise<Outcome> {
     if (await outOfTime(event, deadline)) return "failed";
     let photo, small;
@@ -355,7 +383,7 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
     if (await outOfTime(event, deadline)) return "failed";
     const [scan, quality] = await Promise.all([
       check(event, [photo.bytes, small.bytes], deadline),
-      measured(wanted, photo.bytes, small.bytes, deadline),
+      measured(wanted, photo.bytes, small.bytes, deadline, meter),
     ]);
     if (!scan) return "failed";
 
@@ -388,6 +416,7 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
     const events = await deps.claim(["meet_media"], limit);
     const result: MediaWorkerResult = { claimed: events.length, ingested: 0, rejected: 0, discarded: 0, failed: 0 };
     const deadline = AbortSignal.timeout(options.budgetMs ?? RUN_BUDGET_MS);
+    const meter = lightMeter(options.lightBudgetMs ?? LIGHT_BUDGET_MS);
     const [ordinary, large] = [places(AT_ONCE), places(1)];
 
     const handle = async (event: ClaimedEvent): Promise<Outcome> => {
@@ -406,7 +435,7 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
         const { waiting, stored, bytes, measure } = await deps.waiting(target.kind, target.id);
         if (!waiting) return await drop(event, target, stored);
         const turn = bytes !== null && bytes <= ORDINARY_BYTES ? ordinary : large;
-        return await turn(() => ingest(event, target, measure, deadline));
+        return await turn(() => ingest(event, target, measure, deadline, meter));
       } catch (error) {
         deps.log("warn", "meet_media.worker.retry", { event_id: event.id, error: loggable(error) });
         await deps.fail(event.id, "ERR_STORAGE_UNAVAILABLE", true);

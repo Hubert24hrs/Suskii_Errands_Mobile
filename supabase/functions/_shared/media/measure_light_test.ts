@@ -62,6 +62,12 @@ const grey = (value: number): Pixel => [value, value, value, 255];
 /** Dark all over, but for the first `lit` pixels. */
 const lamp = (lit: number, value: number, rest = 40) => (x: number, y: number) =>
   grey(y * 100 + x < lit ? value : rest);
+/** Every value by chance, the same each time, so that nothing of it can be packed. */
+const noise = () => {
+  let last = 1;
+  const next = () => (last = (last * 48271) % 2147483647) & 255;
+  return (): Pixel => [next(), next(), next(), next()];
+};
 
 Deno.test("the light is what the brightest hundredth of the pixels reach", async () => {
   // 10,000 pixels, so a hundredth is 100.
@@ -99,6 +105,38 @@ Deno.test("each of the five ways to pack a row is undone, with and without trans
 Deno.test("a picture another program wrote gives what another program measures on it", async () => {
   // Pillow 11.2 decoded it, and the same formula in Python gave 224 and 0.
   assertEquals(await measureLight(bytes("text_chunks.png")), { light: 224, white: 0 });
+});
+
+Deno.test("the largest small copy the app can write is measured, and a file in many more parts is not", async () => {
+  // The app's encoder writes 8 KB to a chunk.
+  const largest = await png(320, 400, noise(), { pieces: 63 });
+  assert(largest.length > 512_400 && largest.length < 63 * 8192, `${largest.length} bytes`);
+  assert(await measureLight(largest));
+
+  // With the first chunk and the last these are 256 and 257.
+  assert(await measureLight(await png(64, 64, noise(), { pieces: 254 })));
+  assertEquals(await measureLight(await png(64, 64, noise(), { pieces: 255 })), null);
+  // Those without pixels are parts too.
+  const good = await png(64, 64, noise());
+  const empty = Array.from({ length: 254 }, () => chunk("pHYs", new Uint8Array(9))).flat();
+  assert(await measureLight(good));
+  assertEquals(await measureLight(Uint8Array.from([...good.subarray(0, 33), ...empty, ...good.subarray(33)])), null);
+});
+
+Deno.test("measuring ends when its time is over, in the middle of a file too", async () => {
+  // 126 pieces of 4 KB, under a clock that goes on by one whenever it is looked at.
+  const picture = await png(320, 400, noise());
+  const { now } = performance;
+  let looks = 0;
+  performance.now = () => ++looks;
+  try {
+    assertEquals(await measureLight(picture, 20), null);
+    assertEquals(looks, 20);
+    looks = 0;
+    assert(await measureLight(picture, 200));
+  } finally {
+    performance.now = now;
+  }
 });
 
 Deno.test("what cannot be measured is null, and never an error", async () => {

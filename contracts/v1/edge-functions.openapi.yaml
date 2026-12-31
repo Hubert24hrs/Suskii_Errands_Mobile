@@ -780,7 +780,8 @@ paths:
         `measure` (ADR-0073): `light`, how much light there was, on the thumbnail when it is a PNG;
         `blur`, Google's level for how blurred the largest face of a profile photo is, in a request
         of its own. Both are reported in `p_scan` under `quality` and counted without the photo or
-        the person; what cannot be measured never holds a photo up. Not callable by an app.
+        the person; what cannot be measured, or not in the time a run has for it, never holds a photo
+        up. Not callable by an app.
       responses:
         '200': { description: Batch processed. }
         '401': { $ref: '#/components/responses/Error' }

@@ -20,22 +20,24 @@ export type Light = {
 const MIN_SIDE = 64;
 /** Above any small copy the worker takes. It also bounds what is unpacked, whatever the file says. */
 const MAX_SIDE = 512;
+/** The app's encoder writes 8 KB to a chunk, so its largest small copy has some 65. Each costs a call. */
+const MAX_CHUNKS = 256;
 /**
  * How many bytes are unpacked at a time. What one piece holds comes out whole, and can be a thousand
  * times as large: 64 KB of a file somebody made for that would fill 64 MB of the worker's memory.
  */
 const PIECE = 4096;
 
-/** Null when the picture cannot be measured. Never throws. */
-export async function measureLight(picture: Uint8Array): Promise<Light | null> {
+/** Null when the picture cannot be measured, or not before `until` (`performance.now()`). Never throws. */
+export async function measureLight(picture: Uint8Array, until = Infinity): Promise<Light | null> {
   try {
-    return await measure(picture);
+    return await measure(picture, until);
   } catch {
     return null;
   }
 }
 
-async function measure(b: Uint8Array): Promise<Light | null> {
+async function measure(b: Uint8Array, until: number): Promise<Light | null> {
   if (sniff(b) !== "png") return null;
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
   // IHDR comes first: width, height, bits a channel, colour type, compression, filter, interlacing.
@@ -46,14 +48,16 @@ async function measure(b: Uint8Array): Promise<Light | null> {
   if (bits !== 8 || channels === 0 || interlaced !== 0) return null;
 
   const data: Uint8Array<ArrayBuffer>[] = [];
+  let chunks = 0;
   for (let i = 8; i + 8 <= b.length;) {
+    if (++chunks > MAX_CHUNKS) return null;
     const [length, type] = [view.getUint32(i), String.fromCharCode(...b.subarray(i + 4, i + 8))];
     if (type === "IDAT") data.push(b.subarray(i + 8, i + 8 + length) as Uint8Array<ArrayBuffer>);
     i += 12 + length;
   }
   // Each row is one byte that names its filter, and then its pixels.
   const row = 1 + width * channels;
-  const pixels = await unpacked(data, row * height);
+  const pixels = await unpacked(data, row * height, until);
   if (!pixels || !unfiltered(pixels, row, channels)) return null;
 
   const seen = new Uint32Array(256);
@@ -69,17 +73,21 @@ async function measure(b: Uint8Array): Promise<Light | null> {
   return { light, white: Math.round(1000 * white / all) / 10 };
 }
 
-function* pieces(data: Uint8Array<ArrayBuffer>[]) {
+/** The clock is looked at before each piece: how long a file takes to unpack does not follow from its size. */
+function* pieces(data: Uint8Array<ArrayBuffer>[], until: number) {
   for (const part of data) {
-    for (let i = 0; i < part.length; i += PIECE) yield part.subarray(i, i + PIECE);
+    for (let i = 0; i < part.length; i += PIECE) {
+      if (performance.now() >= until) throw new Error("out of time");
+      yield part.subarray(i, i + PIECE);
+    }
   }
 }
 
 /** The pixels as they were packed, or null when there are not exactly `size` bytes of them. */
-async function unpacked(data: Uint8Array<ArrayBuffer>[], size: number): Promise<Uint8Array | null> {
+async function unpacked(data: Uint8Array<ArrayBuffer>[], size: number, until: number): Promise<Uint8Array | null> {
   const out = new Uint8Array(size);
   let at = 0;
-  const packed = ReadableStream.from(pieces(data));
+  const packed = ReadableStream.from(pieces(data, until));
   for await (const piece of packed.pipeThrough(new DecompressionStream("deflate"))) {
     if (at + piece.length > size) return null;
     out.set(piece, at);
