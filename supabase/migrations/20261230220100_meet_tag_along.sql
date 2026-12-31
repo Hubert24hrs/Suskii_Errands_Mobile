@@ -69,6 +69,8 @@ CREATE TABLE public.meet_tag_alongs (
 );
 CREATE INDEX meet_tag_alongs_open ON public.meet_tag_alongs (country_code, starts_at)
   WHERE status = 'open';
+CREATE INDEX meet_tag_alongs_begun ON public.meet_tag_alongs (starts_at)
+  WHERE status IN ('open', 'filled');
 CREATE INDEX meet_tag_alongs_by_profile ON public.meet_tag_alongs (profile_id, created_at DESC);
 CREATE TRIGGER meet_tag_alongs_touch BEFORE UPDATE ON public.meet_tag_alongs
   FOR EACH ROW EXECUTE FUNCTION private.touch_updated_at();
@@ -363,11 +365,28 @@ BEGIN
     ORDER BY r.key);
 END $$;
 
--- The answer for a post's own words, as an error code, or NULL when they may stand. Like the text of a
--- profile it leaves no strike. What makes a bio wait for a person is refused here instead, because
--- a post is about one evening. Two things of a bio's list are not: "sponsor", "generous" and "runs"
--- are everyday words about an outing, and the rules above know when they are not; and words about
--- somebody's age, which the caller has asked about first.
+-- Whether the numbers in the name of a place could be somebody's phone. An address is full of numbers,
+-- each with a word of its own ("Plot 1412, Block 7, 23 Road"), and Meet's rule for phone numbers adds
+-- them up. Here they count when they stand together, or when the row begins as a phone number does.
+CREATE FUNCTION private.meet_place_has_phone(p_text text)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT EXISTS (SELECT 1 FROM regexp_matches(t.digits, '[0-9][0-9 .()+/_-]*', 'g') g (m)
+                 WHERE length(regexp_replace(g.m[1], '[^0-9]', '', 'g')) >= 9)
+      OR (SELECT r.longest_digits ~ '^0[0-9]{8}' FROM private.meet_digit_runs(t.digits) r)
+  FROM (SELECT regexp_replace(regexp_replace(private.meet_normalise_text(p_text),
+                 '(?<=[0-9])o|o(?=[0-9])', '0', 'g'),
+                 '(?<=[0-9])[il|]|[il|](?=[0-9])', '1', 'g') AS digits) t;
+$$;
+
+-- The answer for a post's own words, as an error code, or NULL when they may stand; p_surface is 'bio'
+-- for the note and 'place' for the name of the place. Like the text of a profile it leaves no strike.
+-- What makes a bio wait for a person is refused here instead, because a post is about one evening. Two
+-- things of a bio's list are not: "sponsor", "generous" and "runs" are everyday words about an
+-- outing, and the rules above know when they are not; and words about somebody's age, which the
+-- caller has asked about first.
 CREATE FUNCTION private.meet_tag_along_text_refusal(p_text text, p_country char(2), p_surface text)
 RETURNS text
 LANGUAGE plpgsql
@@ -380,7 +399,13 @@ BEGIN
   IF p_text IS NULL THEN
     RETURN NULL;
   END IF;
-  v_screen := private.meet_screen_text(p_text, p_country, p_surface);
+  v_screen := private.meet_screen_text(p_text, p_country,
+    CASE p_surface WHEN 'place' THEN 'reach_note' ELSE p_surface END);
+  IF p_surface = 'place' AND v_screen -> 'rule_keys' = '["digit_run"]'::jsonb
+     AND NOT private.meet_place_has_phone(p_text) THEN
+    v_screen := private.meet_screen_text(regexp_replace(p_text, '[0-9]', ' ', 'g'), p_country,
+                                         'reach_note');
+  END IF;
   v_refused := v_screen ->> 'action' = 'block'
     OR (v_screen ->> 'action' = 'hold' AND EXISTS (
           SELECT 1 FROM jsonb_array_elements_text(v_screen -> 'rule_keys') k (rule_key)
@@ -703,7 +728,8 @@ BEGIN
                    WHEN v_over THEN 'ended'
                    ELSE p_post.status END,
     'title', p_post.title,
-    'note', CASE WHEN v_exact OR v_shown OR v_word = 'waiting' THEN p_post.note END,
+    'note', CASE WHEN v_role = 'author' OR v_shown OR v_word = 'waiting'
+                      OR (v_exact AND p_post.moderation <> 'removed') THEN p_post.note END,
     'city_code', p_post.city_code,
     'area_label', v_city,
     'km', CASE WHEN v_role <> 'author' AND (v_exact OR v_shown OR v_word = 'waiting')
@@ -930,7 +956,7 @@ BEGIN
 
   v_young := private.meet_says_under_18(v_note, v_me.country_code);
   v_problem := 'place_name';
-  v_refusal := private.meet_tag_along_text_refusal(v_place, v_me.country_code, 'reach_note');
+  v_refusal := private.meet_tag_along_text_refusal(v_place, v_me.country_code, 'place');
   IF v_refusal IS NULL THEN
     v_problem := 'note';
     v_refusal := private.meet_tag_along_text_refusal(v_note, v_me.country_code, 'bio');
@@ -1655,6 +1681,7 @@ REVOKE ALL ON FUNCTION
   private.meet_note_strike(uuid, text, text, text[]),
   private.meet_says_under_18(text, char),
   private.meet_paid_company(text),
+  private.meet_place_has_phone(text),
   private.meet_tag_along_text_refusal(text, char, text),
   private.meet_tag_along_refusal(uuid),
   private.meet_require_tag_along(uuid),
