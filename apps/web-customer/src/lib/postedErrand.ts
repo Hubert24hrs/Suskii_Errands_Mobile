@@ -41,10 +41,17 @@ interface SentErrand {
 const IN_DOUBT: readonly ErrorCode[] = [
   'ERR_NETWORK',
   'ERR_UNKNOWN',
-  'ERR_INTERNAL',
   'ERR_UNAUTHENTICATED',
   'ERR_PERMISSION_DENIED',
 ];
+
+function mayBeWritten(error: unknown): boolean {
+  if (!isAppError(error)) return true;
+  // The database cannot take a value in it (SQLSTATE 22 and 23). It never will, so asking again
+  // whether it is written would hold up every correction.
+  if (error.code === 'ERR_UNKNOWN' && /^2[23]/.test(String(error.details))) return false;
+  return IN_DOUBT.includes(error.code);
+}
 
 export class PostedErrand {
   private sent: SentErrand | null = null;
@@ -122,7 +129,7 @@ export class PostedErrand {
       errand.id = (await this.requests.createRequest(errand.input, errand.createKey)).id;
       return errand.id;
     } catch (e) {
-      errand.unanswered = !isAppError(e) || IN_DOUBT.includes(e.code);
+      errand.unanswered = mayBeWritten(e);
       throw e;
     }
   }

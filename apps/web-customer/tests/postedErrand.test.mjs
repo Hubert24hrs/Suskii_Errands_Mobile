@@ -10,6 +10,7 @@ import './support/site.mjs';
 
 const { AppError } = await import('../src/mocks/errors.ts');
 const { PostedErrand } = await import('../src/lib/postedErrand.ts');
+const { mapSupabaseError } = await import('../src/lib/supabase/errors.ts');
 const { SupabaseGateway } = await import('../src/lib/supabase/gateway.ts');
 const { SupabaseRequestRepository } = await import('../src/lib/supabase/requestRepository.ts');
 
@@ -20,9 +21,9 @@ const fail = (code) => {
 /**
  * What the pages call, answering as the functions in supabase/migrations do, over a connection that
  * fails. `wrong` says what becomes of the next call of a kind, or of the tap's nth call: 'lost' never
- * arrives, 'unheard' is done and its answer lost, 'unread' is done and the errand then not read back,
- * 'swept' is done and the errand's time comes right after it, 'signed out' is turned away at the door,
- * and a code is a refusal.
+ * arrives, 'unheard' is done and its answer lost, 'cut off' is done and a server on the way answers
+ * instead, 'unread' is done and the errand then not read back, 'swept' is done and the errand's time
+ * comes right after it, 'signed out' is turned away at the door, and a code is a refusal.
  */
 class Server {
   errands = [];
@@ -48,6 +49,7 @@ class Server {
     const answer = run();
     if (wrong === 'swept') this.sweep();
     if (wrong === 'unheard') fail('ERR_NETWORK');
+    if (wrong === 'cut off') throw mapSupabaseError({ message: '<html>502 Bad Gateway</html>' });
     if (wrong === 'unread') fail('ERR_UNAUTHENTICATED');
     return answer;
   }
@@ -83,6 +85,10 @@ class Server {
 
   createRequest(input, key) {
     return this.call('create', () => {
+      // Not even the function is reached, however often this is sent.
+      if (input.description === GARBLED.input.description) {
+        throw mapSupabaseError({ code: '22P05', message: 'unsupported Unicode escape sequence', details: null });
+      }
       // A key with another pin is not told apart here, and gives the errand at the old one.
       const { categoryId, description, pickup, destination, urgency, scheduledAt } = input;
       const compared = [categoryId, description, pickup.label, destination?.label, urgency, scheduledAt];
@@ -143,6 +149,8 @@ const business = {
 const SHOWN = { input: parcel };
 const MOVED = { input: { ...parcel, pickup: { ...parcel.pickup, point: { latitude: 2, longitude: 2 } } } };
 const REWORDED = { input: { ...parcel, description: 'Collect two parcels' } };
+/** A text the database cannot hold. */
+const GARBLED = { input: { ...parcel, description: 'Collect a parcel \u0000' } };
 const FOR_BUSINESS = { ...SHOWN, business };
 const NOBODY_THERE = { ...SHOWN, business: { ...business, onsiteContactName: '', onsiteContactPhone: '' } };
 const OTHER_PHONE = { ...SHOWN, business: { ...business, onsiteContactPhone: 'another number' } };
@@ -210,6 +218,7 @@ const FIRST = {
     [MOVED, { cancel: 'lost' }],
   ],
   'written, and the answer lost': [[SHOWN, { create: 'unheard' }]],
+  'written, and cut off on the way back': [[SHOWN, { create: 'cut off' }]],
   'written, and not read back': [[SHOWN, { create: 'unread' }]],
   'posted, and the answer lost': [[SHOWN, { publish: 'unheard' }]],
   'the old one cancelled, and the answer lost': [
@@ -233,6 +242,15 @@ for (const page of Object.keys(PAGES)) {
     for (const wrong of [{ create: 'lost' }, { create: 'unheard' }, { publish: 'lost' }, { publish: 'unheard' }]) {
       const { server } = await play(page, 'at once', [[SHOWN, wrong], [SHOWN, wrong], [SHOWN]]);
       assert.equal(server.errands.length, 1, JSON.stringify(wrong));
+    }
+  });
+
+  test(`${page}, the database cannot take it as it is: corrected, it is posted`, async () => {
+    for (const next of [SHOWN, MOVED]) {
+      await assertPosted(page, [[GARBLED], [GARBLED], [next]]);
+      await assertPosted(page, [[GARBLED, { create: 'lost' }], [next]]);
+      await assertPosted(page, [[GARBLED, { create: 'lost' }], [GARBLED], [next]]);
+      await assertPosted(page, [[SHOWN, { publish: 'lost' }], [GARBLED], [next]]);
     }
   });
 
