@@ -960,6 +960,56 @@ void main() {
       },
     );
 
+    test('an ID goes in one form, the number and its photo together', () async {
+      final kyc = SupabaseProviderKycRepository(provider);
+      final photo = await SupabaseMediaUploadRepository(provider).upload(
+        bucket: UploadBucket.kycDocuments,
+        bytes: _jpeg,
+        contentType: 'image/jpeg',
+      );
+      IdentityInput form({String? number, String? photoPath}) => IdentityInput(
+        idType: 'passport',
+        idNumber: number ?? 'E$run',
+        photoPath: photoPath,
+        issuingCountry: 'UG',
+        firstName: 'Ada',
+        lastName: 'Obi',
+        dateOfBirth: DateTime(1990, 5, 4),
+      );
+      // The answer that is wrong is named on the way back.
+      Future<void> refused(IdentityInput input, IdentityField field) =>
+          expectLater(
+            kyc.submitIdentity(input, idempotencyKey: newIdempotencyKey()),
+            throwsA(
+              predicate<Object>(
+                (e) => IdentityField.of(e) == field,
+                field.wire,
+              ),
+            ),
+          );
+      await refused(
+        form(number: 'E1', photoPath: photo),
+        IdentityField.idNumber,
+      );
+      await refused(form(), IdentityField.photoPath);
+
+      final key = newIdempotencyKey();
+      for (var time = 1; time <= 2; time++) {
+        final sent = await kyc.submitIdentity(
+          form(photoPath: photo),
+          idempotencyKey: key,
+        );
+        final id = sent.idState(null)!;
+        expect((id.stage, id.idType), (IdStage.waiting, 'passport'));
+        expect(
+          sent.steps
+              .firstWhere((s) => s.kind == KycStepKind.idDocumentCapture)
+              .attemptCount,
+          1,
+        );
+      }
+    });
+
     test('data export, account deletion, and keeping the account', () async {
       final settings = SupabaseSettingsRepository(customer);
       final reference = await settings.requestDataExport(
