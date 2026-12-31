@@ -2,6 +2,9 @@
 -- person cannot keep them, whatever the reason, and never what the reason was: a suspension, a refusal,
 -- another country, a deleted profile or account, or the end of their match. A post whose time has
 -- passed ends by itself, and is deleted some weeks later.
+--
+-- One thing beside it, because `change_my_country` is restated here anyway: somebody can change their
+-- country three times a day, and the six hours between two areas of Meet go on through a change.
 
 -- Somebody leaves: the posts they wrote are called off, their waiting requests are taken back without
 -- a word, and where they were expected the author reads that they are not coming. `p_erasing` says
@@ -177,7 +180,103 @@ BEGIN
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key, NULL);
 END $$;
 
--- From 20261220140000: a post belongs to the country it was written in, and nobody travels to it.
+-- ---------------------------------------------------------------------------
+-- The wait between two areas goes on through a change of country.
+-- ---------------------------------------------------------------------------
+-- An area has a time; from now on the time may outlive its area.
+ALTER TABLE public.meet_profiles DROP CONSTRAINT meet_profiles_area_whole;
+ALTER TABLE public.meet_profiles ADD CONSTRAINT meet_profiles_area_whole
+  CHECK ((area_geohash IS NULL) = (area_point IS NULL)
+         AND (area_geohash IS NULL OR area_set_at IS NOT NULL));
+
+-- Who has to wait, as `meet_set_area` has asked since 20261222130300: a profile that has been live, or
+-- that somebody has matched, liked or winked at. Nobody else has been shown a distance, so they may
+-- still correct a wrong area. A time without an area was kept by a change of country, for exactly these.
+CREATE FUNCTION private.meet_area_waits(p_profile public.meet_profiles)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT p_profile.status = 'active' OR p_profile.newcomer_until IS NOT NULL
+      OR (p_profile.area_geohash IS NULL AND p_profile.area_set_at IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM public.meet_matches m
+                 WHERE p_profile.id IN (m.profile_low, m.profile_high))
+      OR EXISTS (SELECT 1 FROM public.meet_swipes s WHERE s.to_profile_id = p_profile.id)
+      OR EXISTS (SELECT 1 FROM public.meet_signals g WHERE g.to_profile_id = p_profile.id);
+$$;
+REVOKE ALL ON FUNCTION private.meet_area_waits(public.meet_profiles)
+FROM PUBLIC, anon, authenticated, service_role;
+
+-- From 20261222130300, with that question asked by name.
+CREATE OR REPLACE FUNCTION public.meet_set_area(
+  p_idempotency_key text, p_lat double precision, p_lng double precision)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid     uuid := private.require_user();
+  v_profile public.meet_profiles%ROWTYPE;
+  v_cell    text;
+  v_centre  extensions.geography;
+  v_city    public.cities%ROWTYPE;
+  v_claim   jsonb;
+  v_result  jsonb;
+BEGIN
+  PERFORM private.meet_require_access(v_uid, 'meet.v5', false);
+  IF p_lat IS NULL OR p_lng IS NULL OR p_lat NOT BETWEEN -90 AND 90
+     OR p_lng NOT BETWEEN -180 AND 180 THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
+  END IF;
+  v_cell := extensions.ST_GeoHash(
+    extensions.ST_SetSRID(extensions.ST_MakePoint(p_lng, p_lat), 4326), 5);
+  v_centre := extensions.ST_SetSRID(extensions.ST_PointFromGeoHash(v_cell), 4326)::extensions.geography;
+
+  v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'meet_set_area',
+    jsonb_build_object('cell', v_cell));
+  IF v_claim IS NOT NULL THEN
+    RETURN v_claim;
+  END IF;
+
+  SELECT * INTO v_profile FROM public.meet_profiles mp WHERE mp.user_id = v_uid FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ERR_MEET_PROFILE_INCOMPLETE' USING ERRCODE = 'P0001';
+  END IF;
+  IF NOT private.has_consent(v_uid, 'location'::public.consent_kind) THEN
+    RAISE EXCEPTION 'ERR_CONSENT_REQUIRED' USING ERRCODE = 'P0001';
+  END IF;
+  IF private.meet_area_waits(v_profile)
+     AND v_profile.area_set_at > now() - make_interval(
+       hours => greatest(coalesce((private.remote_config_json('meet.area.min_update_hours')
+                                   #>> '{}')::integer, 6), 0)) THEN
+    RAISE EXCEPTION 'ERR_MEET_RATE_LIMITED' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT c.* INTO v_city FROM public.cities c
+  WHERE c.center IS NOT NULL
+  ORDER BY extensions.ST_Distance(c.center, v_centre), c.code
+  LIMIT 1;
+  IF v_city.country_code IS DISTINCT FROM v_profile.country_code
+     OR extensions.ST_Distance(v_city.center, v_centre) > 1000000 THEN
+    RAISE EXCEPTION 'ERR_LOCATION_UNAVAILABLE' USING ERRCODE = 'P0001';
+  END IF;
+
+  UPDATE public.meet_profiles mp
+  SET area_geohash = v_cell, area_point = v_centre, area_city_code = v_city.code,
+      distance_point = extensions.ST_SetSRID(extensions.ST_PointFromGeoHash(extensions.ST_GeoHash(
+        extensions.ST_SetSRID(extensions.ST_MakePoint(p_lng, p_lat), 4326), 6)), 4326)::extensions.geography,
+      area_set_at = now()
+  WHERE mp.id = v_profile.id;
+  PERFORM private.meet_refresh_profile(v_profile.id);
+
+  v_result := jsonb_build_object('area_label', v_city.name, 'city_code', v_city.code);
+  PERFORM private.idempotency_complete(v_uid, p_idempotency_key, v_result);
+  RETURN v_result;
+END $$;
+
+-- From 20261220140000: a post belongs to the country it was written in, and nobody travels to it. At
+-- most three real changes a day; the time of the last area stays with whoever has to wait for the next.
 CREATE OR REPLACE FUNCTION public.change_my_country(p_idempotency_key text, p_country_code text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -239,6 +338,7 @@ BEGIN
          WHERE o.provider_id = v_uid AND o.status = 'pending') THEN
       RAISE EXCEPTION 'ERR_COUNTRY_CHANGE_BLOCKED' USING ERRCODE = 'P0001';
     END IF;
+    PERFORM private.consume_rate_limit(v_uid, 'change_country', 3, interval '1 day');
 
     SELECT l INTO v_language
     FROM public.countries c, unnest(c.supported_languages) AS l
@@ -259,7 +359,8 @@ BEGIN
     IF FOUND THEN
       UPDATE public.meet_profiles mp
       SET country_code = v_country,
-          area_geohash = NULL, area_point = NULL, area_set_at = NULL, area_city_code = NULL,
+          area_geohash = NULL, area_point = NULL, area_city_code = NULL,
+          area_set_at = CASE WHEN private.meet_area_waits(v_meet) THEN mp.area_set_at END,
           -- A visible profile is shown again when it first activates in the new country
           -- (meet_refresh_profile); one its owner hid keeps its newcomer mark and stays hidden.
           newcomer_until = CASE WHEN mp.discoverable THEN NULL ELSE mp.newcomer_until END

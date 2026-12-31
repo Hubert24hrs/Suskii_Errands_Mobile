@@ -1,11 +1,12 @@
 -- Tag along (migration 20261230220300, ADR-0071): how one ends when somebody has not said so
 -- themselves. A suspension, a refusal, a deleted profile or account, another country, the end of a
 -- match, a start or an end that has passed while a page was open, and the clean-up weeks later. Each
--- time: whoever was counting on it is told, nobody is told why, and the place is gone.
+-- time: whoever was counting on it is told, also at night when it is hours away, nobody is told why,
+-- and the place is gone. And how often somebody may move to another country.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(72);
+SELECT plan(90);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c84' || to_char(n, 'FM00000') || '-0000-4000-8000-184184184184')::uuid, '23480001840' || to_char(n, 'FM00')
@@ -122,7 +123,8 @@ CREATE FUNCTION pg_temp.notices(p_name text) RETURNS text[] LANGUAGE sql AS $fn$
 $fn$;
 
 SELECT pg_temp.member(m.name, m.n::integer)
-FROM unnest(ARRAY['ada', 'bola', 'chi', 'dayo', 'efe', 'femi', 'gozi', 'hassan', 'ike', 'joy', 'kemi', 'lara', 'musa', 'ngozi', 'gone'])
+FROM unnest(ARRAY['ada', 'bola', 'chi', 'dayo', 'efe', 'femi', 'gozi', 'hassan', 'ike', 'joy', 'kemi', 'lara', 'musa', 'ngozi', 'gone',
+                  'obi', 'peju', 'rita', 'sade'])
      WITH ORDINALITY m (name, n);
 INSERT INTO ids VALUES ('staff', NULL, 'c8400021-0000-4000-8000-184184184184');
 INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
@@ -263,6 +265,42 @@ SELECT is(ARRAY[pg_temp.states('hassan open'), pg_temp.states('hassan filled'), 
 SELECT is(ARRAY[pg_temp.news('joy'), pg_temp.news('kemi'), pg_temp.news('ike')], ARRAY['tag_along.called_off', 'tag_along.called_off', 'tag_along.left'],
   'and the others are told');
 
+-- Three times in a day, and choosing the country one has, or sending the same call twice, is none.
+SELECT is(ARRAY(SELECT pg_temp.says('sade', format('SELECT public.change_my_country(%s, %L)', k, c)) FROM (VALUES
+    (1, '$key', 'GH'), (2, '$key', 'GH'), (3, $k$'key-184-sent-twice-1'$k$, 'NG'), (4, $k$'key-184-sent-twice-1'$k$, 'NG'),
+    (5, '$key', 'GH'), (6, '$key', 'NG'), (7, '$key', 'GH')) v (n, k, c) ORDER BY n),
+  ARRAY['{"changed": true, "country_code": "GH"}', '{"changed": false, "country_code": "GH"}', '{"changed": true, "country_code": "NG"}',
+        '{"changed": true, "country_code": "NG"}', '{"changed": true, "country_code": "GH"}', 'P0001 ERR_RATE_LIMITED',
+        '{"changed": false, "country_code": "GH"}'], 'three changes are possible, and a fourth is not');
+UPDATE private.rate_limit_counters SET window_start = window_start - interval '1 day' WHERE subject = pg_temp.uid('sade') AND action = 'change_country';
+SELECT is(pg_temp.says('sade', $$SELECT public.change_my_country($key, 'NG')$$), '{"changed": true, "country_code": "NG"}', 'the next day it is');
+
+-- The six hours between two areas of Meet go on through all of it.
+CREATE FUNCTION pg_temp.sets_area(p_name text, p_lat numeric, p_lng numeric) RETURNS text LANGUAGE sql AS $fn$
+  SELECT coalesce(substring(x.a FROM '"city_code": "([a-z]+)"'), x.a)
+  FROM (SELECT pg_temp.says(p_name, format('SELECT public.meet_set_area($key, %s, %s)', p_lat, p_lng)) AS a) x;
+$fn$;
+CREATE FUNCTION pg_temp.moves(p_name text, p_country text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT p_country || CASE WHEN pg_temp.says(p_name, format('SELECT public.change_my_country($key, %L)', p_country))::jsonb ->> 'changed' = 'true' THEN ', ' ELSE ' already, ' END
+      || CASE p_country WHEN 'GH' THEN pg_temp.sets_area(p_name, 5.6037, -0.1870) ELSE pg_temp.sets_area(p_name, 6.4541, 3.3947) END;
+$fn$;
+SELECT pg_temp.says(n, $$SELECT public.record_consent('location', true, $key)$$) FROM unnest(ARRAY['obi', 'rita', 'sade']) n;
+UPDATE public.meet_profiles SET area_set_at = now() - interval '5 hours 59 minutes' WHERE id = pg_temp.id('sade');
+SELECT is(pg_temp.moves('rita', 'GH'), 'GH, accra', 'whoever set theirs a day ago sets the next one at once');
+SELECT is(ARRAY[pg_temp.moves('rita', 'NG'), pg_temp.moves('sade', 'GH'), pg_temp.moves('sade', 'NG')],
+  ARRAY['NG, P0001 ERR_MEET_RATE_LIMITED', 'GH, P0001 ERR_MEET_RATE_LIMITED', 'NG, P0001 ERR_MEET_RATE_LIMITED'],
+  'whoever did so within six hours waits, in the other country and back in the first');
+SELECT is((SELECT ARRAY[(mp.area_set_at = now() - interval '5 hours 59 minutes')::text, (mp.area_point IS NULL)::text, mp.status]
+           FROM public.meet_profiles mp WHERE mp.id = pg_temp.id('sade')), ARRAY['true', 'true', 'pending_review'], 'the area is gone, the time of it is not');
+UPDATE public.meet_profiles SET area_set_at = now() - interval '6 hours 1 minute' WHERE id IN (pg_temp.id('rita'), pg_temp.id('sade'));
+SELECT is(ARRAY[pg_temp.sets_area('rita', 6.4541, 3.3947), pg_temp.sets_area('sade', 6.4541, 3.3947)], ARRAY['lagos', 'lagos'], 'then it is open again');
+SELECT is((SELECT array_agg(DISTINCT mp.status) FROM public.meet_profiles mp WHERE mp.id IN (pg_temp.id('rita'), pg_temp.id('sade'))), ARRAY['active'], 'and they are back');
+-- A profile that nobody has seen yet has nothing to wait for.
+UPDATE public.meet_profiles SET status = 'draft', discoverable = false, newcomer_until = NULL, area_set_at = now() WHERE id = pg_temp.id('obi');
+SELECT is(pg_temp.moves('obi', 'GH'), 'GH, accra', 'a profile that was never shown sets its area freely');
+UPDATE public.meet_profiles SET area_set_at = now() - interval '6 hours 1 minute' WHERE id = pg_temp.id('obi');
+SELECT is(pg_temp.moves('obi', 'NG'), 'NG, lagos', 'and comes back');
+
 -- ---------------------------------------------------------------------------
 -- The end of the match that a yes made, by either of the two.
 -- ---------------------------------------------------------------------------
@@ -348,6 +386,60 @@ SELECT is(ARRAY[pg_temp.states('dayo open'), pg_temp.states('dayo filled'), pg_t
 SELECT is(ARRAY[pg_temp.page('kemi', 'dayo filled')::text, (SELECT count(*)::text FROM public.notifications)],
   ARRAY['{companion,ended,accepted,"Freedom Park, Hospital Road",Dayo}', '0'], 'the two who went keep the page, and nobody gets a notice');
 SELECT is((private.meet_sweeps() ->> 'ended_tag_alongs')::integer, 0, 'a second sweep finds nothing');
+
+-- ---------------------------------------------------------------------------
+-- What must arrive. Whoever is on their way to somebody who is not coming has to know it now, at night
+-- too. Every other notice of Meet waits for the end of their quiet hours, as it always did.
+-- ---------------------------------------------------------------------------
+INSERT INTO public.notification_preferences (user_id, channel, category, enabled, quiet_start, quiet_end)
+SELECT pg_temp.uid(n), 'push', 'transactional', true, '00:00', '24:00' FROM unnest(ARRAY['obi', 'peju', 'rita', 'sade']) n;
+-- Three plans of one person: somebody comes to the one that begins within twelve hours, somebody to
+-- the one that begins a little later, and somebody has asked about the third.
+CREATE FUNCTION pg_temp.evenings(p_round text) RETURNS void LANGUAGE plpgsql AS $fn$
+BEGIN
+  DELETE FROM private.outbox;
+  PERFORM pg_temp.post(p_round || ' soon', 'obi'), pg_temp.post(p_round || ' later', 'obi'), pg_temp.post(p_round || ' asked', 'obi');
+  PERFORM pg_temp.asks('peju', p_round || ' soon'), pg_temp.asks('rita', p_round || ' later'), pg_temp.asks('sade', p_round || ' asked');
+  UPDATE public.meet_tag_alongs SET ends_at = now() + interval '15 hours',
+    starts_at = now() + CASE id WHEN pg_temp.id(p_round || ' later') THEN interval '12 hours 1 minute' ELSE interval '12 hours' END
+  WHERE id IN (pg_temp.id(p_round || ' soon'), pg_temp.id(p_round || ' later'), pg_temp.id(p_round || ' asked'));
+  PERFORM pg_temp.answers('obi', 'peju ' || p_round || ' soon', true), pg_temp.answers('obi', 'rita ' || p_round || ' later', true);
+END $fn$;
+-- How the notices to somebody went out since then: what they say, by which way, and whether at once.
+CREATE FUNCTION pg_temp.went(p_name text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT string_agg(concat_ws(' ', split_part(o.payload ->> 'title_key', '.', 4), o.payload ->> 'channels',
+                              CASE WHEN (o.payload ->> 'urgent')::boolean THEN 'at once' END), ', ' ORDER BY o.id)
+  FROM private.outbox o
+  WHERE o.aggregate = 'user' AND o.aggregate_id = pg_temp.uid(p_name)::text AND o.event_type = 'notification.created';
+$fn$;
+SELECT pg_temp.evenings('first');
+SELECT is(ARRAY[pg_temp.went('obi'), pg_temp.went('peju'), pg_temp.went('rita'), pg_temp.went('sade')],
+  ARRAY['request [], request [], request []', 'accepted []', 'accepted []', NULL], 'a request and a yes are read in the morning');
+DELETE FROM private.outbox;
+SELECT is(ARRAY(SELECT pg_temp.says(split_part(r, ' ', 1), format('SELECT public.meet_withdraw_tag_along_request($key, %L)', pg_temp.id(r)))::jsonb ->> 'status'
+                FROM unnest(ARRAY['peju first soon', 'rita first later', 'sade first asked']) r), array_fill('withdrawn'::text, ARRAY[3]), 'nobody is coming');
+SELECT is(pg_temp.went('obi'), 'left ["push"] at once, left []', 'the author hears at once of the one that is hours away');
+SELECT pg_temp.evenings('second');
+DELETE FROM private.outbox;
+SELECT is(ARRAY(SELECT pg_temp.says('obi', format('SELECT public.meet_cancel_tag_along($key, %L)', pg_temp.id(p)))::jsonb ->> 'status'
+                FROM unnest(ARRAY['second soon', 'second later', 'second asked']) p), array_fill('cancelled'::text, ARRAY[3]), 'the author calls all three off');
+SELECT is(ARRAY[pg_temp.went('peju'), pg_temp.went('rita'), pg_temp.went('sade')], ARRAY['called_off ["push"] at once', 'called_off []', 'called_off []'],
+  'so does the one who was going soon, and nobody who had only asked');
+SELECT is((SELECT ARRAY[n.kind::text, n.title_key, n.body_key, n.deep_link, n.params::text] FROM public.notifications n WHERE n.user_id = pg_temp.uid('peju') ORDER BY n.id DESC LIMIT 1),
+  (SELECT ARRAY[n.kind::text, n.title_key, n.body_key, '/meet/tag-along/' || pg_temp.id('second soon'), replace(n.params::text, pg_temp.id('second later')::text, pg_temp.id('second soon')::text)]
+   FROM public.notifications n WHERE n.user_id = pg_temp.uid('rita') ORDER BY n.id DESC LIMIT 1), 'in the app both read the same');
+-- One that has begun, and one that ends because staff suspend its author; whoever wants no push gets none.
+SELECT pg_temp.evenings('third');
+DELETE FROM private.outbox;
+UPDATE public.meet_tag_alongs SET starts_at = now() - interval '5 minutes' WHERE id = pg_temp.id('third soon');
+UPDATE public.meet_tag_alongs SET starts_at = now() + interval '3 hours' WHERE id = pg_temp.id('third later');
+SELECT is(pg_temp.says('peju', format('SELECT public.meet_withdraw_tag_along_request($key, %L)', pg_temp.id('peju third soon')))::jsonb ->> 'status', 'withdrawn', 'somebody does not come to one that has begun');
+UPDATE public.notification_preferences SET enabled = false WHERE user_id = pg_temp.uid('rita') AND channel = 'push';
+SELECT matches(pg_temp.says('staff', format($$SELECT public.admin_meet_suspend($key, %L, now() + interval '7 days', 'harassment', NULL)$$, pg_temp.uid('obi'))),
+  'suspension_id', 'and staff suspend the author');
+SELECT is(ARRAY[pg_temp.went('obi') ~ '^left \["push"\] at once', pg_temp.went('rita') = 'called_off [] at once'], ARRAY[true, true],
+  'the author heard of it at once, and the setting of whoever wants no push is kept');
+DELETE FROM public.meet_tag_alongs WHERE profile_id = pg_temp.id('obi');
 
 -- ---------------------------------------------------------------------------
 -- Weeks later.
