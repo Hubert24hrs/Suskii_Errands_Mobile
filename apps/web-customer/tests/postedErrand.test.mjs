@@ -395,13 +395,36 @@ test('two taps at the same moment are one errand', async () => {
 });
 
 test('cancelled on another page: the tap says so, and the next one writes it again', async () => {
+  for (const wrong of ['lost', 'unheard']) {
+    const server = new Server();
+    const errand = new PostedErrand(server);
+    server.wrong = { publish: wrong };
+    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
+    server.errands[0].status = 'cancelled';
+    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_ILLEGAL_TRANSITION' });
+    assertOnlyThat({ server, shown: SHOWN, id: await errand.post(SHOWN.input) });
+  }
+});
+
+test('cancelled on another page, "Save draft" saves it again and does not open the cancelled one', async () => {
+  for (const wrong of ['lost', 'unheard']) {
+    const server = new Server();
+    const errand = new PostedErrand(server);
+    server.wrong = { publish: wrong };
+    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
+    server.errands[0].status = 'cancelled';
+    assertOnlyThat({ server, shown: SHOWN, button: 'write', id: await errand.write(SHOWN.input) });
+  }
+});
+
+test('posted, done and closed before the next tap: that one opens it and posts no other', async () => {
   const server = new Server();
   const errand = new PostedErrand(server);
-  server.wrong = { publish: 'lost' };
+  server.wrong = { publish: 'unheard' };
   await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
-  server.errands[0].status = 'cancelled';
-  await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_ILLEGAL_TRANSITION' });
-  assertOnlyThat({ server, shown: SHOWN, id: await errand.post(SHOWN.input) });
+  server.errands[0].status = 'closed';
+  assert.equal(await errand.post(SHOWN.input), 'errand-1');
+  assert.equal(server.errands.length, 1);
 });
 
 // The card looks at the errand's time for as long as this says no.
@@ -462,9 +485,19 @@ test('on the stand-in server of the browser tests: posted or cancelled on its ow
   const cancelled = await errand.write(parcel);
   await requests.cancelRequest(cancelled, 'changed_mind', 'another key of its own page');
   await assert.rejects(errand.post(parcel), { code: 'ERR_ILLEGAL_TRANSITION' });
+
+  // Posted, the answer lost, and cancelled then.
+  const unheard = await errand.write(parcel);
+  mockBehavior.answersLost = true;
+  await assert.rejects(errand.post(parcel), { code: 'ERR_NETWORK' });
+  mockBehavior.answersLost = false;
+  await requests.cancelRequest(unheard, 'changed_mind', 'a third key of its own page');
+  await assert.rejects(errand.post(parcel), { code: 'ERR_ILLEGAL_TRANSITION' });
+
   const again = await errand.post(parcel);
   const live = (await requests.getMyActiveJobs()).filter(({ status }) => status === 'published');
-  assert.deepEqual([posted, cancelled, again].map((id) => live.some((job) => job.id === id)), [true, false, true]);
+  const all = [posted, cancelled, unheard, again];
+  assert.deepEqual(all.map((id) => live.some((job) => job.id === id)), [true, false, false, true]);
 
   for (const call of [
     requests.publishRequest('nobody knows it', 'a key for nothing'),

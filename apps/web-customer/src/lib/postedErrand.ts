@@ -8,8 +8,8 @@
 // (apps/mobile/lib/features/customer/request_draft.dart), with the business it is for.
 
 import type { requestRepository } from '@/lib/repositories';
-import { isAppError, type ErrorCode } from '@/mocks/errors';
-import type { CreateRequestInput, RequestBusinessDetailsInput } from '@/mocks/types';
+import { AppError, isAppError, type ErrorCode } from '@/mocks/errors';
+import type { CreateRequestInput, JobRequest, RequestBusinessDetailsInput } from '@/mocks/types';
 import { newIdempotencyKey } from './idempotency';
 
 type Requests = Pick<
@@ -67,6 +67,8 @@ export class PostedErrand {
 
   /** Writes it as a draft, and answers its id. */
   async write(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
+    // Written by an earlier tap, it may have been cancelled on another page.
+    if (this.sent?.id != null && !(await this.active(this.sent.id))) this.forget(this.sent);
     return this.idOf(await this.written(input, business));
   }
 
@@ -74,19 +76,18 @@ export class PostedErrand {
   async post(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
     const errand = await this.written(input, business);
     const id = await this.idOf(errand);
+    let posted: JobRequest | undefined;
     try {
-      await this.requests.publishRequest(id, errand.publishKey);
+      posted = await this.requests.publishRequest(id, errand.publishKey);
     } catch (e) {
       if (!isAppError(e, 'ERR_ILLEGAL_TRANSITION')) throw e;
-      // It is no draft any more. Its time may have come, or an earlier tap posted it and the answer
-      // got lost. If it was cancelled on another page, the next tap writes a new one.
-      const posted = (await this.requests.getMyActiveJobs()).some((job) => job.id === id);
-      if (!posted) {
-        this.forget(errand);
-        throw e;
-      }
+      // It is no draft any more. Its time may have come, or it was posted on its own page.
+      posted = await this.active(id);
     }
     this.forget(errand);
+    // Cancelled on another page: the next tap writes a new one. The key of an earlier tap that posted
+    // it still answers, with the errand as it is now.
+    if (posted === undefined || posted.status === 'cancelled') throw new AppError('ERR_ILLEGAL_TRANSITION');
     return id;
   }
 
@@ -158,7 +159,8 @@ export class PostedErrand {
         // Refused, so it never was written.
       }
     }
-    if (errand.id !== null && (await this.isUnanswered(errand.id))) {
+    const status = errand.id !== null && (await this.active(errand.id))?.status;
+    if (errand.id !== null && (status === 'draft' || status === 'published')) {
       errand.cancelling = true;
       try {
         await this.requests.cancelRequest(errand.id, 'replaced', errand.cancelKey);
@@ -170,10 +172,9 @@ export class PostedErrand {
     this.forget(errand);
   }
 
-  /** Whether it is there and no provider made an offer yet. */
-  private async isUnanswered(id: string): Promise<boolean> {
-    const job = (await this.requests.getMyActiveJobs()).find((active) => active.id === id);
-    return job?.status === 'draft' || job?.status === 'published';
+  /** It as the server has it now, or undefined when it is over. */
+  private async active(id: string): Promise<JobRequest | undefined> {
+    return (await this.requests.getMyActiveJobs()).find((job) => job.id === id);
   }
 
   private forget(errand: SentErrand): void {
