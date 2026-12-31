@@ -281,6 +281,29 @@ Deno.test("a notification with no request keeps a payload that is still safe", (
   });
 });
 
+Deno.test("an answer about an ID says neither which one nor why, and names nobody", () => {
+  for (const answer of ["Approved", "Rejected"]) {
+    const payload = pushPayload({
+      notificationId: 7,
+      userId: "u",
+      kind: "system",
+      titleKey: `notifKyc${answer}Title`,
+      bodyKey: `notifKyc${answer}Body`,
+      // What `decide_kyc_step` writes for the app's own pages, and more than it does today.
+      params: { kind: "government_id", reason_key: "kycRejectMismatch", id_type: "nin", first_name: "Adaeze" },
+      deepLink: "/verify",
+      urgent: false,
+    });
+    assertEquals(payloadIsSafe(payload), true);
+    assertEquals(payload, {
+      notification_id: 7,
+      kind: "system",
+      title_key: `notifKyc${answer}Title`,
+      deep_link: "/verify",
+    });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Meet v5 (design §2.8, §2.10): never a Meet push on the public 1.4.0, never a name on a lock screen.
 // ---------------------------------------------------------------------------

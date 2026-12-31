@@ -11,6 +11,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import 'error_l10n.dart';
+import 'id_labels.dart';
 import 'job_alerts.dart';
 import 'meet_labels.dart';
 import 'provider_standing.dart';
@@ -299,7 +300,10 @@ String pushNoticeText(AppLocalizations l10n, Map<String, String> data) {
     'chat_message' => l10n.pushChatMessage,
     'rating_received' => l10n.pushRatingReceived,
     'call_missed' => l10n.pushCallMissed,
-    _ => MeetLabels.notification(l10n, title) ?? l10n.pushOther,
+    _ => switch (noticeWords(l10n, title)) {
+      (:final title, :final body) => '$title. $body',
+      null => MeetLabels.notification(l10n, title) ?? l10n.pushOther,
+    },
   };
 }
 
@@ -450,8 +454,14 @@ class _PushTaps {
   }
 
   /// Not said on the page it is about, which shows it already.
-  void _announce(Map<String, String> data) {
+  Future<void> _announce(Map<String, String> data) async {
     if (_ref.read(sessionUserIdProvider) == null) return;
+    if (data['title_key'] == kycApprovedTitleKey) {
+      // The server says it for each half of an ID, and the person is verified
+      // with the last one only.
+      await _ref.read(providerStandingProvider).refresh();
+      if (!_ref.mounted || !_verified) return;
+    }
     final link = data['deep_link'];
     final open = routeForPushLink(
       link,
