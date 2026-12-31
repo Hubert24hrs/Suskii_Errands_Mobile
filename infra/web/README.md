@@ -19,9 +19,9 @@ round Access for the console.
 Compressed Worker size, built with the steps of `web-deploy` and with a stand-in for every value a
 deployment sets: `web-marketing` 1,114 KiB, `web-customer` 1,403 KiB, `web-admin` 1,396 KiB. Without the
 values, on demo data, it is up to 2 KiB less. With adapter 1.20.10 and Next.js 15.5.31 it was 1,103, 1,505
-and 1,455, and a few KiB more or less from one build to the next. Workers Free allows 3 MiB [S], so
-`WORKERS_PLAN=free`, and the workflow refuses a larger Worker before uploading it. `next/image` is
-served unoptimised: without an `IMAGES` binding the adapter returns the original file, which for a
+and 1,455, and a few KiB more or less from one build to the next. With `WORKERS_PLAN=free` the workflow
+refuses a Worker over 3 MiB before uploading it. That is a line of our own now: Cloudflare counts only the
+size before compression, 64 MiB on every plan [V]. `next/image` is served unoptimised: without an `IMAGES` binding the adapter returns the original file, which for a
 28 px logo is what we want.
 
 The Worker hands out the pages that were finished when the site was built (`x-nextjs-cache: HIT`). The step
@@ -31,6 +31,20 @@ for each request as before. Without that step the sites would work too, but ever
 every request, at two to three times the processor time. ADR-0076 has the figures. "Failed to set to read-only
 cache" in a Worker's log is no fault: somebody asked for an address that does not exist, and Next.js tried to keep
 the answer.
+
+### What the plan allows [V, developers.cloudflare.com/workers, read 2026-12-31]
+
+| | Workers Free | Workers Paid, from $5 a month for the account |
+|---|---|---|
+| Processor time per request | 10 ms, with some tolerance when it is seldom more | 30 seconds unless set otherwise |
+| Requests that run a Worker | 100,000 a day, from midnight UTC | 10 million a month, then $0.30 per million |
+| Processor time in all | | 30 million ms a month, then $0.02 per million |
+| Over it, a visitor reads | error 1102 (processor time) or 1027 (requests of the day) | |
+
+Files that are served without the Worker (scripts, pictures) are free and count nowhere. **The figure to watch is the
+processor time per request**: 8 to 11 ms for a page from the copy, 21 to 24 ms for one that is made. Look at the
+Worker's metrics (*Errors*, *CPU time*) after a deployment and before any advertising. A Worker uploaded before the
+account moves to the paid plan keeps the free limit until the next `web-deploy`.
 
 ## Trying a build without deploying
 

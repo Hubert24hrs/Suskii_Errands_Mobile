@@ -215,7 +215,8 @@ jobs:
       - name: No secret keys in the build
         run: python3 infra/web/check_public_keys.py scan "apps/$APP/.open-next"
 
-      # Workers Free accepts at most 3 MiB compressed per Worker [S, developers.cloudflare.com/workers/platform/limits].
+      # A line of our own: a Worker that grows past it has taken in something it should not have. Cloudflare
+      # itself counts only the size before compression, 64 MiB [V, its limits page, 2026-12-31].
       - name: Worker size
         working-directory: apps/${{ matrix.app }}
         run: |
@@ -227,7 +228,7 @@ jobs:
           gzip_kib="$(sed -nE 's/.*gzip: ([0-9.]+) KiB.*/\1/p' <<<"$line")"
           [ -n "$gzip_kib" ] || { echo "::error::could not read the Worker size"; echo "$out" | tail -20; exit 1; }
           if [ "$WORKERS_PLAN" = free ] && awk -v k="$gzip_kib" 'BEGIN { exit !(k > 3072) }'; then
-            echo "::error::$APP is ${gzip_kib} KiB compressed, over the Workers Free limit of 3 MiB (WORKERS_PLAN=free)"
+            echo "::error::$APP is ${gzip_kib} KiB compressed, over our limit of 3 MiB for WORKERS_PLAN=free"
             exit 1
           fi
 
