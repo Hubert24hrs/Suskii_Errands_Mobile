@@ -309,6 +309,11 @@ amount, service charge included, is owed back to the customer and the platform a
 | `refunds_payable` | −100.00 | refund reason `paid_after_close`; 5c settles it when the gateway confirms |
 | **Sum** | **0.00** | zero-sum ✓ |
 
+The same posting is used when the money arrives for an open payment and the provider may not take
+work any more (2026-12-31, `20261230130100`). The payment ends as `failed` with
+`provider_unavailable`, the request is `agreed` again, and all of it is owed back. Nothing was held,
+so there is no posting 1a to reverse.
+
 Refunding the service charge here was a carve-out from the owner's 2026-12-15 answer to OD-67
 ("never refund the service charge"). The owner's 2026-12-18 answer replaced that one: the charge
 comes back when the customer is not the cause, which covers this case (ADR-0054).
