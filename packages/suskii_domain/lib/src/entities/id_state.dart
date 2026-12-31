@@ -72,7 +72,9 @@ abstract class IdState with _$IdState {
     required IdKindRule kindRule,
 
     /// The kind on file, in the pack's word for it. Null while [kindRule] is
-    /// [IdKindRule.ask].
+    /// [IdKindRule.ask]. It can be null with [IdKindRule.fixed] too, for a
+    /// number that waits or is approved and of which the server names no kind:
+    /// the photo is then asked for without one.
     String? idType,
 
     /// Why a half was refused, each a localization key. Null for a half that
