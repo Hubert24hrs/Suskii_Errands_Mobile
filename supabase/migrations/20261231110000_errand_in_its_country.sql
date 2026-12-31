@@ -8,10 +8,11 @@
 -- the sweep that posts scheduled errands both go through it. A draft may hold any pin, so nothing
 -- somebody has typed is lost over a wrong one.
 --
--- Ask Suskii's card saves no drafts: one tap writes its errand and posts it, and the next tap posts
--- the errand that was written. Nothing changes the pin of a written errand, so if only the posting
--- refused it, moving the pin on the card would not help. Therefore `public.create_request` refuses
--- the same places for the card (`p_created_via` = `concierge`), before there is an errand.
+-- Ask Suskii's card saves no drafts: one tap writes its errand and posts it. The website's card then
+-- goes on posting the errand it wrote, and nothing changes the pin of a written errand, so if only
+-- the posting refused it, moving the pin there would not help. (The app's card writes a new errand
+-- and cancels the old one.) Therefore `public.create_request` refuses the same places for the card
+-- (`p_created_via` = `concierge`), before there is an errand.
 --
 -- The distance is wide on purpose. It keeps another part of the world out; it does not judge a
 -- border town, and no place inside the country may be refused. Measured on 2026-12-31 against the
