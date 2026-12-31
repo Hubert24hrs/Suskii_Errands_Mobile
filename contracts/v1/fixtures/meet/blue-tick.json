@@ -96,7 +96,7 @@
   },
   "admin_meet_decide_verification": {
     "request": {
-      "p_idempotency_key": "4a0d3c0e-5c0f-4b8e-9a53-2f1f3a7f8d10",
+      "p_idempotency_key": "console-selfie-decision-0001",
       "p_verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
       "p_approve": true,
       "p_reason_code": null,

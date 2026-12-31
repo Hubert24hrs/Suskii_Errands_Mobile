@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(118);
+SELECT plan(120);
 
 -- ---------------------------------------------------------------------------
 -- People and helpers.
@@ -226,6 +226,16 @@ SELECT ok(
   AND NOT has_column_privilege('authenticated', 'public.meet_profiles', 'photo_verification_id', 'UPDATE')
   AND NOT has_column_privilege('service_role', 'public.meet_verifications', 'compared_photo_ids', 'SELECT'),
   'and no role reads or writes the two new columns');
+
+-- The rule is a function that has to be called. One that changes a photo and forgets it fails here.
+CREATE TEMP VIEW photo_writers AS
+SELECT p.oid::regprocedure::text AS name, p.prosrc ~ 'meet_refresh_(profile|tick)\(' AS asks
+FROM pg_proc p
+WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
+  AND p.prosrc ~* '(insert into|update|delete from)\s+(only\s+)?public\.meet_photos\M';
+SELECT is((SELECT array_agg(w.name ORDER BY w.name) FROM photo_writers w WHERE NOT w.asks), NULL,
+  'every function that writes a photo asks the rule afterwards');
+SELECT cmp_ok((SELECT count(*)::int FROM photo_writers), '>=', 7, 'and this file knows how to find them');
 
 -- ---------------------------------------------------------------------------
 -- An approval remembers its photos.
@@ -653,13 +663,18 @@ UPDATE public.meet_profiles SET created_at = now() - interval '20 days',
 WHERE id IN (pg_temp.id('rita'), pg_temp.id('sola'), pg_temp.id('tolu'));
 UPDATE public.meet_photos SET created_at = now() - interval '15 days'
 WHERE profile_id IN (pg_temp.id('rita'), pg_temp.id('sola'));
+-- Tolu's only approval is older than the profile: it was given to photos that went with another one.
+INSERT INTO public.meet_verifications (user_id, pose_key, pose_expires_at, status, submitted_at,
+                                       created_at, decided_by, decided_at, purged_at)
+VALUES (pg_temp.uid('tolu'), 'thumb_up', now() - interval '30 days', 'approved', now() - interval '30 days',
+        now() - interval '30 days', pg_temp.uid('officer'), now() - interval '30 days', now());
 -- Rita added a photo at the end since then, Sola put a new one first.
 SELECT pg_temp.photo('rita', 'new', 2);
 SELECT pg_temp.remove('sola', 'sola_one');
 SELECT pg_temp.photo('sola', 'new', 0);
 SELECT is(pg_temp.tick('rita') || '; ' || pg_temp.tick('sola') || '; ' || pg_temp.tick('tolu'),
   'tick | approved; tick | approved; tick | nothing', 'three members have the tick, one of them set by hand');
-SELECT is(private.meet_adopt_ticks(), 2, 'the two with an approval get it');
+SELECT is(private.meet_adopt_ticks(), 2, 'the two whose approval is about these photos get it');
 SELECT is(
   (SELECT jsonb_agg(v.compared_photo_ids ORDER BY v.id = pg_temp.id('sola_selfie'))
    FROM public.meet_verifications v WHERE v.id IN (pg_temp.id('rita_selfie'), pg_temp.id('sola_selfie'))),
