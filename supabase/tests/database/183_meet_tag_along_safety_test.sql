@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(107);
+SELECT plan(108);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -281,6 +281,9 @@ SELECT is((SELECT (val -> 'content') - 'starts_at' - 'ends_at' - 'posted_at' FRO
     "place_name": "Freedom Park, Hospital Road", "city_code": "lagos", "status": "open", "moderation": "held"}'::jsonb,
   'staff read the post');
 SELECT is((SELECT val -> 'priority' FROM got WHERE name = 'young case'), '1'::jsonb, 'first in the queue');
+SELECT is((SELECT array_agg(pg_temp.says(n, format('SELECT count(*) FROM public.moderation_cases c WHERE c.subject_id = %L', pg_temp.id('young'))) ORDER BY o)
+           FROM unnest(ARRAY['chi', 'dayo', 'mod', 'other mod']) WITH ORDINALITY u (n, o)), ARRAY['0', '0', '1', '0'],
+  'the table of cases shows it to the staff of the country alone, not to the person it is about');
 SELECT is(ARRAY[jsonb_array_length(pg_temp.queue('mod', 'meet_photo')), jsonb_array_length(pg_temp.queue('other mod'))], ARRAY[0, 0],
   'under its own kind, and only for the staff of the country');
 SELECT is(pg_temp.says('mod', $$SELECT count(*) FROM public.admin_meet_moderation_queue('meet_something')$$), '22023 ERR_INVALID_ARGUMENT',

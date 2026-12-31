@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(112);
+SELECT plan(115);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || to_char(n, 'FM00')
@@ -637,6 +637,59 @@ SELECT is((SELECT jsonb_build_array(val -> 'role', val -> 'status', val #> '{my_
   '["asked", "closed", "called_off", null, null, true]'::jsonb, 'whoever asked reads that it is off');
 SELECT is((SELECT ARRAY[n.kind::text, n.title_key, n.deep_link] FROM public.notifications n WHERE n.user_id = pg_temp.uid('ike')),
   ARRAY['meet_account', 'notification.meet.tag_along.called_off.title', '/meet/tag-along/' || pg_temp.id('post2')], 'and is told');
+
+-- ---------------------------------------------------------------------------
+-- Two people who already know each other keep the match and the chat they have.
+-- ---------------------------------------------------------------------------
+UPDATE public.remote_config SET value = value || '{"per_day": 50, "max_open": 20, "asks_per_day": 100}'
+WHERE key = 'meet.tag_along' AND country_code IS NULL;
+CREATE FUNCTION pg_temp.knows(p_name text, p_status text) RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_match uuid;
+BEGIN
+  INSERT INTO public.meet_matches (profile_low, profile_high, origin, status, engaged_at, expires_at)
+  VALUES (least(pg_temp.id('joy'), pg_temp.id(p_name)), greatest(pg_temp.id('joy'), pg_temp.id(p_name)), 'mutual_like',
+          CASE p_status WHEN 'pending' THEN 'pending' ELSE 'active' END,
+          CASE p_status WHEN 'pending' THEN NULL ELSE now() END, now() + interval '20 hours')
+  RETURNING id INTO v_match;
+  INSERT INTO ids VALUES ('match ' || p_name, v_match, NULL), ('chat ' || p_name, private.meet_open_conversation(v_match), NULL);
+  IF p_status <> 'pending' THEN
+    INSERT INTO public.meet_messages (conversation_id, sender_profile_id, kind, body)
+    VALUES (pg_temp.id('chat ' || p_name), pg_temp.id(p_name), 'text', 'Hello Joy');
+  END IF;
+  IF p_status = 'closed' THEN
+    UPDATE public.meet_matches SET status = 'expired', closed_at = now() WHERE id = v_match;
+    PERFORM private.meet_close_conversation(v_match, 'expired');
+  END IF;
+END $fn$;
+SELECT pg_temp.knows('ike', 'pending'), pg_temp.knows('chi', 'active'), pg_temp.knows('bola', 'closed');
+-- One evening each: they ask, Joy says yes. What is left of the match and what the chat holds.
+CREATE FUNCTION pg_temp.goes_with_joy(p_name text, p_n integer) RETURNS text[] LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_post uuid; v_ask uuid; v_chat uuid; v_out text[];
+BEGIN
+  PERFORM pg_temp.act('joy');
+  SET LOCAL ROLE authenticated;
+  v_post := (pg_temp.create_post('00000000080' || p_n, pg_temp.evening(6 + p_n))::jsonb ->> 'tag_along_id')::uuid;
+  PERFORM pg_temp.act(p_name);
+  v_ask := (public.meet_ask_tag_along('c1820000-0000-4000-8000-00000000081' || p_n, v_post, 'May I come?') ->> 'request_id')::uuid;
+  PERFORM pg_temp.act('joy');
+  v_chat := (public.meet_respond_tag_along_request('c1820000-0000-4000-8000-00000000082' || p_n, v_ask, true) ->> 'conversation_id')::uuid;
+  RESET ROLE;
+  SELECT ARRAY[CASE WHEN v_chat = pg_temp.id('chat ' || p_name) THEN 'the same chat' ELSE 'another chat' END,
+               string_agg(m.origin || ' ' || m.status || CASE WHEN m.engaged_at IS NULL THEN ' waiting' ELSE '' END, ', ' ORDER BY m.origin),
+               (SELECT string_agg(g.body, ', ' ORDER BY g.id) FROM public.meet_messages g WHERE g.conversation_id = v_chat),
+               (SELECT c.status FROM public.meet_conversations c WHERE c.id = v_chat)]
+  INTO v_out
+  FROM public.meet_matches m
+  WHERE m.profile_low = least(pg_temp.id('joy'), pg_temp.id(p_name)) AND m.profile_high = greatest(pg_temp.id('joy'), pg_temp.id(p_name));
+  RETURN v_out;
+END $fn$;
+SELECT is(pg_temp.goes_with_joy('ike', 1), ARRAY['the same chat', 'mutual_like active', 'May I come?', 'open'],
+  'a match that waited for a first message has one now, and its clock stops');
+SELECT is(pg_temp.goes_with_joy('chi', 2), ARRAY['the same chat', 'mutual_like active', 'Hello Joy, May I come?', 'open'], 'a chat goes on');
+SELECT is(pg_temp.goes_with_joy('bola', 3), ARRAY['the same chat', 'mutual_like expired, tag_along_accepted active', 'May I come?', 'open'],
+  'one that had ended begins again, with nothing old in it');
 
 SELECT * FROM finish();
 ROLLBACK;

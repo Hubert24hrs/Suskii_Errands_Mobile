@@ -536,22 +536,34 @@ AS $$
 $$;
 
 -- The requests an author is shown: from people who take part right now. The others wait unseen, and
--- come back by themselves.
+-- come back by themselves. A loop, because each person is a handful of questions and only the first
+-- p_limit are wanted.
 CREATE FUNCTION private.meet_tag_along_waiting(p_post public.meet_tag_alongs, p_limit integer)
 RETURNS SETOF public.meet_tag_along_requests
-LANGUAGE sql STABLE
+LANGUAGE plpgsql STABLE
 SET search_path = ''
 AS $$
-  SELECT r.*
-  FROM public.meet_tag_along_requests r
-  WHERE r.tag_along_id = p_post.id AND r.status = 'pending'
-    AND private.meet_tag_along_live(p_post)
-    AND private.meet_tag_along_sees(p_post.profile_id, r.from_profile_id)
-    AND private.meet_tag_along_sees(r.from_profile_id, p_post.profile_id)
-    AND private.meet_tag_along_standing(r.from_profile_id)
-  ORDER BY r.created_at, r.id
-  LIMIT p_limit;
-$$;
+DECLARE
+  v_req   public.meet_tag_along_requests%ROWTYPE;
+  v_count integer := 0;
+BEGIN
+  IF NOT private.meet_tag_along_live(p_post) THEN
+    RETURN;
+  END IF;
+  FOR v_req IN
+    SELECT r.* FROM public.meet_tag_along_requests r
+    WHERE r.tag_along_id = p_post.id AND r.status = 'pending'
+    ORDER BY r.created_at, r.id
+  LOOP
+    IF private.meet_tag_along_sees(p_post.profile_id, v_req.from_profile_id)
+       AND private.meet_tag_along_sees(v_req.from_profile_id, p_post.profile_id)
+       AND private.meet_tag_along_standing(v_req.from_profile_id) THEN
+      RETURN NEXT v_req;
+      v_count := v_count + 1;
+      EXIT WHEN v_count >= p_limit;
+    END IF;
+  END LOOP;
+END $$;
 
 -- Whether a Tag along lets p_viewer open the profile and the photos of p_other: its author, while the
 -- post is shown to them, or somebody whose request waits with them. Both take part. The two people
@@ -620,7 +632,7 @@ SET search_path = ''
 AS $$
   SELECT jsonb_build_object('profile_id', c.card -> 'profile_id', 'first_name', c.card -> 'first_name',
                             'verified', c.card -> 'verified', 'photo', c.card -> 'photo')
-  FROM (SELECT private.meet_card(p_viewer, p_other, 'lite') AS card) c
+  FROM private.meet_card(p_viewer, p_other, 'lite') AS c(card)
   WHERE c.card IS NOT NULL;
 $$;
 
@@ -675,7 +687,7 @@ BEGIN
       INTO v_waiting
       FROM (SELECT r.id, r.note, r.created_at,
                    private.meet_tag_along_person(p_viewer, r.from_profile_id) AS person
-            FROM private.meet_tag_along_waiting(p_post, 50) r) w
+            FROM private.meet_tag_along_waiting(p_post, 30) r) w
       WHERE w.person IS NOT NULL;
     END IF;
     -- Why nobody sees an open post, as far as its author may know. A report is never the answer.
