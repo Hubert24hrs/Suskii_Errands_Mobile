@@ -115,7 +115,7 @@
       "sqlstate": "22023",
       "http_status": 400,
       "retryable": false,
-      "description": "A required argument is missing or malformed. submit_identity and submit_identity_document name the answer in DETAIL: `id_type` (a kind this country does not take), `id_number` (the number does not fit its kind), `issuing_country` (not the two letters of a country), `photo_path` (no photo sent and none on file that waits or is approved), `first_name`, `last_name` (1 to 80 letters, spaces, hyphens and apostrophes) or `date_of_birth` (under 18 or over 100).",
+      "description": "A required argument is missing or malformed. submit_identity and submit_identity_document name the answer in DETAIL: `id_type` (a kind this country does not take), `id_number` (it is not made of letters A to Z and digits once spaces, dashes, dots and slashes are gone, or it does not fit its kind; a number from Rwanda has no set length), `issuing_country` (not the two letters of a country), `photo_path` (no photo sent, and none on file for that kind of ID that waits or is approved), `first_name`, `last_name` (1 to 80 letters, spaces, hyphens and apostrophes) or `date_of_birth` (under 18 or over 100).",
       "client_action": "Treat as an app bug: log with the request id; show a generic retry message. On the ID form, mark the answer DETAIL names."
     },
     {
@@ -313,7 +313,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step).",
+      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step); with p_reviewed_at, only the approval that was given at that time.",
       "client_action": "Reload the job or record; its state changed."
     },
     {

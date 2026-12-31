@@ -16260,7 +16260,7 @@
     {
       "name": "reopen_kyc_step",
       "schema": "public",
-      "signature": "public.reopen_kyc_step(text, uuid, text)",
+      "signature": "public.reopen_kyc_step(text, uuid, text, timestamp with time zone)",
       "arguments": [
         {
           "name": "p_idempotency_key",
@@ -16286,6 +16286,16 @@
             "type": "string"
           },
           "optional": false
+        },
+        {
+          "name": "p_reviewed_at",
+          "sql_type": "timestamp with time zone",
+          "schema": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "optional": true,
+          "default": "NULL"
         }
       ],
       "returns": {
