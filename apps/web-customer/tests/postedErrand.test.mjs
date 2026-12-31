@@ -8,7 +8,10 @@ import { test } from 'node:test';
 
 import './support/site.mjs';
 
+const { mockBehavior } = await import('../src/mocks/behavior.ts');
 const { AppError } = await import('../src/mocks/errors.ts');
+const { createMockDatabase } = await import('../src/mocks/fixtures.ts');
+const { MockRequestRepository } = await import('../src/mocks/repos/requests.ts');
 const { PostedErrand } = await import('../src/lib/postedErrand.ts');
 const { mapSupabaseError } = await import('../src/lib/supabase/errors.ts');
 const { SupabaseGateway } = await import('../src/lib/supabase/gateway.ts');
@@ -394,6 +397,31 @@ test('whatever went wrong twice, the tap that goes through leaves that one erran
   };
   for (const when of ['at once', 'soon']) await from(when, [], 2);
   assert.ok(ends > 2000, `${ends} ways`);
+});
+
+// The browser tests post to a stand-in server. Where it refuses in another way than the real one, the
+// class goes another way there, and those tests say nothing about it.
+test('on the stand-in server of the browser tests: posted or cancelled on its own page meanwhile', async () => {
+  mockBehavior.latencyMs = 2;
+  const requests = new MockRequestRepository(createMockDatabase(), mockBehavior);
+  const errand = new PostedErrand(requests);
+  const posted = await errand.write(parcel);
+  await requests.publishRequest(posted, 'the key of its own page');
+  assert.equal(await errand.post(parcel), posted);
+
+  const cancelled = await errand.write(parcel);
+  await requests.cancelRequest(cancelled, 'changed_mind', 'another key of its own page');
+  await assert.rejects(errand.post(parcel), { code: 'ERR_ILLEGAL_TRANSITION' });
+  const again = await errand.post(parcel);
+  const live = (await requests.getMyActiveJobs()).filter(({ status }) => status === 'published');
+  assert.deepEqual([posted, cancelled, again].map((id) => live.some((job) => job.id === id)), [true, false, true]);
+
+  for (const call of [
+    requests.publishRequest('nobody knows it', 'a key for nothing'),
+    requests.cancelRequest('nobody knows it', 'replaced', 'another key for nothing'),
+  ]) {
+    await assert.rejects(call, { code: 'ERR_REQUEST_NOT_FOUND' });
+  }
 });
 
 // These tests cannot open a page, so they read it. A card comes and goes with its message, and an
