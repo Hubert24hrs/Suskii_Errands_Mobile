@@ -340,9 +340,10 @@ test.describe('marketing: referral invitation and the store link', () => {
 
   test('the page shows the code the link carries, and only a real one', async ({ page }) => {
     const errors = watchErrors(page);
-    // Idle before the first page is left, too: Playwright answers the pictures here itself
-    // (serveImagesAsDeployed) and never hears the end of one that the move cuts off, and then the
-    // second page is never idle. The second one has hydrated and had its chance to show the text.
+    // Idle before the first page is left, too: Playwright looks at every request here, because it
+    // answers the pictures itself (serveImagesAsDeployed). Now and then it does not hear that the
+    // move has cut off a link's request, and then it waits in vain for the second page to be idle.
+    // The second one has hydrated and had its chance to show the text.
     await page.goto(`${base}/en/referrals?code=k7mnp2qr`, { waitUntil: 'networkidle' });
     await expect(page.getByTestId('referral-invite-code')).toHaveText('K7MNP2QR');
     await expect(page.getByTestId('referral-rewards-note')).toContainText('Referral rewards are not paid');

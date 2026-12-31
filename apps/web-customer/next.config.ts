@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
   // would stop to offer an upgrade. The repository has its own rules and its own scanners.
   agentRules: false,
   // With version 16 a page of `next dev` reacts only at localhost. At 127.0.0.1, which is the same
-  // computer, it would come and stay dead. Only `next dev` reads this.
+  // computer, the page would come and nothing on it would work. Only `next dev` reads this.
   allowedDevOrigins: ['127.0.0.1'],
   experimental: {
     agentUpgrade: false,
