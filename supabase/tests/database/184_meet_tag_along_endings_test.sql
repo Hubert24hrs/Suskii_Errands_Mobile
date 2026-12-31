@@ -5,13 +5,17 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(71);
+SELECT plan(72);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c84' || to_char(n, 'FM00000') || '-0000-4000-8000-184184184184')::uuid, '23480001840' || to_char(n, 'FM00')
 FROM generate_series(1, 21) n;
 UPDATE public.profiles SET country_code = 'NG'
 WHERE user_id::text LIKE 'c84%-184184184184';
+-- What is prepared here is not written down in the audit log, so that its lock shows who took it.
+ALTER TABLE public.feature_flags DISABLE TRIGGER feature_flags_audit;
+ALTER TABLE public.remote_config DISABLE TRIGGER remote_config_audit;
+ALTER TABLE public.admin_users DISABLE TRIGGER admin_users_audit;
 UPDATE public.feature_flags SET enabled = true
 WHERE key IN ('meet.v5', 'meet.discovery', 'meet.nearby', 'meet.chat', 'meet.photo_verification', 'meet.tag_along')
   AND country_code IS NULL;
@@ -118,7 +122,7 @@ CREATE FUNCTION pg_temp.notices(p_name text) RETURNS text[] LANGUAGE sql AS $fn$
 $fn$;
 
 SELECT pg_temp.member(m.name, m.n::integer)
-FROM unnest(ARRAY['ada', 'bola', 'chi', 'dayo', 'efe', 'femi', 'gozi', 'hassan', 'ike', 'joy', 'kemi', 'lara', 'musa', 'ngozi'])
+FROM unnest(ARRAY['ada', 'bola', 'chi', 'dayo', 'efe', 'femi', 'gozi', 'hassan', 'ike', 'joy', 'kemi', 'lara', 'musa', 'ngozi', 'gone'])
      WITH ORDINALITY m (name, n);
 INSERT INTO ids VALUES ('staff', NULL, 'c8400021-0000-4000-8000-184184184184');
 INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
@@ -153,16 +157,24 @@ $fn$;
 -- ---------------------------------------------------------------------------
 -- As long as it is switched off, none of this is in the way of what Meet did before.
 -- ---------------------------------------------------------------------------
-CREATE FUNCTION pg_temp.locks() RETURNS bigint LANGUAGE sql AS $fn$
-  SELECT count(*) FROM pg_locks l WHERE l.pid = pg_backend_pid() AND l.locktype = 'advisory';
+CREATE FUNCTION pg_temp.holds(p_name text) RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT ARRAY(SELECT x.lock FROM (VALUES ('log', 'audit.log'),
+                                          ('person', 'meet_tag_along:' || pg_temp.uid(p_name)::text)) x (lock, key)
+               WHERE EXISTS (SELECT 1 FROM pg_locks l
+                             WHERE l.pid = pg_backend_pid() AND l.locktype = 'advisory' AND l.objsubid = 1
+                               AND (l.classid::bigint << 32) | l.objid::bigint = hashtextextended(x.key, 0))
+               ORDER BY x.lock);
 $fn$;
+SELECT pg_temp.post('last', 'gone');
 UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.tag_along';
-INSERT INTO got VALUES ('locks', to_jsonb(pg_temp.locks()));
+SELECT is(ARRAY[pg_temp.says('gone', 'SELECT public.meet_delete_profile($key)')] || pg_temp.holds('ada'), ARRAY['nothing'],
+  'whoever deletes their profile does not wait for the audit log, which has nothing about it');
 SELECT private.meet_end_tag_alongs_of(pg_temp.id('ada'));
-SELECT is(to_jsonb(pg_temp.locks()), (SELECT val FROM got WHERE name = 'locks'), 'switched off, whoever leaves waits for nothing new');
+SELECT is(pg_temp.holds('ada'), '{}'::text[], 'switched off, whoever leaves waits for nothing new');
 UPDATE public.feature_flags SET enabled = true WHERE key = 'meet.tag_along';
 SELECT private.meet_end_tag_alongs_of(pg_temp.id('ada'));
-SELECT ok(pg_temp.locks() > (SELECT val::bigint FROM got WHERE name = 'locks'), 'switched on, for what they are writing at that moment');
+SELECT is(pg_temp.holds('ada'), ARRAY['log', 'person'],
+  'switched on, for the staff who may be deciding about a post, and for what they are writing at that moment');
 
 -- ---------------------------------------------------------------------------
 -- A suspension.

@@ -4,8 +4,9 @@
 -- passed ends by itself, and is deleted some weeks later.
 
 -- Somebody leaves: the posts they wrote are called off, their waiting requests are taken back without
--- a word, and where they were expected the author reads that they are not coming.
-CREATE FUNCTION private.meet_end_tag_alongs_of(p_profile uuid)
+-- a word, and where they were expected the author reads that they are not coming. `p_erasing` says
+-- that the profile itself is deleted next.
+CREATE FUNCTION private.meet_end_tag_alongs_of(p_profile uuid, p_erasing boolean DEFAULT false)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = ''
@@ -18,13 +19,17 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public.meet_tag_alongs p WHERE p.status IN ('open', 'filled')) THEN
     RETURN;
   END IF;
-  -- The audit log before the posts, because staff who decide a case about a post have written it
-  -- down first (`private.audit_write` keeps this lock to the end), and most of what comes here
-  -- writes it down last. The other way round the two would wait for each other.
-  PERFORM pg_advisory_xact_lock(hashtextextended('audit.log', 0));
-  -- What they are writing at this very moment is waited for, and ends with the rest.
-  PERFORM pg_advisory_xact_lock(hashtextextended('meet_tag_along:' || mp.user_id::text, 0))
-  FROM public.meet_profiles mp WHERE mp.id = p_profile;
+  -- A profile that is deleted needs neither lock: the audit log has nothing about it, and what they
+  -- are writing at this very moment goes with the profile, whose row the deletion waits for.
+  IF NOT p_erasing THEN
+    -- The audit log before the posts, because staff who decide a case about a post have written it
+    -- down first (`private.audit_write` keeps this lock to the end), and most of what comes here
+    -- writes it down last. The other way round the two would wait for each other.
+    PERFORM pg_advisory_xact_lock(hashtextextended('audit.log', 0));
+    -- What they are writing is waited for, and ends with the rest.
+    PERFORM pg_advisory_xact_lock(hashtextextended('meet_tag_along:' || mp.user_id::text, 0))
+    FROM public.meet_profiles mp WHERE mp.id = p_profile;
+  END IF;
   FOR v_post IN
     SELECT p.id, p.profile_id FROM public.meet_tag_alongs p
     WHERE p.status IN ('open', 'filled')
@@ -111,7 +116,7 @@ CREATE TRIGGER meet_profiles_call_off_tag_alongs
   EXECUTE FUNCTION private.meet_removed_ends_tag_alongs();
 
 REVOKE ALL ON FUNCTION
-  private.meet_end_tag_alongs_of(uuid),
+  private.meet_end_tag_alongs_of(uuid, boolean),
   private.meet_end_past_tag_alongs(),
   private.meet_turned_away_ends_tag_alongs(),
   private.meet_removed_ends_tag_alongs()
@@ -339,7 +344,7 @@ BEGIN
   END IF;
   SELECT mp.id INTO v_profile FROM public.meet_profiles mp WHERE mp.user_id = p_user;
   IF v_profile IS NOT NULL THEN
-    PERFORM private.meet_end_tag_alongs_of(v_profile);
+    PERFORM private.meet_end_tag_alongs_of(v_profile, true);
     SELECT coalesce(jsonb_agg(jsonb_build_object('from', s.src, 'to', s.dst)), '[]'::jsonb)
     INTO v_preserve
     FROM public.meet_report_evidence ev
