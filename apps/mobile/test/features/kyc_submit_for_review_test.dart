@@ -26,10 +26,12 @@ class _Kyc extends MockProviderKycRepository {
   /// How long each look at the list takes.
   Duration listTakes = Duration.zero;
 
+  /// Answers when it is asked and says nothing by itself, as the server's
+  /// does between two readings.
   @override
   Stream<ProviderKycProfile> watchKycProfile() async* {
     if (listTakes > Duration.zero) await Future<void>.delayed(listTakes);
-    yield* super.watchKycProfile();
+    yield await getKycProfile();
   }
 
   @override
@@ -208,6 +210,7 @@ void main() {
       );
     });
     expect(standingOf(app), VerificationStatus.rejected);
+    await leaveAndComeBack(tester, app);
 
     await sendForm(tester);
     expect(kyc.keys.toSet(), hasLength(2));
@@ -230,6 +233,7 @@ void main() {
         reasonKey: 'kycRejectDocUnreadable',
       );
     });
+    await leaveAndComeBack(tester, app);
     await tapOn(tester, kycNext);
     await takePhoto(tester);
     await tapOn(tester, idSend);
