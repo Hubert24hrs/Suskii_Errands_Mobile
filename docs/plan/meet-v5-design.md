@@ -1074,10 +1074,11 @@ Format below: **name(args) → returns** | key | feature/caller | errors (beyond
 - **`meet_set_discovery_prefs(p_idempotency_key, p_seeking text, p_age_min int, p_age_max int, p_max_band_km int, p_intents text[], p_sensitive_consent bool)` → void** | key.
   - Errors: `ERR_INVALID_ARGUMENT`, `ERR_CONSENT_REQUIRED` (the first non-'everyone' seeking value).
 - **`meet_get_my_profile()` → jsonb** | read. Returns `{profile, photos[{id, position, status, reason_code, media_path, thumb_path}], prompts[], prefs, privacy}`.
-- **`meet_submit_photo(p_idempotency_key, p_inbox_path text, p_thumb_inbox_path text, p_position int)` → `{photo_id, status:'processing'}`** | key.
+- **`meet_submit_photo(p_idempotency_key, p_inbox_path text, p_thumb_inbox_path text, p_position int, p_ask_person bool default false)` → `{photo_id, status:'processing'}`** | key.
   - Both objects must exist under `meet-inbox/<uid>/`.
   - Emits `meet.media.ingest`.
-  - Errors: `ERR_UPLOAD_NOT_FOUND`, `ERR_MEET_PHOTO_LIMIT`, `ERR_INVALID_ARGUMENT`.
+  - (rev. 2026-12-31, `20261231100100`, ADR-0073) With `p_ask_person` the photo waits for a person after the check, also where clean ones are approved at once.
+  - Errors: `ERR_UPLOAD_NOT_FOUND`, `ERR_MEET_PHOTO_LIMIT`, `ERR_INVALID_ARGUMENT`, `ERR_MEET_DAILY_LIMIT` (asked for a person too often today).
 - **`meet_remove_photo(p_idempotency_key, p_photo_id uuid)`** and **`meet_reorder_photos(p_idempotency_key, p_photo_ids uuid[])`** → void | key | owner.
   - Removal emits `storage.erase_object` for both files. Removing the last approved photo makes the profile undiscoverable.
   - Errors: `ERR_MEET_PHOTO_NOT_FOUND`.
@@ -1149,9 +1150,10 @@ Format below: **name(args) → returns** | key | feature/caller | errors (beyond
 
 **Statuses** (`meet.statuses`)
 
-- **`meet_post_status(p_idempotency_key, p_kind, p_body, p_background_key, p_inbox_path, p_thumb_inbox_path, p_audience)` → `{status_id, state}`** | key.
+- **`meet_post_status(p_idempotency_key, p_kind, p_body, p_background_key, p_inbox_path, p_thumb_inbox_path, p_audience, p_ask_person bool default false)` → `{status_id, state}`** | key.
   - A text status goes `live` after screening. A photo status goes to processing, then review.
-  - Errors: `ERR_MEET_CARD_REQUIRED` (below `post_min_card`), `ERR_MEET_VERIFICATION_REQUIRED` (a photo without verification), `ERR_MEET_STATUS_LIMIT`, `ERR_MEET_CONTACT_NOT_ALLOWED`, `ERR_MEET_SOLICITATION_NOT_ALLOWED`, `ERR_CONTENT_NOT_ALLOWED`, `ERR_UPLOAD_NOT_FOUND`.
+  - (rev. 2026-12-31, `20261231100100`, ADR-0073) `p_ask_person` for a photo status, as for a photo and from the same daily allowance.
+  - Errors: `ERR_MEET_CARD_REQUIRED` (below `post_min_card`), `ERR_MEET_VERIFICATION_REQUIRED` (a photo without verification), `ERR_MEET_STATUS_LIMIT`, `ERR_MEET_DAILY_LIMIT` (asked for a person too often today), `ERR_MEET_CONTACT_NOT_ALLOWED`, `ERR_MEET_SOLICITATION_NOT_ALLOWED`, `ERR_CONTENT_NOT_ALLOWED`, `ERR_UPLOAD_NOT_FOUND`.
 - **`meet_delete_status(p_idempotency_key, p_status_id)` → void** | key.
 - **`meet_status_ring()` → setof `{card-lite, is_me, statuses[{id, kind, body, background_key, media_path, thumb_path, expires_at, seen}]}`** | read. Own first, then unseen, then seen. Audience-checked.
 - **`meet_view_status(p_status_id)` → void** | idempotent on the PK.

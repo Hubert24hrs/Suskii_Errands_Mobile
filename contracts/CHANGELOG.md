@@ -6,6 +6,24 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: well lit and sharp pictures, the server's part (2026-12-31, `20261231100000` to `20261231100200`,
+ADR-0073). The apps in use call and read everything as before.
+- **`get_bootstrap`**: `remote_config` has `photos.quality`, for every picture a person takes or picks:
+  `{"mode": "ask", "sharp_ask": 12, "sharp_hint": 20, "light_ask": 90, "light_hint": 130, "white_hint": 30}`. `mode` is
+  `off`, `hint` or `ask`. A country row takes the place of the global one as a whole, and no value is checked when it is
+  stored: an app that finds the key, or a part of it, missing or strange uses its own copy of the same numbers.
+  `light_ask` asks for nothing yet, it is only counted.
+- **`meet_submit_photo`, `meet_post_status`**: a last argument `p_ask_person` (boolean, default false), "please let a
+  person look". Such a photo is checked for safety as always and then waits for a person, also where clean photos are
+  approved at once. Six a day for photos and photo statuses together (`meet.photos.ask_person_per_day`), then
+  `ERR_MEET_DAILY_LIMIT` and nothing is taken. `ERR_INVALID_ARGUMENT` with a text status. Both answer as before.
+- **`admin_meet_moderation_queue`**: the label with `"review": "photo"` can have `needs_person`: `asked` (its owner asked
+  for a person) or `blurred` (the next line).
+- **`meet_get_my_profile`**: behind a switch that is off (`meet.photos.quality_checks`, `refuse_blur`), the server sends a
+  very blurred profile photo back by itself: `rejected` with `low_quality`, once for a profile. The next one like it
+  goes to a person (`blurred`). The notice is the one a person's refusal sends, with `reason_code` in its params.
+- `edge-functions.openapi.yaml`: what `meet-media-worker` measures. No app calls it.
+
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
 the released app reads all of it.
 - `meet_get_state`: `profile.status` is `draft` for somebody who left the sign-up with a photo and no area. It is

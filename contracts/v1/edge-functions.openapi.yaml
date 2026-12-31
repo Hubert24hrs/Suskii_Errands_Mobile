@@ -773,9 +773,14 @@ paths:
         reports through `gateway_meet_media_ingested` with Google's answer, or why there is none,
         and then deletes the inbox copies. The database decides who sees the photo: one with
         nothing found appears at once where `meet.photos.auto_approve` is on, any other waits for a
-        person. A file it cannot use is reported through `gateway_meet_media_failed` with its reason
-        and not retried; Storage or database trouble is retried, and Google is asked up to four
-        times about a photo it gives no answer about. Not callable by an app.
+        person, and so does every photo sent with `p_ask_person`. A file it cannot use is reported
+        through `gateway_meet_media_failed` with its reason and not retried; Storage or database
+        trouble is retried, and Google is asked up to four times about a photo it gives no answer
+        about. Beside that check it measures what `gateway_meet_media_waiting` asks for under
+        `measure` (ADR-0073): `light`, how much light there was, on the thumbnail when it is a PNG;
+        `blur`, Google's level for how blurred the largest face of a profile photo is, in a request
+        of its own. Both are reported in `p_scan` under `quality` and counted without the photo or
+        the person; what cannot be measured never holds a photo up. Not callable by an app.
       responses:
         '200': { description: Batch processed. }
         '401': { $ref: '#/components/responses/Error' }

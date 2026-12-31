@@ -1,5 +1,5 @@
 {
-  "$comment": "A member's photos in every review state, and the moderator's queue row (design §2.7, §8.5; ADR-0026 D3). Google checks every photo before anybody else sees it (ADR-0065). Where `meet.photos.auto_approve` is on (Nigeria, Rwanda and the wave-1 countries), one with nothing found is approved at once (ADR-0031), and one that is flagged or could not be checked is `pending_review` until a person decides. Where that key is off, a person decides on every photo (OD-41's flow). The owner sees every state; nobody else sees anything but approved photos, and the storage policy enforces it, not the client.",
+  "$comment": "A member's photos in every review state, and the moderator's queue row (design §2.7, §8.5; ADR-0026 D3). Google checks every photo before anybody else sees it (ADR-0065). Where `meet.photos.auto_approve` is on (Nigeria, Rwanda and the wave-1 countries), one with nothing found is approved at once (ADR-0031), and one that is flagged or could not be checked is `pending_review` until a person decides, and so is one whose owner asked for a person (`p_ask_person`, ADR-0073). Where that key is off, a person decides on every photo (OD-41's flow). The owner sees every state; nobody else sees anything but approved photos, and the storage policy enforces it, not the client.",
   "meet_get_my_profile": {
     "profile": {
       "id": "ac98cb56-429f-47c0-a8a2-04681d1b0974",
@@ -47,9 +47,9 @@
   },
   "states": {
     "processing": "Uploaded to meet-inbox; the media worker has not yet stripped metadata, checked the bytes and moved it. No path yet.",
-    "pending_review": "In the moderation queue, visible to its owner only: flagged by the check, not checked, or any photo where meet.photos.auto_approve is off. The owner reads 'In review' in every case and is never told which.",
+    "pending_review": "In the moderation queue, visible to its owner only: flagged by the check, not checked, sent with p_ask_person, or any photo where meet.photos.auto_approve is off. The owner reads 'In review' in every case and is never told which.",
     "approved": "Visible to anyone meet_may_view admits. Where meet.photos.auto_approve is on, this is what a photo becomes at once when the check finds nothing (ADR-0031, ADR-0065).",
-    "rejected": "Visible to its owner with the reason, so they can replace it. Reasons: not_a_person, not_you, explicit, contact_details, violence, low_quality, reused, other.",
+    "rejected": "Visible to its owner with the reason, so they can replace it. Reasons: not_a_person, not_you, explicit, contact_details, violence, low_quality, reused, other. `low_quality` can also come from the server itself, once for a profile and only where that is switched on (ADR-0073).",
     "removed": "Taken down after an upheld case or deleted by the owner; its files are erased. Not returned.",
     "failed": "The worker could not process it (wrong type, too small, corrupt). Ask for another photo."
   },
@@ -59,6 +59,20 @@
       "photo_id": "fd8840ca-f31c-4275-a8f3-05c9704fc251",
       "status": "processing"
     }
+  },
+  "meet_submit_photo_ask_a_person": {
+    "request": {
+      "p_position": 2,
+      "p_ask_person": true
+    },
+    "response": {
+      "photo_id": "fd8840ca-f31c-4275-a8f3-05c9704fc251",
+      "status": "processing"
+    },
+    "too_often": {
+      "error": "ERR_MEET_DAILY_LIMIT"
+    },
+    "note": "ADR-0073. For somebody whose app keeps asking for another picture and who thinks this one is fine. The answer is the same; after the check the photo is pending_review in every country and never appears by itself. Six a day, photo statuses included; over that nothing is taken, and the photo can still be sent without the wish. The two paths are left out here."
   },
   "auto_approved_ng_rw": {
     "note": "ADR-0031 and ADR-0065. A new member's first photo, with nothing found by the check: after meet_submit_photo answers processing, meet_get_my_profile shows the photo approved as soon as the worker has stripped its metadata and the check has answered: a minute or two, not hours. No case is opened and the owner is told nothing, because there is nothing to tell.",
@@ -115,6 +129,32 @@
       "approved_photos": 1
     },
     "note": "Staff only (meet_moderator, super_admin, in country scope). Priority 1 is child safety or underage, 2 reports with evidence, 3 a photo the check flagged and first-photo pre-moderation, 4 a photo that could not be checked and other photos and statuses, 5 text holds. The console reads the image through a signed URL of at most 300 seconds. Labels are illustrative; M1-PR4 fixes them."
+  },
+  "admin_meet_moderation_queue_labels_needs_person": {
+    "asked": [
+      {
+        "review": "photo",
+        "first_photo": false,
+        "needs_person": "asked"
+      }
+    ],
+    "asked_and_not_checked": [
+      {
+        "review": "photo",
+        "scan": "unavailable",
+        "reason": "refused",
+        "first_photo": true,
+        "needs_person": "asked"
+      }
+    ],
+    "blurred": [
+      {
+        "review": "photo",
+        "first_photo": true,
+        "needs_person": "blurred"
+      }
+    ],
+    "note": "ADR-0073. What the labels of a photo's case are when it needs a person for another reason than the check. asked: its owner asked for one. blurred: the server would have sent it back as blurred and has done that to this profile before. A photo status has no first_photo and is never blurred."
   },
   "never_shown_to_the_owner": "Proposed here for M1-PR4 to confirm: that a rejection was for 'underage_appearance'. That decision places a discovery hold and opens a child-safety review (RB-17), and naming it would tell the person what was noticed, so the owner sees reason 'other'."
 }
