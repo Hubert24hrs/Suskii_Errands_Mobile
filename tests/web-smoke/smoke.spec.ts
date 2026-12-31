@@ -190,6 +190,23 @@ for (const [app, { port }] of Object.entries(apps)) {
   });
 }
 
+// What a chat app shows under a link (ADR-0069).
+for (const [app, origin] of [
+  ['customer', 'https://app.suskiierrand.com'],
+  ['marketing', 'https://suskiierrand.com'],
+] as const) {
+  test(`${app}: a shared link carries the logo`, async ({ page, request }) => {
+    const base = `http://127.0.0.1:${apps[app].port}`;
+    await page.goto(`${base}/en`);
+    const address = await page.locator('meta[property="og:image"]').getAttribute('content');
+    const picture = new URL(address ?? '');
+    expect(picture.origin).toBe(origin);
+    const answer = await request.get(`${base}${picture.pathname}`);
+    expect(answer.status()).toBe(200);
+    expect(answer.headers()['content-type']).toBe('image/jpeg');
+  });
+}
+
 // 2026-12-01: English only. Nigerian Pidgin (/pcm) is retired, and its old links move permanently
 // to the same page under /en, query string and all.
 test.describe('retired /pcm locale', () => {

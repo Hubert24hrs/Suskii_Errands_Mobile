@@ -8180,11 +8180,15 @@ word it differently, and never wave a real key through.**
 **The new logo and its blue (ADR-0069, branch `feat/new-logo`, for version 1.7).** What to know when working on it:
 
 - **One picture, one script.** `python apps/mobile/tool/brand/brand_icons.py` writes every icon, the logo in the app, the
-  marks of the three websites and the emails' picture from the two pictures in `tool/brand/source/`. `--store DIR` writes
-  the icon for Google Play, `--hat` puts the December hat on, `--preview DIR` shows the icon in each launcher's shape.
+  marks of the three websites, the picture a chat app shows under a link to them and the emails' picture from the two
+  pictures in `tool/brand/source/`. `--store DIR` writes the icon and the banner for Google Play, `--hat` puts the
+  December hat on, `--preview FILE.png` shows the icon in each launcher's shape.
 - **The public website goes online before the email templates.** They show `https://suskiierrand.com/brand/suskii_email.png`,
   and a server deploy sends the templates along.
 - **Suskii Meet keeps its own colours**, and so do the drawings of Meet and the pin on the map. Everything else reads the
   tokens: `colors.dart` and `tokens.json`, never a number in a page.
-- **It waits for 1.6.1.** Nothing of 1.7 goes into `main` before build 40 is cut.
+- **The payment page can carry it too.** `FLW_LOGO_URL` has no value on the live server, so Flutterwave's page shows no
+  logo. Once the public website is online it can be `https://suskiierrand.com/brand/suskii_email.png`: a setting of the
+  live server, so the owner says yes first.
+- **It waits for 1.6.1.** Nothing of 1.7 goes into `main` before build 40 is out.
 - Google Play needs the new icon and the new banner in the same release (RB-15), and new screenshots after that.
