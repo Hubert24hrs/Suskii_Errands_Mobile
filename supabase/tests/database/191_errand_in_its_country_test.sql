@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(39);
+SELECT plan(45);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 
@@ -12,7 +12,8 @@ INSERT INTO auth.users (id, phone) VALUES
   ('91111111-1111-4111-8111-191191191191', '2348000019101'),   -- orders in Nigeria
   ('92222222-2222-4222-8222-191191191191', '2348000019102'),   -- orders in Rwanda
   ('93333333-3333-4333-8333-191191191191', '2348000019103'),   -- a stranger
-  ('94444444-4444-4444-8444-191191191191', '2348000019104');   -- books errands for later
+  ('94444444-4444-4444-8444-191191191191', '2348000019104'),   -- books errands for later
+  ('95555555-5555-4555-8555-191191191191', '2348000019105');   -- orders through Ask Suskii
 UPDATE public.profiles SET country_code = CASE WHEN user_id = '92222222-2222-4222-8222-191191191191'
                                                THEN 'RW' ELSE 'NG' END
 WHERE user_id::text LIKE '9%-191191191191';
@@ -190,6 +191,43 @@ SELECT pg_temp.act('93333333-3333-4333-8333-191191191191');
 SET LOCAL ROLE authenticated;
 SELECT is(pg_temp.post('dubai'), 'ERR_REQUEST_NOT_FOUND',
   'a stranger learns nothing about somebody else''s draft, its place included');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- Ask Suskii's card writes the errand and posts it with one tap.
+-- ---------------------------------------------------------------------------
+-- What the card sends first: `written`, or the refusal with its detail.
+CREATE FUNCTION pg_temp.write_card(p_name text, p_pickup text, p_drop text DEFAULT NULL,
+                                   p_via text DEFAULT 'concierge')
+RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_detail text;
+BEGIN
+  INSERT INTO er
+  SELECT p_name, public.create_request('key-pc-card-' || p_name, 'personal_assistance',
+    'Collect a parcel', 'At the gate', 'standard', false, NULL, NULL, a.lat, a.lng,
+    CASE WHEN p_drop IS NOT NULL THEN 'At the door' END, NULL, b.lat, b.lng,
+    p_created_via => p_via::public.request_channel)
+  FROM (SELECT 1) one LEFT JOIN place a ON a.name = p_pickup LEFT JOIN place b ON b.name = p_drop;
+  RETURN 'written';
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+  RETURN btrim(SQLERRM || ' ' || v_detail);
+END $fn$;
+
+SELECT pg_temp.act('95555555-5555-4555-8555-191191191191');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.write_card('card', 'Dubai'), 'ERR_PLACE_OUTSIDE_COUNTRY pickup',
+  'an errand from the card with its pickup in Dubai is refused before it is written');
+SELECT is((SELECT count(*)::int FROM public.requests r), 0,
+  'so no draft with that pin is left, for the card to post again or for its customer to find');
+SELECT is(pg_temp.write_card('card', 'Lagos') || ', ' || pg_temp.post('card'), 'written, published',
+  'with the pin moved to Lagos the card posts it, under the key it had');
+SELECT is(pg_temp.write_card('card-drop', 'Lagos', 'Dubai'), 'ERR_PLACE_OUTSIDE_COUNTRY destination',
+  'a drop-off in Dubai is refused there too, and named');
+SELECT is(pg_temp.write_card('card-no-pin', NULL), 'written', 'without a pin the card writes as before');
+SELECT is(pg_temp.write_card('web-draft', 'Dubai', NULL, 'web') || ', ' || pg_temp.state('web-draft'),
+  'written, draft with its pin', 'and a draft that somebody saves on the website may hold any pin');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------

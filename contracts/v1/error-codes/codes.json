@@ -830,8 +830,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "`publish_request` did not post the errand, because its pickup or its drop-off is not in the errand's country: it is further than `requests.place_max_km` from every stored city there (20261231110000, ADR-0074). DETAIL says which one, `pickup` or `destination`. A draft may hold any pin, so `create_request` never raises it. An errand that posts itself at its time keeps the code in `requests.schedule_failed_reason`.",
-      "client_action": "Say that errands are done in the account's country and that the place on the map is outside it, and open the map for the place that DETAIL names. The draft stays; a changed pin needs a new draft."
+      "description": "`publish_request` did not post the errand, because its pickup or its drop-off is not in the errand's country: it is further than `requests.place_max_km` from every stored city there (20261231110000, ADR-0074). DETAIL says which one, `pickup` or `destination`. A draft may hold any pin: `create_request` raises it only with `p_created_via` = `concierge`, for Ask Suskii's card, which posts the errand with the same tap, and then nothing is written. An errand that posts itself at its time keeps the code in `requests.schedule_failed_reason`.",
+      "client_action": "Say that errands are done in the account's country and that the place on the map is outside it, and open the map for the place that DETAIL names. After `publish_request` the draft stays and nothing changes its pin: write a new draft with a new key, and cancel the old one with the reason `replaced`, or a scheduled one is tried again at its time and its customer is told that it could not go out."
     },
     {
       "code": "ERR_PROOF_REQUIRED",

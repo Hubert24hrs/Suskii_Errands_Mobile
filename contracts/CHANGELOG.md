@@ -11,8 +11,10 @@ ADR-0074). Every function keeps its arguments and its answer, and the released a
 code they show their general error.
 - **`publish_request`** refuses an errand whose pickup or drop-off is not in the errand's country: new code
   `ERR_PLACE_OUTSIDE_COUNTRY`, with `pickup` or `destination` as its detail. The errand stays a draft. A scheduled
-  errand keeps the code in `schedule_failed_reason`, and its customer gets the notice that exists. `create_request`
-  takes any pin, as before.
+  errand keeps the code in `schedule_failed_reason`, and its customer gets the notice that exists.
+- **`create_request`** takes any pin for a draft, as before. With `p_created_via` = `concierge`, which is Ask Suskii's
+  card and posts the errand with the same tap, it answers the same code and detail and writes nothing, so the card can
+  send the errand again with another pin.
 - **`set_request_business_details`** without an organisation keeps `p_onsite_contact_name` and
   `p_onsite_contact_phone`, each optional, for a personal errand; the other details are dropped. It answers null, as
   before. The number is part of what the idempotency key stands for, so a changed number needs a new key.
