@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -400,6 +401,96 @@ void main() {
       expect(idPicture, findsOneWidget);
       await app.dispose(tester);
     });
+  });
+
+  group('a refusal', () {
+    testWidgets(
+      'stands at the answer the server names, and the page goes there',
+      (tester) async {
+        const small = Size(320, 640);
+        late _RefusingKyc kyc;
+        final app = await openKyc(
+          tester,
+          idNotStarted,
+          detailsAsked: true,
+          size: small,
+          textScale: 2,
+          overrides: [
+            providerKycRepositoryProvider.overrideWith(
+              (ref) => kyc = _RefusingKyc(
+                ref.watch(mockDatabaseProvider),
+                ref.watch(mockBehaviorProvider),
+              ),
+            ),
+          ],
+        );
+        await openForm(tester);
+        await chooseKind(tester, l10n.idPassport);
+        await enterInto(tester, l10n.idNumberPassport, 'A12345678');
+        await enterInto(tester, l10n.idFirstName, 'Adaeze');
+        await enterInto(tester, l10n.idSurname, 'Okafor');
+        await pickBirthDate(tester, '1995');
+        await takePhoto(tester);
+
+        Finder textField(String label) => find.ancestor(
+          of: find.text(label),
+          matching: find.byType(STextField),
+        );
+        Finder around(Finder button) =>
+            find.ancestor(of: button, matching: find.byType(Column)).first;
+        for (final (answer, message, place)
+            in <(IdentityField, String, Finder)>[
+              (IdentityField.idType, l10n.idKindRefused, idKind),
+              (
+                IdentityField.issuingCountry,
+                l10n.idCountryRefused,
+                around(changeCountry),
+              ),
+              (
+                IdentityField.idNumber,
+                l10n.errIdNumberRefused,
+                textField(l10n.idNumberPassport),
+              ),
+              (
+                IdentityField.firstName,
+                l10n.idNameRefused,
+                textField(l10n.idFirstName),
+              ),
+              (
+                IdentityField.lastName,
+                l10n.idNameRefused,
+                textField(l10n.idSurname),
+              ),
+              (IdentityField.dateOfBirth, l10n.idBirthDateRefused, birthDate),
+              // The last one, because it takes the picture away.
+              (IdentityField.photoPath, l10n.idPhotoRefused, around(idPhoto)),
+            ]) {
+          kyc.refuse = answer;
+          await tapOn(tester, idSend);
+          expect(find.text(message), findsOneWidget, reason: answer.wire);
+          final said = find.descendant(of: place, matching: find.text(message));
+          expect(said, findsOneWidget, reason: answer.wire);
+          final at = tester.getRect(said);
+          expect(
+            at.top,
+            greaterThanOrEqualTo(kToolbarHeight),
+            reason: answer.wire,
+          );
+          expect(
+            at.bottom,
+            lessThanOrEqualTo(small.height),
+            reason: answer.wire,
+          );
+        }
+        expect(idPicture, findsNothing);
+        expect(formsTaken(app), 0);
+        await takePhoto(tester);
+        await tapOn(tester, idSend);
+        expect(idForm, findsNothing);
+        expect(formsTaken(app), 1);
+        await app.dispose(tester);
+      },
+    );
   });
 
   group('the picture', () {
@@ -917,6 +1008,26 @@ void main() {
       );
     }
   });
+}
+
+/// A server that turns the next form away for one of its answers.
+class _RefusingKyc extends MockProviderKycRepository {
+  _RefusingKyc(super.db, super.behavior);
+
+  IdentityField? refuse;
+
+  @override
+  Future<ProviderKycProfile> submitIdentity(
+    IdentityInput input, {
+    required String idempotencyKey,
+  }) async {
+    final answer = refuse;
+    refuse = null;
+    if (answer != null) {
+      throw AppError(ErrorCodes.invalidArgument, details: answer.wire);
+    }
+    return super.submitIdentity(input, idempotencyKey: idempotencyKey);
+  }
 }
 
 /// A store that says a picture has arrived and does not have it.

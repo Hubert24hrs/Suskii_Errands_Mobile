@@ -564,6 +564,8 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
             expandedInsets: EdgeInsets.zero,
             // The longest name takes two lines on a small phone.
             maxLines: null,
+            // It does not take the look of the app's fields by itself.
+            inputDecorationTheme: theme.inputDecorationTheme,
             decorationBuilder:
                 (BuildContext context, MenuController controller) =>
                     InputDecoration(
