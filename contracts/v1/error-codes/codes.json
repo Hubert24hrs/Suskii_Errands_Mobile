@@ -1680,7 +1680,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "`set_initial_country` was asked for a different country than the one the profile already has. The country is chosen once.",
+      "description": "`set_initial_country` or `set_first_country` was asked for a different country than the one the profile already has. The first country is set once; `change_my_country` changes it.",
       "client_action": "Do not offer the country step again; refresh the profile."
     },
     {

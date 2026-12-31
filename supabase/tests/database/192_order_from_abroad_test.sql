@@ -1,9 +1,10 @@
 -- Ordering at home from abroad (ADR-0074), what goes with the errand and with the account: the
--- person at the place (20261231110100, -110200) and choosing a country by hand.
+-- person at the place (20261231110100, -110200), where new accounts come from (-110300) and
+-- choosing a country by hand.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(65);
+SELECT plan(83);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 UPDATE public.countries SET status = 'disabled' WHERE code = 'KE';
@@ -287,6 +288,111 @@ SELECT pg_temp.act(11);
 SET LOCAL ROLE authenticated;
 SELECT is(pg_temp.move('8', 'RW'), 'ERR_COUNTRY_CHANGE_BLOCKED',
   'and a member of a Nigerian business stays with it');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- Where new accounts come from.
+-- ---------------------------------------------------------------------------
+INSERT INTO auth.users (id, email, raw_user_meta_data, created_at) VALUES
+  ('91922222-0021-4000-8000-000000000021', 'a@example.test', '{"country_code": "NG"}', now()),
+  ('91922222-0022-4000-8000-000000000022', 'b@example.test', '{}', now()),
+  ('91922222-0023-4000-8000-000000000023', 'c@example.test', '{"country_code": "NG"}', now()),
+  ('91922222-0024-4000-8000-000000000024', 'd@example.test', '{"country_code": "NG"}', now() - interval '8 days'),
+  ('91922222-0025-4000-8000-000000000025', 'e@example.test', '{}', now() - interval '8 days'),
+  ('91922222-0026-4000-8000-000000000026', 'f@example.test', '{}', now());
+CREATE FUNCTION pg_temp.choose(p_user integer, p_key text, p_country text, p_phone text DEFAULT NULL)
+RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_temp.act(p_user);
+  RETURN public.set_first_country('key-ab-first-000' || p_key, p_country, p_phone);
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLERRM;
+END $fn$;
+CREATE FUNCTION pg_temp.counted() RETURNS text LANGUAGE sql AS $fn$
+  SELECT coalesce(string_agg(c.phone_country || '>' || c.country_code || '=' || c.accounts, ' '
+                             ORDER BY c.phone_country, c.country_code), 'nobody')
+  FROM private.first_country_counts c;
+$fn$;
+
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.choose(21, '1', 'NG', 'AE'), 'NG',
+  'an account made by email has its country from the form, and confirms it from the Emirates');
+SELECT is(pg_temp.choose(21, '1', 'NG', 'GB') || pg_temp.choose(21, '2', 'NG', 'GB'), 'NGNG',
+  'again with the same key, which says nothing of the phone and so is a retry, and with another key');
+SELECT is(pg_temp.choose(22, '1', 'rw', ' ae '), 'RW', 'an account made with Google gets its country here');
+SELECT is(pg_temp.choose(23, '1', 'RW', 'GB'), 'ERR_COUNTRY_ALREADY_SET', 'one that has another keeps it');
+SELECT is(pg_temp.choose(26, '1', 'KE', 'GB') || ' ' || pg_temp.choose(26, '2', 'ZZ', 'GB'),
+  'ERR_COUNTRY_NOT_SUPPORTED ERR_COUNTRY_NOT_SUPPORTED', 'a country that is not open is refused');
+SELECT is(pg_temp.choose(24, '1', 'NG', 'GB'), 'NG', 'an old account that has its country is told so');
+SELECT is(pg_temp.choose(25, '1', 'NG', 'Atlantis'), 'NG', 'an old one without a country gets it');
+RESET ROLE;
+SELECT is(pg_temp.counted(), 'AE>NG=1 AE>RW=1 other>NG=1',
+  'three accounts are counted, once each; the refused, the old and the repeated are not');
+SELECT is((SELECT country_code FROM public.profiles WHERE user_id = '91922222-0026-4000-8000-000000000026'), NULL,
+  'the account that was refused has no country yet');
+SELECT pg_temp.act(26);
+SET LOCAL ROLE authenticated;
+SELECT is(public.set_initial_country('NG'), 'NG'::char(2), 'the call of the older apps still sets it');
+RESET ROLE;
+SELECT is(pg_temp.counted(), 'AE>NG=1 AE>RW=1 other>NG=1', 'and counts nothing');
+SELECT is((SELECT bool_or(x.kind = 'audit') || ' ' || bool_or(x.kind = 'key') || ' '
+                  || count(*) FILTER (WHERE x.t ~* '\m(ae|gb|atlantis)\M|phone')
+           FROM (SELECT 'audit' AS kind, to_jsonb(l)::text AS t FROM audit.log l
+                 WHERE l.target_id LIKE '91922222-002%'
+                 UNION ALL
+                 SELECT 'key', to_jsonb(k)::text FROM private.idempotency_keys k
+                 WHERE k.user_id::text LIKE '91922222-002%') x), 'true true 0',
+  'of the rows that name an account, in the audit log and among the keys, none says where its phone was');
+SELECT is((SELECT string_agg(coalesce(private.counted_phone_country(v), 'NULL'), ' ')
+           FROM unnest(ARRAY['ng', ' GB ', 'XK', NULL, '', 'XX', 'UK', 'GBR', '12', 'other', E'N\nG']) v),
+  'NG GB XK other other other other other other other other',
+  'a phone''s country is one of the world''s, or `other`');
+SELECT is((SELECT count(*)::int FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r
+           WHERE has_table_privilege(r, 'private.first_country_counts', 'SELECT, INSERT, UPDATE, DELETE')
+              OR has_function_privilege(r, 'private.counted_phone_country(text)', 'EXECUTE')
+              OR (r <> 'authenticated'
+                  AND has_function_privilege(r, 'public.set_first_country(text, text, text, text)', 'EXECUTE'))), 0,
+  'the numbers are open to no role, and only somebody signed in can add to them');
+
+-- The report. Last month is complete, this one is running.
+DELETE FROM private.first_country_counts;
+CREATE TEMP TABLE m AS
+SELECT (date_trunc('month', now() AT TIME ZONE 'UTC') - interval '1 day')::date AS last_day,
+       (now() AT TIME ZONE 'UTC')::date AS today;
+GRANT SELECT ON m TO authenticated, service_role;
+INSERT INTO private.first_country_counts (day, phone_country, country_code, accounts)
+SELECT v.day, v.phone, v.chosen, v.n FROM m, LATERAL (VALUES
+  (m.last_day - 9, 'AE', 'NG', 4), (m.last_day, 'AE', 'NG', 6),   -- ten together
+  (m.last_day - 3, 'GB', 'NG', 9),
+  (m.last_day - 3, 'AE', 'RW', 30),
+  (m.today, 'CA', 'RW', 12)) v(day, phone, chosen, n);
+CREATE FUNCTION pg_temp.report() RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  RETURN (SELECT string_agg(
+            CASE (r ->> 'day')::date WHEN m.last_day THEN 'last' WHEN m.today THEN 'now' ELSE 'other' END
+            || ' ' || (r ->> 'phone_country') || '>' || (r ->> 'country_code') || '='
+            || coalesce(r ->> 'accounts', 'few'), ', '
+            ORDER BY r ->> 'day', r ->> 'country_code', r ->> 'phone_country')
+          FROM m, public.analytics_report('first_countries_monthly', m.last_day, m.today) r);
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLERRM;
+END $fn$;
+SELECT pg_temp.act(9, 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.report(), 'last AE>NG=10, last GB>NG=few, last AE>RW=30, now CA>RW=12',
+  'staff read one line for each pair and month; nine are too few to show and ten are not');
+RESET ROLE;
+SELECT pg_temp.act(8, 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.report(), 'last AE>RW=30, now CA>RW=12', 'finance in Rwanda reads who chose Rwanda');
+RESET ROLE;
+SELECT pg_temp.act(6, 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.report(), 'ERR_PERMISSION_DENIED', 'support does not read it');
+RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT is((SELECT count(*) FROM analytics.first_countries_monthly), 4::bigint,
+  'and the exporter can, without any right to the numbers underneath');
 RESET ROLE;
 
 SELECT * FROM finish();
