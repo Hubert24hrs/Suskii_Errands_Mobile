@@ -4,7 +4,7 @@ name: backend-functions
 # On main it runs as the first stage of pipeline-main.yaml, which deploys only if it passes.
 on:
   pull_request:
-    paths: ['supabase/functions/**', 'supabase/tools/check_function_auth.py',
+    paths: ['supabase/functions/**', 'supabase/migrations/**', 'supabase/tools/check_function_auth.py',
             'supabase/tools/check_function_imports.py', '.github/workflows/backend-functions.yaml']
   workflow_call:
 
@@ -49,5 +49,6 @@ jobs:
       - name: Every function states who may call it
         run: python3 ../tools/check_function_auth.py .
 
+      # One test compares the assistant's clock with the cities in the migrations.
       - name: Tests
-        run: deno test --allow-env
+        run: deno test --allow-env --allow-read=../migrations
