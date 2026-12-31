@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
   // `next dev` would write an AGENTS.md into this folder, and a build started by a coding agent
   // would stop to offer an upgrade. The repository has its own rules and its own scanners.
   agentRules: false,
+  // With version 16 a page of `next dev` reacts only at localhost. At 127.0.0.1, which is the same
+  // computer, it would come and stay dead. Only `next dev` reads this.
+  allowedDevOrigins: ['127.0.0.1'],
   experimental: {
     agentUpgrade: false,
     // New in version 16 and on by default: a page that was not loaded ahead shows before its title

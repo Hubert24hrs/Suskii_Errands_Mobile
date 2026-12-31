@@ -14,18 +14,19 @@ workflow alone.
 `workers_dev` and `preview_urls` are off for all three: a `*.workers.dev` address would be a way
 round Access for the console.
 
-## Measured (2026-12-30, adapter 1.21.1, Next.js 16.5.3)
+## Measured (2026-12-31, adapter 1.21.2, Next.js 16.5.3)
 
-Compressed Worker size: `web-marketing` 1,114 KiB, `web-customer` 1,403 KiB, `web-admin` 1,395 KiB. With
-adapter 1.20.10 and Next.js 15.5.31 it was 1,103, 1,504 and 1,454. Workers Free allows 3 MiB [S], so
+Compressed Worker size: `web-marketing` 1,114 KiB, `web-customer` 1,403 KiB, `web-admin` 1,396 KiB. With
+adapter 1.20.10 and Next.js 15.5.31 it was 1,103, 1,505 and 1,455. Workers Free allows 3 MiB [S], so
 `WORKERS_PLAN=free`, and the workflow refuses a larger Worker before uploading it. `next/image` is
 served unoptimised: without an `IMAGES` binding the adapter returns the original file, which for a
 28 px logo is what we want.
 
 The Worker builds a page anew for every view, also a page that was finished when the site was built
-(`x-nextjs-cache: MISS`), as it did with Next.js 15 and in about the same time. The adapter can hand out
-the finished pages instead (`static-assets-incremental-cache`). ADR-0076 has the figures and says why
-that is a decision of its own.
+(`x-nextjs-cache: MISS`), as it did with Next.js 15 and in about the same time. It does the same for every
+request a page makes for its links, and Next.js 16 makes about twice as many, so one visit costs about twice
+the processor time. The adapter can hand out the finished pages instead (`static-assets-incremental-cache`).
+ADR-0076 has the figures and says why that is a decision of its own.
 
 ## Trying a build without deploying
 

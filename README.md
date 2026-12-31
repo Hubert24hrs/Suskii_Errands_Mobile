@@ -48,6 +48,11 @@ and so on) because `web-admin` unscoped collides with a package flagged maliciou
 registry (MAL-2025-38963). `npm audit` reports 0 vulnerabilities; `frontend-ci` builds all three
 on every push.
 
+`npm run dev` starts a site on your own computer. Open it at `localhost` or `127.0.0.1`. On another
+device in your network the page comes but does not react, because Next.js 16 refuses that device the
+connection to the development server, for safety. While you need it, add the address of your computer
+to `allowedDevOrigins` in the site's `next.config.ts`, and do not commit it.
+
 The three sites run on Next.js 16 and are built with webpack (`--webpack`, ADR-0076). Two rules for
 them stand in the root `package.json`:
 

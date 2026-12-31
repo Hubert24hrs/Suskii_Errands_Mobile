@@ -8198,12 +8198,16 @@ What to know when working on the websites:
   it lets Safari up to 14.0 read the pages. `tests/web-smoke/smoke.spec.ts` checks both.
 - **`next-env.d.ts` is no longer in git.** `next dev` and `next build` write it, each with a text of its own. A type
   check before the first build works without it.
-- **A new version of `next`** needs the steps in `README.md` (*Web apps*), because npm leaves `next` out of the lock file
+- **A new version of `next`** needs the steps in `README.md` (*The web apps*), because npm leaves `next` out of the lock file
   when it resolves it together with the `postcss` override. The Cloudflare adapter in `web-deploy.yaml` has to know the
   version too; `infra/web/README.md` says how to start a site as a Worker before it goes out.
 - **The invitation page is opened twice in one test again.** The two tests had been split because of React error #418,
-  which version 16 no longer has: 0 of 5,924 repeated openings, against 351 of 4,000 with version 15.
+  which version 16 no longer has: 0 of 9,856 repeated openings, against 351 of 4,000 with version 15.
 - **A first visit loads about 32 KB more of scripts, and a page asks the server more often for the pages behind its
-  links**: the home page of the customer website on a phone 19 times instead of 9. Both come with version 16.
-- Not done, on purpose: Turbopack, a linter (`next lint` is gone, and none of the sites had one), and the adapter's copy
-  of the finished pages, which would cut the Worker's time for a page to less than half.
+  links**: the home page of the customer website on a phone 19 times instead of 9. Both come with version 16. The Worker
+  builds the page anew for each of these requests, so one visit costs it about twice the processor time.
+- **`npm run dev` from a phone:** the page comes but does not react until the address of the computer stands in
+  `allowedDevOrigins`. `README.md` (*The web apps*) has the details. `localhost` and `127.0.0.1` work as before.
+- **To decide soon: the adapter's copy of the finished pages.** It would bring that time below what it was with version
+  15. It is not switched on, because it is a cache that was not there before. ADR-0076 has the figures.
+- Not done, on purpose: Turbopack, and a linter (`next lint` is gone, and none of the sites had one).

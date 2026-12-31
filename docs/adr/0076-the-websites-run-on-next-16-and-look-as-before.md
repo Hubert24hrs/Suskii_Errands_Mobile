@@ -6,7 +6,7 @@
 | Date | 2026-12-30 |
 | Deciders | Owner (2026-10-25: go live with Next.js 15, upgrade after); Claude Code for how |
 | Unblocked by | A version of the Cloudflare adapter that knows Next.js 16.5 (1.20.20 and newer) |
-| Related | `README.md` (*Web apps*), `infra/web/README.md`, `.github/workflows/web-deploy.yaml`, `tests/web-smoke/`, risk R-38 |
+| Related | `README.md` (*The web apps*), `infra/web/README.md`, `.github/workflows/web-deploy.yaml`, `tests/web-smoke/`, risk R-38 |
 
 ## Context
 
@@ -44,6 +44,7 @@ notice.
    | Lets a browser keep a picture for four hours without asking | `images.minimumCacheTTL: 60`, the minute of version 15. It counts under `next start`; the live sites send the original file either way |
    | `next dev` writes an `AGENTS.md` into the site's folder, and a build started by a coding agent stops to offer an upgrade | `agentRules: false` and `experimental.agentUpgrade: false` |
    | `next dev` and `next build` write different texts into `next-env.d.ts` | The file is no longer in git |
+   | A page of `next dev` comes and does not react, unless it is opened at `localhost` | `allowedDevOrigins` for `127.0.0.1`, the same computer. Other devices stay refused, for safety; `README.md` (*The web apps*) says how to let one in |
 
 4. **Nothing that is new in version 16 is used**: no Cache Components, no `proxy.ts`, no React Compiler,
    and no cache that was not there before.
@@ -60,16 +61,16 @@ machines, version 15.5.31 beside 16.5.3:
 
 | | Next.js 15.5.31 | Next.js 16.5.3 |
 |---|---|---|
-| The whole browser run (`tests/web-smoke`) | 530 passed | 528 passed; two tests are one again |
-| The same run against the three sites as Workers | 528 of 530 passed; the two others met #418 | 528 passed |
+| The whole browser run (`tests/web-smoke`) | 530 passed | 544 passed. Each test runs on two screens; two tests are one again, and eight are new |
+| The same run against the three sites as Workers | 528 of 530 passed; the two others met #418 | 544 passed |
 | The staff console and the customer website against a real backend (`tests/web-admin-e2e`, `tests/web-customer-e2e`) | 11 and 20 passed | 11 and 20 passed |
-| Error #418, invitation page opened again and again, `next start` | 75 of 2,000 | 0 of 3,954 |
-| The same on a Worker, as the live sites run | 276 of 2,000, and 44 of 1,000 first openings | 0 of 1,970, and 0 of 1,000 |
-| 432 pictures: 108 pages of the three sites, light and dark, 1280 and 390 wide | | 430 the same to the last pixel. In two, 20 and 33 pixels at the corners of one card differ by 1 of 255, as that page also does between two passes of version 15 |
+| Error #418, invitation page opened again and again, `next start` | 75 of 2,000 | 0 of 5,920 |
+| The same on a Worker, as the live sites run | 276 of 2,000, and 44 of 1,000 first openings | 0 of 3,936, and 0 of 2,000 |
+| 432 pictures: 108 pages of the three sites, light and dark, 1280 and 390 wide | | 430 the same to the last pixel, in each of two runs. In the two others, 7 to 33 pixels at the corner of a card differ by 1 of 255, as such corners also do between two passes of version 15 |
 | Their texts, titles, addresses and sizes; the CSS | | the same, the CSS to the byte |
-| Status and headers of 68 addresses on the Workers | | 63 the same. The five others: the two addresses under *Costs*, and three link requests without the value every browser sends |
-| Scripts of a first visit as sent: public home, customer home, staff sign-in | 125, 358, 304 KB | 157, 390, 336 KB |
-| Worker, compressed: public, customer, staff | 1,103, 1,504, 1,454 KiB | 1,114, 1,403, 1,395 KiB |
+| Status and headers of 83 addresses on the Workers, each one of the sitemap among them | | 78 the same. The five others: the two addresses under *Costs*, and three link requests without the value every browser sends |
+| Scripts of a first visit as sent: public home, customer home, staff sign-in | 125, 358, 304 KB | 158, 390, 336 KB |
+| Worker, compressed: public, customer, staff | 1,103, 1,505, 1,455 KiB | 1,114, 1,403, 1,396 KiB |
 | Processor time for a page on a Worker | 21 to 28 ms | 21 to 24 ms |
 | 31 older browsers, each site opened and used (Chromium 64 to 115, Firefox 78 to 115, WebKit 13 to 17) | | every site works in the same ones as before |
 | 60 links followed on a weak network: lines that break, answers that come late, are cut off or are an error page | | 58 end on the same page as with version 15. What is loaded ahead is cut off: version 15 ends on the error page, version 16 arrives. It is lost, and the answer to the click is cut off as well: the other way round |
@@ -90,6 +91,11 @@ their data is written for browsers of that age. All of this was the same with ve
   website's home page on a phone asks 19 times instead of 9 and gets 268 KB instead of 241 KB; without the
   setting of decision 3 it would be 20 times and 282 KB. On Cloudflare each of them is a request to the
   Worker, and the free plan counts those.
+- **One visit costs the Worker about twice the processor time.** It builds the page anew for each of these
+  requests, also for the short list, so each costs as much as the page itself. The customer website's home
+  page on a phone: 458 ms instead of 226, with all it loads ahead. The public home page on a desktop: 174
+  instead of 77. With the adapter's copy of the finished pages (*Alternatives considered*) it would be 142
+  and 63, less than with version 15.
 - Two addresses answer differently. `/PCM` in capitals leads to `/en` like `/pcm`, instead of to the page
   for a wrong address. A picture 16 pixels wide is refused by `/_next/image`; no page asks for one.
 - **After a way back to version 15** a tab that was opened on version 16 has the same trouble with Back as in
@@ -97,8 +103,9 @@ their data is written for browsers of that age. All of this was the same with ve
 - The sentences for screen readers and the empty title are known to Next.js (vercel/next.js#102582). The
   setting of decision 3 may go when that is repaired.
 
-**Follow-on work:** the live sites change to version 16 with the next `web-deploy` and stay on 15 until
-then. For a day after it, look at the figures of the three Workers.
+**Follow-on work:** decide about the copy of the finished pages. The live sites change to version 16 with
+the next `web-deploy` and stay on 15 until then. For a day after it, look at the figures of the three
+Workers: errors, processor time and requests.
 
 ## Alternatives considered
 
@@ -107,7 +114,7 @@ then. For a day after it, look at the figures of the three Workers.
 | Stay on 15.5 | No security releases after 31 January 2027, and the fault in React stays |
 | Version 16 as it comes | Older phones get scripts they cannot read, and a title is empty for a moment on a move by click |
 | Turbopack in the same step | Two large changes in one proof. If something looked different, nobody could say which of them it was |
-| The adapter's read-only copy of the finished pages (`static-assets-incremental-cache`) | Tried, and it is good: the whole browser run passes, and a page takes 8 to 11 ms of processor time instead of 21 to 24, with the same security headers. But it is a cache that was not there before, and the year in the footer and the dates in the sitemap would be those of the build. It deserves a decision of its own |
+| The adapter's read-only copy of the finished pages (`static-assets-incremental-cache`) | Tried, and it is good: the whole browser run passes, and a page takes 8 to 11 ms of processor time instead of 21 to 24, with the same security headers. But it is a cache that was not there before, and the year in the footer and the dates in the sitemap would be those of the build. It deserves a decision of its own, and soon, because version 16 asks the Worker for more |
 
 ## Revisit when
 
