@@ -1,0 +1,355 @@
+-- Tag along (migration 20261230220300, ADR-0071): how one ends when somebody has not said so
+-- themselves. A suspension, a refusal, a deleted profile or account, another country, the end of a
+-- match, a start or an end that has passed while a page was open, and the clean-up weeks later. Each
+-- time: whoever was counting on it is told, nobody is told why, and the place is gone.
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
+SET LOCAL search_path = extensions, public;
+SELECT plan(69);
+
+INSERT INTO auth.users (id, phone)
+SELECT ('c84' || to_char(n, 'FM00000') || '-0000-4000-8000-184184184184')::uuid, '23480001840' || to_char(n, 'FM00')
+FROM generate_series(1, 21) n;
+UPDATE public.profiles SET country_code = 'NG'
+WHERE user_id::text LIKE 'c84%-184184184184';
+UPDATE public.feature_flags SET enabled = true
+WHERE key IN ('meet.v5', 'meet.discovery', 'meet.nearby', 'meet.chat', 'meet.photo_verification', 'meet.tag_along')
+  AND country_code IS NULL;
+-- The checklist of the paid plans is not what this file tests.
+ALTER TABLE public.feature_flags DISABLE TRIGGER feature_flags_meet_readiness;
+INSERT INTO public.feature_flags (key, country_code, enabled, rollout_pct, client_visible, payload)
+VALUES ('meet.vip', NULL, true, 100, true, '{}')
+ON CONFLICT (key, country_code) DO UPDATE SET enabled = true, rollout_pct = 100, payload = '{}';
+INSERT INTO private.meet_testers (user_id)
+SELECT id FROM auth.users WHERE id::text LIKE 'c84%-184184184184';
+-- And the daily numbers are 182's.
+UPDATE public.remote_config SET value = value || '{"per_day": 50, "max_open": 20, "asks_per_day": 100}'
+WHERE key = 'meet.tag_along' AND country_code IS NULL;
+
+CREATE TEMP TABLE ids (name text PRIMARY KEY, id uuid, user_id uuid);
+CREATE TEMP TABLE got (name text PRIMARY KEY, val jsonb);
+CREATE TEMP SEQUENCE keys;
+CREATE FUNCTION pg_temp.id(p_name text) RETURNS uuid LANGUAGE sql AS $fn$
+  SELECT id FROM ids WHERE name = p_name;
+$fn$;
+CREATE FUNCTION pg_temp.uid(p_name text) RETURNS uuid LANGUAGE sql AS $fn$
+  SELECT user_id FROM ids WHERE name = p_name;
+$fn$;
+CREATE FUNCTION pg_temp.member(p_name text, p_n integer) RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_user    uuid := ('c84' || to_char(p_n, 'FM00000') || '-0000-4000-8000-184184184184')::uuid;
+  v_profile uuid;
+  v_photo   uuid := gen_random_uuid();
+  v_cell    text := extensions.ST_GeoHash(extensions.ST_SetSRID(extensions.ST_MakePoint(3.42, 6.43), 4326), 5);
+BEGIN
+  INSERT INTO public.meet_eligibility (user_id, status, birth_date, guidelines_version)
+  VALUES (v_user, 'eligible', '1994-02-02', 1);
+  INSERT INTO public.meet_profiles (user_id, country_code, first_name, gender, area_geohash, area_point,
+                                    area_set_at, area_city_code, last_active_on, photo_verified_at)
+  VALUES (v_user, 'NG', initcap(p_name), 'woman', v_cell,
+          extensions.ST_SetSRID(extensions.ST_PointFromGeoHash(v_cell), 4326)::extensions.geography,
+          now() - interval '1 day', 'lagos', private.meet_local_today(v_user), now())
+  RETURNING id INTO v_profile;
+  INSERT INTO public.meet_photos (id, profile_id, position, media_path, thumb_path, sha256, width,
+                                  height, mime, status)
+  VALUES (v_photo, v_profile, 0, v_profile || '/p/' || v_photo || '.jpg',
+          v_profile || '/pt/' || v_photo || '.jpg', sha256(convert_to(p_name, 'UTF8')), 1080, 1350,
+          'image/jpeg', 'approved');
+  PERFORM private.meet_refresh_profile(v_profile);
+  INSERT INTO public.meet_subscriptions (user_id, entitlement, gives_access) VALUES (v_user, 'premium', true);
+  INSERT INTO ids VALUES (p_name, v_profile, v_user);
+END $fn$;
+-- What a call answers when p_name makes it, without the app: its result, or the error and its detail.
+CREATE FUNCTION pg_temp.says(p_name text, p_sql text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_sql text := replace(p_sql, '$key', quote_literal('key-184-' || lpad(nextval('keys')::text, 12, '0')));
+  v_state text; v_msg text; v_detail text; v_out text;
+BEGIN
+  PERFORM set_config('request.jwt.claims', jsonb_build_object(
+    'sub', pg_temp.uid(p_name), 'role', 'authenticated', 'aal', 'aal2', 'amr', jsonb_build_array(
+      jsonb_build_object('method', 'totp', 'timestamp', extract(epoch FROM now())::bigint)))::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN
+    EXECUTE v_sql INTO v_out;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_detail = PG_EXCEPTION_DETAIL;
+    v_out := btrim(v_state || ' ' || v_msg || ' ' || coalesce(v_detail, ''));
+  END;
+  PERFORM set_config('role', 'none', true);
+  RETURN coalesce(nullif(v_out, ''), 'nothing');
+END $fn$;
+-- Half past six in the evening in Lagos, so many days from now.
+CREATE FUNCTION pg_temp.evening(p_days integer) RETURNS timestamptz LANGUAGE sql AS $fn$
+  SELECT (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') + make_interval(days => p_days)
+          + interval '18 hours 30 minutes') AT TIME ZONE 'Africa/Lagos';
+$fn$;
+CREATE FUNCTION pg_temp.create_post(p_author text, p_note text, p_place text DEFAULT 'Freedom Park, Hospital Road')
+RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.says(p_author, format('SELECT public.meet_create_tag_along($key, %L, %L, 6.4487, 3.3963, %L, %L, %L)',
+    'cinema', p_place, pg_temp.evening(3), pg_temp.evening(3) + interval '3 hours', p_note));
+$fn$;
+-- A post, and somebody who asks to come along, by name.
+CREATE FUNCTION pg_temp.post(p_name text, p_author text, p_note text DEFAULT 'Live music in the park.')
+RETURNS void LANGUAGE sql AS $fn$
+  INSERT INTO ids SELECT p_name, (pg_temp.create_post(p_author, p_note)::jsonb ->> 'tag_along_id')::uuid;
+$fn$;
+CREATE FUNCTION pg_temp.ask(p_name text, p_post text, p_note text DEFAULT NULL) RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.says(p_name, format('SELECT public.meet_ask_tag_along($key, %L, %L)', pg_temp.id(p_post), p_note));
+$fn$;
+CREATE FUNCTION pg_temp.asks(p_name text, p_post text, p_note text DEFAULT NULL) RETURNS void LANGUAGE sql AS $fn$
+  INSERT INTO ids SELECT p_name || ' ' || p_post, (pg_temp.ask(p_name, p_post, p_note)::jsonb ->> 'request_id')::uuid;
+$fn$;
+CREATE FUNCTION pg_temp.answers(p_author text, p_request text, p_yes boolean) RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.says(p_author, format('SELECT public.meet_respond_tag_along_request($key, %L, %L)', pg_temp.id(p_request), p_yes));
+$fn$;
+CREATE FUNCTION pg_temp.reads(p_name text, p_post text) RETURNS jsonb LANGUAGE sql AS $fn$
+  SELECT CASE WHEN x.a LIKE '{%' THEN x.a::jsonb ELSE to_jsonb(x.a) END
+  FROM (SELECT pg_temp.says(p_name, format('SELECT public.meet_get_tag_along(%L)', pg_temp.id(p_post))) AS a) x;
+$fn$;
+CREATE FUNCTION pg_temp.listed(p_name text) RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT array_agg(i.name ORDER BY i.name) FROM ids i WHERE i.id::text IN (
+    SELECT l ->> 'tag_along_id' FROM jsonb_array_elements(coalesce(nullif(pg_temp.says(p_name,
+      'SELECT jsonb_agg(l) FROM public.meet_tag_alongs(50) l'), 'nothing'), '[]')::jsonb) l);
+$fn$;
+CREATE FUNCTION pg_temp.notices(p_name text) RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT array_agg(replace(replace(n.title_key || CASE WHEN n.title_key LIKE '%review%' THEN ' ' || split_part(n.body_key, '.', 4) ELSE '' END,
+                           'notification.meet.', ''), '.title', '') ORDER BY n.id)
+  FROM public.notifications n WHERE n.user_id = pg_temp.uid(p_name);
+$fn$;
+
+SELECT pg_temp.member(m.name, m.n::integer)
+FROM unnest(ARRAY['ada', 'bola', 'chi', 'dayo', 'efe', 'femi', 'gozi', 'hassan', 'ike', 'joy', 'kemi', 'lara', 'musa', 'ngozi'])
+     WITH ORDINALITY m (name, n);
+INSERT INTO ids VALUES ('staff', NULL, 'c8400021-0000-4000-8000-184184184184');
+INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
+  (pg_temp.uid('staff'), ARRAY['super_admin']::public.admin_role[], NULL);
+
+-- What somebody reads of a post: their part in it, its state, their request, the place, the person.
+CREATE FUNCTION pg_temp.page(p_name text, p_post text) RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT CASE WHEN jsonb_typeof(v) = 'string' THEN ARRAY[v #>> '{}']
+              ELSE ARRAY[v ->> 'role', v ->> 'status', v #>> '{my_request,status}', v #>> '{place,name}', v #>> '{person,first_name}'] END
+  FROM pg_temp.reads(p_name, p_post) v;
+$fn$;
+CREATE FUNCTION pg_temp.states(p_post text) RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT ARRAY[(SELECT p.status FROM public.meet_tag_alongs p WHERE p.id = pg_temp.id(p_post))]
+      || (SELECT array_agg(split_part(i.name, ' ', 1) || ' ' || r.status ORDER BY i.name)
+          FROM public.meet_tag_along_requests r JOIN ids i ON i.id = r.id WHERE r.tag_along_id = pg_temp.id(p_post));
+$fn$;
+-- Two posts of one person, one of them with somebody coming, and the two they wanted to go to
+-- themselves: every ending below meets all four.
+CREATE FUNCTION pg_temp.plans(p_who text, p_of text, p_a text, p_b text) RETURNS void LANGUAGE plpgsql AS $fn$
+BEGIN
+  DELETE FROM public.notifications;
+  PERFORM pg_temp.post(p_who || ' open', p_who), pg_temp.post(p_who || ' filled', p_who),
+          pg_temp.post(p_of || ' asked', p_of), pg_temp.post(p_of || ' going', p_of);
+  PERFORM pg_temp.asks(p_a, p_who || ' open'), pg_temp.asks(p_b, p_who || ' filled'),
+          pg_temp.asks(p_who, p_of || ' asked'), pg_temp.asks(p_who, p_of || ' going');
+  PERFORM pg_temp.answers(p_who, p_b || ' ' || p_who || ' filled', true), pg_temp.answers(p_of, p_who || ' ' || p_of || ' going', true);
+END $fn$;
+CREATE FUNCTION pg_temp.news(p_name text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT string_agg(n, ' ') FROM unnest(pg_temp.notices(p_name)) n WHERE n IN ('tag_along.left', 'tag_along.called_off');
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- A suspension.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.plans('ada', 'bola', 'chi', 'dayo');
+SELECT is(ARRAY[pg_temp.states('ada open'), pg_temp.states('ada filled'), pg_temp.states('bola asked'), pg_temp.states('bola going')]::text,
+  ARRAY[ARRAY['open', 'chi pending'], ARRAY['filled', 'dayo accepted'], ARRAY['open', 'ada pending'], ARRAY['filled', 'ada accepted']]::text,
+  'four plans: two of their own, two of somebody else');
+SELECT is(pg_temp.page('dayo', 'ada filled'), ARRAY['companion', 'filled', 'accepted', 'Freedom Park, Hospital Road', 'Ada'], 'somebody is on the way');
+SELECT matches(pg_temp.says('staff', format($$SELECT public.admin_meet_suspend($key, %L, now() + interval '7 days', 'harassment', NULL)$$, pg_temp.uid('ada'))),
+  'suspension_id', 'staff suspend the person');
+SELECT is(ARRAY[pg_temp.states('ada open'), pg_temp.states('ada filled'), pg_temp.states('bola asked'), pg_temp.states('bola going')]::text,
+  ARRAY[ARRAY['cancelled', 'chi called_off'], ARRAY['cancelled', 'dayo called_off'], ARRAY['open', 'ada withdrawn'], ARRAY['open', 'ada withdrawn']]::text,
+  'their posts are called off, and they go nowhere themselves');
+SELECT is(ARRAY[pg_temp.news('chi'), pg_temp.news('dayo'), pg_temp.news('bola')], ARRAY['tag_along.called_off', 'tag_along.called_off', 'tag_along.left'],
+  'whoever asked or was counting on them is told once');
+SELECT is(pg_temp.page('dayo', 'ada filled'), ARRAY['asked', 'closed', 'called_off', NULL, NULL], 'the place is gone, and so is the person');
+SELECT is(ARRAY[pg_temp.page('bola', 'bola going')::text, pg_temp.listed('chi')::text],
+  ARRAY['{author,open,NULL,"Freedom Park, Hospital Road",NULL}', '{"bola asked","bola going"}'], 'the posts of others are open again');
+SELECT is((SELECT ARRAY[c.status, c.closed_reason] FROM public.meet_conversations c JOIN public.meet_tag_along_requests r ON r.conversation_id = c.id
+           WHERE r.id = pg_temp.id('dayo ada filled')), ARRAY['closed', 'moderation'], 'the chat ends as it always did');
+UPDATE public.meet_suspensions SET ends_at = ends_at + interval '7 days' WHERE user_id = pg_temp.uid('ada');
+SELECT is(ARRAY[pg_temp.news('chi'), pg_temp.news('dayo'), pg_temp.news('bola')], ARRAY['tag_along.called_off', 'tag_along.called_off', 'tag_along.left'],
+  'a longer suspension tells nobody again');
+SELECT is(ARRAY[pg_temp.says('ada', format('SELECT public.meet_cancel_tag_along($key, %L)', pg_temp.id('ada open'))),
+                pg_temp.says('ada', format('SELECT public.meet_withdraw_tag_along_request($key, %L)', pg_temp.id('ada bola going')))],
+  ARRAY[jsonb_build_object('status', 'cancelled', 'tag_along_id', pg_temp.id('ada open'))::text,
+        jsonb_build_object('status', 'withdrawn', 'request_id', pg_temp.id('ada bola going'))::text], 'what they had is over for them too');
+
+-- ---------------------------------------------------------------------------
+-- A birth date that turns out to be under 18.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.plans('chi', 'dayo', 'efe', 'femi');
+SELECT matches(pg_temp.says('staff', format($$SELECT public.admin_meet_correct_birth_date($key, %L, %L, 'A document')$$, pg_temp.uid('chi'), current_date - 6000)),
+  'refused_minor', 'staff correct a birth date');
+SELECT is(ARRAY[pg_temp.states('chi open'), pg_temp.states('chi filled'), pg_temp.states('dayo asked'), pg_temp.states('dayo going')]::text,
+  ARRAY[ARRAY['cancelled', 'efe called_off'], ARRAY['cancelled', 'femi called_off'], ARRAY['open', 'chi withdrawn'], ARRAY['open', 'chi withdrawn']]::text,
+  'all four plans end');
+SELECT is(ARRAY[pg_temp.news('efe'), pg_temp.news('femi'), pg_temp.news('dayo')], ARRAY['tag_along.called_off', 'tag_along.called_off', 'tag_along.left'],
+  'and the others are told');
+SELECT is(pg_temp.page('femi', 'chi filled'), ARRAY['asked', 'closed', 'called_off', NULL, NULL], 'the place is gone');
+
+-- ---------------------------------------------------------------------------
+-- A Meet profile that is deleted: people are told first, then everything about it is erased.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.plans('efe', 'femi', 'gozi', 'hassan');
+SELECT is(pg_temp.says('efe', 'SELECT public.meet_delete_profile($key)'), 'nothing', 'somebody deletes their profile');
+SELECT is(ARRAY[(SELECT count(*) FROM public.meet_tag_alongs p WHERE p.id IN (pg_temp.id('efe open'), pg_temp.id('efe filled'))),
+                (SELECT count(*) FROM public.meet_tag_along_requests r WHERE r.id IN (pg_temp.id('gozi efe open'), pg_temp.id('hassan efe filled'),
+                   pg_temp.id('efe femi asked'), pg_temp.id('efe femi going')))], ARRAY[0, 0]::bigint[], 'nothing is left of their posts and requests');
+SELECT is(ARRAY[pg_temp.news('gozi'), pg_temp.news('hassan'), pg_temp.news('femi')], ARRAY['tag_along.called_off', 'tag_along.called_off', 'tag_along.left'],
+  'and the others were told');
+SELECT is(ARRAY[pg_temp.page('hassan', 'efe filled')::text, pg_temp.states('femi going')::text, pg_temp.states('femi asked')::text],
+  ARRAY['{"P0001 ERR_MEET_TAG_ALONG_NOT_FOUND"}', '{open}', '{open}'], 'the notice leads to a page that says it is gone, and a place is free again');
+SELECT is(pg_temp.page('femi', 'femi going'), ARRAY['author', 'open', NULL, 'Freedom Park, Hospital Road', NULL], 'whoever was left alone keeps their post');
+
+-- ---------------------------------------------------------------------------
+-- An account that is to be deleted: on the day they ask, not a month later.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.plans('gozi', 'hassan', 'ike', 'joy');
+SELECT matches(pg_temp.says('gozi', 'SELECT public.request_account_deletion($key)'), '^2', 'somebody asks for their account to be deleted');
+SELECT is(ARRAY[pg_temp.states('gozi open'), pg_temp.states('gozi filled'), pg_temp.states('hassan asked'), pg_temp.states('hassan going')]::text,
+  ARRAY[ARRAY['cancelled', 'ike called_off'], ARRAY['cancelled', 'joy called_off'], ARRAY['open', 'gozi withdrawn'], ARRAY['open', 'gozi withdrawn']]::text,
+  'all four plans end on that day');
+SELECT is(ARRAY[pg_temp.news('ike'), pg_temp.news('joy'), pg_temp.news('hassan')], ARRAY['tag_along.called_off', 'tag_along.called_off', 'tag_along.left'],
+  'and the others are told');
+DELETE FROM public.notifications;
+SELECT lives_ok(format('SELECT private.meet_erase_account(%L)', pg_temp.uid('gozi')), 'and when the month is over');
+SELECT is(ARRAY[(SELECT count(*) FROM public.meet_tag_alongs p WHERE p.id IN (pg_temp.id('gozi open'), pg_temp.id('gozi filled'))),
+                (SELECT count(*) FROM public.notifications)], ARRAY[0, 0]::bigint[], 'the rest is erased, without another notice');
+
+-- ---------------------------------------------------------------------------
+-- Another country.
+-- ---------------------------------------------------------------------------
+UPDATE public.countries SET status = 'live' WHERE code IN ('NG', 'GH');
+SELECT pg_temp.plans('hassan', 'ike', 'joy', 'kemi');
+SELECT is(pg_temp.says('hassan', $$SELECT public.change_my_country($key, 'NG')$$), '{"changed": false, "country_code": "NG"}', 'the country they are in');
+SELECT is(pg_temp.states('hassan filled'), ARRAY['filled', 'kemi accepted'], 'ends nothing');
+SELECT is(pg_temp.says('hassan', $$SELECT public.change_my_country($key, 'GH')$$), '{"changed": true, "country_code": "GH"}', 'another one');
+SELECT is(ARRAY[pg_temp.states('hassan open'), pg_temp.states('hassan filled'), pg_temp.states('ike asked'), pg_temp.states('ike going')]::text,
+  ARRAY[ARRAY['cancelled', 'joy called_off'], ARRAY['cancelled', 'kemi called_off'], ARRAY['open', 'hassan withdrawn'], ARRAY['open', 'hassan withdrawn']]::text,
+  'ends all four');
+SELECT is(ARRAY[pg_temp.news('joy'), pg_temp.news('kemi'), pg_temp.news('ike')], ARRAY['tag_along.called_off', 'tag_along.called_off', 'tag_along.left'],
+  'and the others are told');
+
+-- ---------------------------------------------------------------------------
+-- The end of the match that a yes made, by either of the two.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.unmatches(p_who text, p_other text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.says(p_who, format('SELECT public.meet_unmatch($key, %L)', (SELECT m.id FROM public.meet_matches m
+    WHERE m.profile_low = least(pg_temp.id(p_who), pg_temp.id(p_other)) AND m.profile_high = greatest(pg_temp.id(p_who), pg_temp.id(p_other))
+    ORDER BY m.matched_at DESC, m.id LIMIT 1)));
+$fn$;
+SELECT pg_temp.plans('ike', 'joy', 'kemi', 'lara');
+SELECT is(pg_temp.unmatches('ike', 'lara'), 'nothing', 'an author ends the match with the person who was coming');
+SELECT is(ARRAY[pg_temp.states('ike filled')::text, pg_temp.news('lara'), pg_temp.page('lara', 'ike filled')::text],
+  ARRAY['{open,"lara called_off"}', 'tag_along.called_off', '{asked,closed,called_off,NULL,NULL}'], 'who is told that it is off, and loses the place');
+SELECT is(pg_temp.unmatches('ike', 'joy'), 'nothing', 'and the match with the person they were going with');
+SELECT is(ARRAY[pg_temp.states('joy going')::text, pg_temp.news('joy'), pg_temp.page('ike', 'joy going')::text],
+  ARRAY['{open,"ike withdrawn"}', 'tag_along.left', '{asked,closed,withdrawn,NULL,NULL}'], 'who is told that they are not coming');
+SELECT is(pg_temp.states('joy asked'), ARRAY['open', 'ike withdrawn'], 'a request that was waiting between the two goes with it');
+SELECT is(ARRAY[pg_temp.states('ike open')::text, coalesce(pg_temp.news('kemi'), 'no news')], ARRAY['{open,"kemi pending"}', 'no news'], 'other people''s requests do not');
+SELECT is(ARRAY[coalesce(pg_temp.listed('lara') && ARRAY['ike open', 'ike filled'], false), coalesce(pg_temp.listed('ike') && ARRAY['joy asked', 'joy going'], false)],
+  ARRAY[false, false], 'they do not meet each other here again');
+SELECT is(pg_temp.unmatches('ike', 'lara'), 'P0001 ERR_MEET_MATCH_NOT_FOUND', 'a match ends once');
+
+-- ---------------------------------------------------------------------------
+-- A profile that is taken out of Meet and kept.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.plans('joy', 'kemi', 'lara', 'musa');
+UPDATE public.meet_profiles SET status = 'removed' WHERE id = pg_temp.id('joy');
+SELECT is(ARRAY[pg_temp.states('joy open'), pg_temp.states('joy filled'), pg_temp.states('kemi asked'), pg_temp.states('kemi going')]::text,
+  ARRAY[ARRAY['cancelled', 'lara called_off'], ARRAY['cancelled', 'musa called_off'], ARRAY['open', 'joy withdrawn'], ARRAY['open', 'joy withdrawn']]::text,
+  'a removed profile ends all four plans');
+
+-- ---------------------------------------------------------------------------
+-- What nobody has to end: a pause, a tick that is taken back and a hold hide somebody until it is
+-- over. The person who is coming keeps what they know, unless Meet holds the author.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.plans('kemi', 'lara', 'musa', 'ngozi');
+CREATE FUNCTION pg_temp.around() RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT ARRAY[CASE WHEN 'kemi open' = ANY (pg_temp.listed('ngozi')) THEN 'listed' ELSE 'not listed' END,
+               'musa ' || (pg_temp.page('musa', 'kemi open'))[2] || ' ' || coalesce((pg_temp.page('musa', 'kemi open'))[5], 'nobody'),
+               'ngozi ' || (pg_temp.page('ngozi', 'kemi filled'))[3] || ' ' || coalesce((pg_temp.page('ngozi', 'kemi filled'))[4], 'no place'),
+               'lara ' || jsonb_array_length(pg_temp.reads('lara', 'lara asked') -> 'requests'),
+               coalesce(pg_temp.reads('kemi', 'kemi open') ->> 'hidden_because', 'shown')];
+$fn$;
+SELECT is(pg_temp.around(), ARRAY['listed', 'musa open Kemi', 'ngozi accepted Freedom Park, Hospital Road', 'lara 1', 'shown'], 'as long as they take part');
+UPDATE public.meet_profiles SET paused_at = now() WHERE id = pg_temp.id('kemi');
+SELECT is(pg_temp.around(), ARRAY['not listed', 'musa open nobody', 'ngozi accepted Freedom Park, Hospital Road', 'lara 0', 'paused'], 'paused');
+UPDATE public.meet_profiles SET paused_at = NULL, photo_verified_at = NULL WHERE id = pg_temp.id('kemi');
+SELECT is(pg_temp.around(), ARRAY['not listed', 'musa open nobody', 'ngozi accepted Freedom Park, Hospital Road', 'lara 0', 'verification'], 'without the tick');
+SELECT is(ARRAY[pg_temp.answers('lara', 'kemi lara asked', true), pg_temp.answers('kemi', 'musa kemi open', true)],
+  ARRAY['P0001 ERR_MEET_TAG_ALONG_CLOSED', 'P0001 ERR_MEET_VERIFICATION_REQUIRED'], 'nobody accepts them, and they accept nobody');
+SELECT is(pg_temp.reads('kemi', 'lara going') #>> '{place,name}', 'Freedom Park, Hospital Road', 'where they are expected they still are');
+UPDATE public.meet_profiles SET photo_verified_at = now(), hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('kemi');
+SELECT is(pg_temp.around(), ARRAY['not listed', 'musa closed nobody', 'ngozi called_off no place', 'lara 0', 'shown'], 'held after reports, which they are not told');
+UPDATE public.meet_profiles SET hold_reason = NULL, hold_at = NULL WHERE id = pg_temp.id('kemi');
+SELECT is(pg_temp.around(), ARRAY['listed', 'musa open Kemi', 'ngozi accepted Freedom Park, Hospital Road', 'lara 1', 'shown'], 'and all of it comes back by itself');
+SELECT is(ARRAY[pg_temp.news('musa'), pg_temp.news('ngozi'), pg_temp.news('lara')], ARRAY[NULL, NULL, NULL]::text[], 'without a notice to anybody');
+
+-- ---------------------------------------------------------------------------
+-- A start or an end that has passed while somebody had the page open.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.plans('musa', 'ngozi', 'lara', 'kemi');
+UPDATE public.meet_tag_alongs SET starts_at = now() - interval '1 minute' WHERE profile_id IN (pg_temp.id('musa'), pg_temp.id('ngozi'));
+SELECT ok(NOT coalesce(pg_temp.listed('lara') || pg_temp.listed('kemi') && ARRAY['musa open', 'ngozi asked'], false), 'what has begun is not in the list');
+SELECT is(ARRAY[pg_temp.ask('kemi', 'musa open'), pg_temp.answers('musa', 'lara musa open', true), pg_temp.answers('musa', 'lara musa open', false)],
+  ARRAY['P0001 ERR_MEET_TAG_ALONG_CLOSED', 'P0001 ERR_MEET_TAG_ALONG_CLOSED',
+        jsonb_build_object('status', 'declined', 'request_id', pg_temp.id('lara musa open'), 'conversation_id', NULL)::text],
+  'a tap that comes too late asks nobody and accepts nobody, and a no is always taken');
+SELECT is(ARRAY[pg_temp.page('musa', 'musa open')::text, pg_temp.page('lara', 'musa open')::text, pg_temp.page('kemi', 'musa filled')::text],
+  ARRAY['{author,ended,NULL,"Freedom Park, Hospital Road",NULL}', '{asked,closed,closed,NULL,NULL}', '{companion,filled,accepted,"Freedom Park, Hospital Road",Musa}'],
+  'one that nobody joined is over, and the other is happening');
+SELECT is(pg_temp.says('musa', format('SELECT public.meet_cancel_tag_along($key, %L)', pg_temp.id('musa open')))::jsonb ->> 'status', 'ended', 'there is nothing to call off');
+SELECT is(pg_temp.says('kemi', format('SELECT public.meet_withdraw_tag_along_request($key, %L)', pg_temp.id('kemi musa filled')))::jsonb ->> 'status', 'withdrawn',
+  'whoever is coming can still say that they are not');
+SELECT is(ARRAY[pg_temp.states('musa filled')::text, pg_temp.news('musa')], ARRAY['{ended,"kemi withdrawn"}', 'tag_along.left'], 'then it is over, and the author knows');
+
+SELECT pg_temp.plans('dayo', 'musa', 'lara', 'kemi');
+DELETE FROM public.notifications;
+UPDATE public.meet_tag_alongs SET starts_at = now() - interval '4 hours', ends_at = now() - interval '1 minute' WHERE id IN (pg_temp.id('dayo filled'), pg_temp.id('musa asked'));
+UPDATE public.meet_tag_alongs SET starts_at = now() - interval '1 minute' WHERE id = pg_temp.id('dayo open');
+SELECT is((private.meet_sweeps() ->> 'ended_tag_alongs')::integer, 4, 'the sweep closes these three and one from above');
+SELECT is(ARRAY[pg_temp.states('dayo open'), pg_temp.states('dayo filled'), pg_temp.states('musa asked'), pg_temp.states('ngozi going')]::text,
+  ARRAY[ARRAY['ended', 'lara expired'], ARRAY['ended', 'kemi accepted'], ARRAY['ended', 'dayo expired'], ARRAY['filled', 'musa accepted']]::text,
+  'requests nobody answered end with it, and an evening that goes on is left alone');
+SELECT is(ARRAY[pg_temp.page('kemi', 'dayo filled')::text, (SELECT count(*)::text FROM public.notifications)],
+  ARRAY['{companion,ended,accepted,"Freedom Park, Hospital Road",Dayo}', '0'], 'the two who went keep the page, and nobody gets a notice');
+SELECT is((private.meet_sweeps() ->> 'ended_tag_alongs')::integer, 0, 'a second sweep finds nothing');
+
+-- ---------------------------------------------------------------------------
+-- Weeks later.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.left_over() RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT array_agg(i.name ORDER BY i.name) FROM ids i JOIN public.meet_tag_alongs p ON p.id = i.id WHERE i.name IN ('dayo open', 'dayo filled', 'musa asked', 'musa going');
+$fn$;
+UPDATE public.meet_tag_alongs SET starts_at = now() - interval '29 days 5 hours', ends_at = now() - interval '29 days' WHERE id IN (pg_temp.id('dayo open'), pg_temp.id('dayo filled'), pg_temp.id('musa asked'));
+SELECT private.meet_daily_maintenance();
+SELECT is(pg_temp.left_over(), ARRAY['dayo filled', 'dayo open', 'musa asked', 'musa going'], 'four weeks later it is all there');
+SELECT matches(pg_temp.says('lara', format($$SELECT public.meet_report($key, 'meet_tag_along', %L, 'offline_safety', 'He was drunk', false)$$, pg_temp.id('dayo open'))), 'report_id', 'somebody reports a post');
+SELECT matches(pg_temp.says('dayo', format($$SELECT public.meet_report($key, 'meet_tag_along', %L, 'harassment', NULL, false)$$, pg_temp.id('kemi dayo filled'))), 'report_id', 'and somebody a request');
+UPDATE public.meet_tag_alongs SET starts_at = now() - interval '31 days 5 hours', ends_at = now() - interval '31 days' WHERE id IN (pg_temp.id('dayo open'), pg_temp.id('dayo filled'), pg_temp.id('musa asked'));
+SELECT is((private.meet_daily_maintenance() ->> 'tag_alongs')::integer, 1, 'after a month the daily job deletes one');
+SELECT is(pg_temp.left_over(), ARRAY['dayo filled', 'dayo open', 'musa going'], 'and keeps the two a person has still to look at, and what is to come');
+SELECT is((SELECT count(*)::integer FROM public.meet_tag_along_requests r WHERE r.id = pg_temp.id('dayo musa asked')), 0, 'a request goes with its post');
+SELECT is((SELECT array_agg(pg_temp.says('staff', format('SELECT public.admin_meet_decide_case($key, %L, false, NULL)', c.id))::jsonb ->> 'status')
+           FROM public.moderation_cases c WHERE c.subject_kind = 'meet_tag_along' AND c.status = 'open'), ARRAY['overturned', 'overturned'], 'once both are decided');
+SELECT is((private.meet_daily_maintenance() ->> 'tag_alongs')::integer, 2, 'they go too');
+UPDATE public.remote_config SET value = value || '{"tag_along_days": 7}' WHERE key = 'meet.retention' AND country_code IS NULL;
+SELECT is(pg_temp.says('musa', format('SELECT public.meet_cancel_tag_along($key, %L)', pg_temp.id('musa going')))::jsonb ->> 'status', 'cancelled', 'one that is called off');
+UPDATE public.meet_tag_alongs SET cancelled_at = now() - interval '8 days' WHERE id = pg_temp.id('musa going');
+SELECT private.meet_daily_maintenance();
+SELECT is(pg_temp.left_over(), NULL, 'counts from the day it was, and the setting says how long');
+
+-- The words kept with a case go when the evidence does.
+SELECT matches(pg_temp.create_post('lara', 'I am in ss2 and I love music'), 'tag_along_id', 'somebody writes that they are at school');
+INSERT INTO ids SELECT 'school', c.id FROM public.moderation_cases c WHERE c.subject_kind = 'meet_tag_along' AND c.status = 'open';
+SELECT is(pg_temp.says('staff', format('SELECT public.admin_meet_decide_case($key, %L, false, NULL)', pg_temp.id('school')))::jsonb ->> 'status', 'overturned', 'and is a grown-up');
+UPDATE public.moderation_cases SET reviewed_at = now() - interval '91 days' WHERE id = pg_temp.id('school');
+SELECT private.meet_daily_maintenance();
+SELECT ok(NOT (SELECT c.labels::text LIKE '%I love music%' FROM public.moderation_cases c WHERE c.id = pg_temp.id('school')), 'three months later the case has no words any more');
+SELECT * FROM finish();
+ROLLBACK;
