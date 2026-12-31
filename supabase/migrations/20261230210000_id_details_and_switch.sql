@@ -44,6 +44,20 @@ $$;
 REVOKE ALL ON FUNCTION private.id_details_asked(uuid, char)
   FROM PUBLIC, anon, authenticated, service_role;
 
+-- A text without the characters that show nothing. They come along with a keyboard or a copied
+-- text. They go, so that what is kept and compared is what can be read.
+CREATE FUNCTION private.without_invisible(p_value text)
+RETURNS text
+LANGUAGE sql IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT regexp_replace(p_value,
+    '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E'
+    '\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]', '', 'g');
+$$;
+REVOKE ALL ON FUNCTION private.without_invisible(text)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 -- A name as it is kept, or NULL when it is none: 1 to 80 characters, letters of any language with
 -- their marks, spaces, hyphens and apostrophes. The collation is named, because which characters
 -- are letters would otherwise depend on the computer.
@@ -55,11 +69,8 @@ AS $$
 DECLARE
   v_name text COLLATE pg_catalog."und-x-icu";
 BEGIN
-  -- Characters that show nothing come along with a keyboard or a copied text. They go, so that
-  -- what is kept is what can be read, and a name made of them alone is no name.
-  v_name := regexp_replace(normalize(p_value, NFC),
-    '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E'
-    '\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]', '', 'g');
+  -- A name made of nothing that can be read is no name.
+  v_name := private.without_invisible(normalize(p_value, NFC));
   -- The printed apostrophe and hyphen are the typed ones.
   v_name := translate(v_name, U&'\2018\2019\02BC\FF07\2010\2011', '''''''''--');
   v_name := btrim(regexp_replace(v_name, '[[:space:]]+', ' ', 'g'));

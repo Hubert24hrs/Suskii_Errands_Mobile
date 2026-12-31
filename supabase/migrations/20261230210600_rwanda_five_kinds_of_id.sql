@@ -3,8 +3,7 @@
 -- The card of a foreign resident and the card of a refugee join the three the list holds, at its
 -- end. All three cards of the national register count as one identity (20261230210050).
 --
--- No length is asked of their numbers beyond the 4 to 40 characters every ID has. The new digital
--- ID has another number than the cards it replaces, and its holder may show a token in its place.
+-- No length is asked of their numbers (`private.identity_number_fits`, in part 3).
 --
 -- Written as for Nigeria: the list alone, and only where it still is the one this replaces.
 DO $$

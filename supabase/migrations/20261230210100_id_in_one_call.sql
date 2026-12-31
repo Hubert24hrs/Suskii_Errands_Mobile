@@ -13,6 +13,27 @@
 -- 1. The rules, once.
 -- ---------------------------------------------------------------------------
 
+-- Whether a number, already normalised, can be one of this kind. Replaced whole, from the
+-- 20261222120400 definition. New:
+--   * The letters A to Z and digits, and nothing else. An officer compares a number with the photo
+--     by reading it, so what reads the same has to be the same number.
+--   * No length for a number from Rwanda. The new digital ID has another number than the cards it
+--     replaces, and its holder may show a token in its place. The 200 characters are a limit to
+--     what is kept, far beyond any number somebody types.
+CREATE OR REPLACE FUNCTION private.identity_number_fits(
+  p_country char(2), p_id_type text, p_number text)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p_number IS NULL OR p_number !~ '^[A-Z0-9]+$' THEN false
+    WHEN p_country = 'RW' THEN length(p_number) <= 200
+    WHEN length(p_number) NOT BETWEEN 4 AND 40 THEN false
+    WHEN p_country = 'NG' AND p_id_type IN ('nin', 'bvn') THEN p_number ~ '^[0-9]{11}$'
+    ELSE true END;
+$$;
+
 -- The kind, the number and the country, as they will be kept. DETAIL names the answer that is
 -- wrong, which somebody who has just filled in a whole form needs to know.
 --
@@ -41,7 +62,11 @@ BEGIN
       RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'issuing_country';
     END IF;
   END IF;
-  id_number := private.normalise_identifier(p_id_number);
+  -- How a number is printed, typed or copied is no part of it: no space and no dash of any kind,
+  -- and no character that shows nothing.
+  id_number := private.normalise_identifier(regexp_replace(
+    private.without_invisible(p_id_number),
+    '[\u00A0\u1680\u2000-\u200A\u2010-\u2015\u202F\u205F\u2212\u3000]', '', 'g'));
   IF NOT private.identity_number_fits(coalesce(issuing_country, country), id_type, id_number) THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'id_number';
   END IF;
@@ -156,20 +181,28 @@ BEGIN
 
   -- One identity, one account. The index tells us two submissions match without anything here
   -- reading either number. Where only one of the two names a country, the countries of the two
-  -- accounts count, as they did for everybody before there was a country to name.
+  -- accounts count, as they did for everybody before there was a country to name: the one the ID
+  -- on file was sent from, and the one its holder lives in now.
   SELECT d.* INTO v_doc
   FROM kyc.identity_documents d
   WHERE d.id_number_blind_index = p_number_index
     AND d.register = private.id_register(v_issuer, p_id_type)
     AND (d.issuing_country = v_issuer
-         OR (v_named AND NOT d.issuing_country_given AND d.issuing_country = p_country)
-         OR (NOT v_named AND d.issuing_country_given AND EXISTS (
-               SELECT 1 FROM public.profiles p
-               WHERE p.user_id = d.user_id AND p.country_code = p_country)))
+         OR (d.issuing_country_given <> v_named
+             AND p_country IN (coalesce(d.account_country, d.issuing_country),
+                               (SELECT p.country_code FROM public.profiles p
+                                WHERE p.user_id = d.user_id))))
   ORDER BY d.user_id = p_user DESC
   LIMIT 1;
-  v_same := v_doc.id IS NOT NULL;
-  IF v_same AND v_doc.user_id <> p_user THEN
+  v_same := coalesce(v_doc.user_id = p_user, false);
+
+  -- An approved number is the one this account stands on, and its holder cannot swap it: the swap
+  -- would free it for a second account, which is the way round a suspension. It comes first,
+  -- because the answer is the same whether somebody else has the number that was sent or nobody.
+  IF v_approved AND NOT v_same THEN
+    RAISE EXCEPTION 'ERR_KYC_STEP_INVALID' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_doc.id IS NOT NULL AND NOT v_same THEN
     RAISE EXCEPTION 'ERR_IDENTITY_ALREADY_REGISTERED' USING ERRCODE = 'P0001';
   END IF;
   IF NOT v_same THEN
@@ -187,12 +220,11 @@ BEGIN
                  IS DISTINCT FROM (p_first_name, p_last_name, p_date_of_birth::text);
   END IF;
 
-  -- An approved number is the one this account stands on, and its holder cannot swap it: the swap
-  -- would free it for a second account, which is the way round a suspension. Nor can they change
-  -- the kind, the name or the birth date it was approved with. What it was approved without, a
-  -- name or an issuing country, stays off file: no officer would be asked to look at it.
+  -- Nor can they change the kind, the name or the birth date it was approved with. What it was
+  -- approved without, a name or an issuing country, stays off file: no officer would be asked to
+  -- look at it.
   IF v_approved
-     AND (NOT v_same OR v_doc.id_type <> p_id_type
+     AND (v_doc.id_type <> p_id_type
           OR (v_renamed AND v_doc.first_name_ciphertext IS NOT NULL)) THEN
     RAISE EXCEPTION 'ERR_KYC_STEP_INVALID' USING ERRCODE = 'P0001';
   END IF;
@@ -206,10 +238,10 @@ BEGIN
     IF NOT v_same THEN
       INSERT INTO kyc.identity_documents (id, user_id, id_type, id_number_ciphertext,
                                           id_number_blind_index, issuing_country,
-                                          issuing_country_given)
+                                          issuing_country_given, account_country)
       VALUES (v_doc.id, p_user, p_id_type,
               private.seal('identity_number', p_id_number, v_place), p_number_index, v_issuer,
-              v_named);
+              v_named, p_country);
     ELSE
       -- The same person sending the same number again re-seals it under the current key version.
       UPDATE kyc.identity_documents d
@@ -217,7 +249,8 @@ BEGIN
           id_type = p_id_type,
           issuing_country = CASE WHEN v_named AND NOT v_approved
                                  THEN v_issuer ELSE d.issuing_country END,
-          issuing_country_given = d.issuing_country_given OR (v_named AND NOT v_approved)
+          issuing_country_given = d.issuing_country_given OR (v_named AND NOT v_approved),
+          account_country = coalesce(d.account_country, d.issuing_country)
       WHERE d.id = v_doc.id;
     END IF;
   EXCEPTION WHEN unique_violation THEN
@@ -293,7 +326,8 @@ REVOKE ALL ON FUNCTION private.store_kyc_files(uuid, public.kyc_step_kind, text[
 
 -- Replaced whole, from the 20261222120400 definition. The rules are in the helpers. New: the
 -- day's limit. What a retry is recognised by is unchanged, so one that crosses this migration is
--- still answered as the first call was.
+-- still answered as the first call was. The exception is a kind of ID or a number that is no longer
+-- taken as it was: both are looked at before the retry is.
 CREATE OR REPLACE FUNCTION public.submit_identity_document(
   p_idempotency_key text, p_id_type text, p_id_number text)
 RETURNS uuid
@@ -398,8 +432,10 @@ END $$;
 -- Every kind of ID needs its photo. `p_photo_path` may be missing only when a photo is already
 -- waiting or approved, and that photo stays: an officer can refuse the number alone, and a number
 -- goes off file with the name and the birth date beside it, so the person sends those again and no
--- picture. The argument has a default so that a kind can go without a photo one day, should a
--- country's rules ask for that, without a new version of the app.
+-- picture. While a number is on file, the photo is the photo of that kind of ID: a number of another
+-- kind brings one, and the same picture sent for another kind goes back to the officers. The
+-- argument has a default so that a kind can go without a photo one day, should a country's rules ask
+-- for that, without a new version of the app.
 --
 -- What is approved stays. Another number over an approved one is refused, and so is a form for an
 -- ID that is approved whole. While the number is not approved, a new photo replaces the one on
@@ -461,8 +497,12 @@ BEGIN
   END IF;
 
   SELECT * INTO v_steps FROM private.lock_id_steps(v_uid);
+  -- Another kind over an approved number is refused below, and nobody needs a photo for that.
   v_photo_good := v_steps.photo_status IN ('in_review', 'verified')
-                  AND cardinality(v_steps.photo_refs) > 0;
+                  AND cardinality(v_steps.photo_refs) > 0
+                  AND (v_steps.number_status = 'verified'
+                       OR NOT EXISTS (SELECT 1 FROM kyc.identity_documents d
+                                      WHERE d.user_id = v_uid AND d.id_type <> v_number.id_type));
   IF p_photo_path IS NOT NULL THEN
     PERFORM private.check_kyc_files(v_uid, ARRAY[p_photo_path]);
   ELSIF NOT v_photo_good THEN

@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(154);
+SELECT plan(183);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1860000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -112,18 +112,19 @@ CREATE FUNCTION pg_temp.standing(p_user integer) RETURNS text LANGUAGE sql AS $f
 $fn$;
 
 INSERT INTO auth.users (id, phone)
-SELECT pg_temp.uid(n), '23480001860' || lpad(n::text, 2, '0') FROM generate_series(1, 26) n;
--- 8 and 17 to 25 live in Rwanda, the others in Nigeria.
+SELECT pg_temp.uid(n), '23480001860' || lpad(n::text, 2, '0') FROM generate_series(1, 34) n;
+-- 8, 17 to 25, 27, 28, 30, 31 and 34 live in Rwanda, the others in Nigeria.
 UPDATE public.profiles p
-SET country_code = CASE WHEN n = 8 OR n BETWEEN 17 AND 25 THEN 'RW' ELSE 'NG' END
-FROM generate_series(1, 26) n WHERE p.user_id = pg_temp.uid(n);
+SET country_code = CASE WHEN n IN (8, 27, 28, 30, 31, 34) OR n BETWEEN 17 AND 25
+                        THEN 'RW' ELSE 'NG' END
+FROM generate_series(1, 34) n WHERE p.user_id = pg_temp.uid(n);
 INSERT INTO public.admin_users (user_id, roles) VALUES
   (pg_temp.uid(9), ARRAY['verification_officer']::public.admin_role[]);
 INSERT INTO public.provider_profiles (user_id)
-SELECT pg_temp.uid(n) FROM generate_series(1, 26) n WHERE n <> 9;
+SELECT pg_temp.uid(n) FROM generate_series(1, 34) n WHERE n <> 9;
 INSERT INTO storage.objects (bucket_id, name)
 SELECT 'kyc-docs', pg_temp.uid(n) || '/' || f
-FROM generate_series(1, 26) n, unnest(ARRAY['front.jpg', 'second.jpg']) f;
+FROM generate_series(1, 34) n, unnest(ARRAY['front.jpg', 'second.jpg']) f;
 INSERT INTO storage.objects (bucket_id, name) VALUES
   ('avatars', pg_temp.uid(2) || '/face.jpg');
 DELETE FROM public.remote_config WHERE key = 'kyc_steps_provider';
@@ -143,7 +144,8 @@ SELECT is((
   WHERE p.pronamespace = 'private'::regnamespace
     AND p.proname IN ('id_details_asked', 'legal_name', 'check_id_details', 'check_id_number',
                       'check_kyc_files', 'count_id_submission', 'lock_id_steps', 'store_id_number',
-                      'store_kyc_files', 'iso_country_code', 'id_register')
+                      'store_kyc_files', 'iso_country_code', 'id_register', 'without_invisible',
+                      'identity_number_fits')
     AND has_function_privilege(r, p.oid, 'EXECUTE')), 0,
   'and the rules behind it cannot be called around it');
 SELECT is((SELECT count(*)::int FROM pg_proc p
@@ -151,8 +153,9 @@ SELECT is((SELECT count(*)::int FROM pg_proc p
              AND p.proname IN ('id_details_asked', 'legal_name', 'check_id_details',
                                'check_id_number', 'check_kyc_files', 'count_id_submission',
                                'lock_id_steps', 'store_id_number', 'store_kyc_files',
-                               'iso_country_code', 'id_register')), 11,
-  'which is said about all eleven of them');
+                               'iso_country_code', 'id_register', 'without_invisible',
+                               'identity_number_fits')), 13,
+  'which is said about all thirteen of them');
 SELECT set_config('request.jwt.claims', '{}', true);
 SELECT throws_ok(
   $$SELECT public.submit_identity('key-186-nobody-00001', 'nin', '18600000001', 'x/front.jpg')$$,
@@ -288,6 +291,8 @@ SELECT is(pg_temp.form(3, 'swap', 'nin', '18600000033', 'second.jpg'), 'ERR_KYC_
   'another number does not take the place of an approved one');
 SELECT is(pg_temp.form(3, 'swapkind', 'passport', 'B1860003', 'second.jpg'), 'ERR_KYC_STEP_INVALID',
   'nor does another kind of ID');
+SELECT is(pg_temp.form(3, 'swapbare', 'passport', 'B1860003', NULL), 'ERR_KYC_STEP_INVALID',
+  'and nobody is asked for a photo of an ID that would be refused with it');
 SELECT is(pg_temp.on_file(3), 'nin 18600000003; number verified x1; photo in_review x1 front.jpg',
   'and the photo that came with it is not kept');
 SELECT is(pg_temp.form(3, 'photo', 'nin', '18600000003', 'second.jpg'), 'verified / in_review',
@@ -575,6 +580,23 @@ SELECT is((
   array_fill('ERR_INVALID_ARGUMENT (photo_path)'::text, ARRAY[8]),
   'each of the kinds Nigeria and Rwanda take is refused without a photo');
 
+-- A photo on file is the photo of the ID it was sent with.
+SELECT is(pg_temp.form(15, 'nin', 'nin', '18600000015', 'front.jpg'), 'in_review / in_review',
+  'a NIN waits with its photo');
+SELECT is(pg_temp.form(15, 'passport', 'passport', 'B1860015', NULL),
+  'ERR_INVALID_ARGUMENT (photo_path)', 'a passport number does not go under that photo');
+SELECT is(pg_temp.on_file(15), 'nin 18600000015; number in_review x1; photo in_review x1 front.jpg',
+  'and the NIN stays with it');
+SELECT is(pg_temp.form(15, 'typo', 'nin', '18600000051', NULL), 'in_review / in_review',
+  'while a mistake in the number is put right without another photo');
+SELECT is(pg_temp.decide(15, 'fifteen-photo', 'photo', 'approved') || ', '
+          || pg_temp.form(15, 'same-photo', 'passport', 'B1860015', 'front.jpg'),
+  'verified, in_review / in_review',
+  'a photo that was approved as a NIN is looked at again when it is sent as a passport');
+SELECT is(pg_temp.on_file(15),
+  'passport B1860015; number in_review x3; photo in_review x2 front.jpg',
+  'and both halves wait for an officer');
+
 -- ---------------------------------------------------------------------------
 -- The country that issued it.
 -- ---------------------------------------------------------------------------
@@ -670,6 +692,77 @@ SELECT is(pg_temp.decide(17, 'uganda-number', 'number', 'approved') || ' '
           || pg_temp.issued(17, 'moved', 'passport', 'U1860017', 'TZ', 'second.jpg'),
   'verified ERR_KYC_STEP_INVALID', 'approved with a country, it cannot be moved to another');
 
+-- A holder who moves. 27 and 30 live in Rwanda and send a passport from there, 27 with the country
+-- that issued it and 30 without, before anybody was asked. Then both move to Nigeria. 28 and 31
+-- stay in Rwanda, 29 and 32 are in Nigeria.
+SELECT is(pg_temp.issued(27, 'uganda', 'passport', 'M1860027', 'UG') || ', '
+          || pg_temp.old_number(30, 'uganda', 'passport', 'M1860030'),
+  'passport UG in_review in_review, taken', 'two people send a passport from Rwanda');
+UPDATE kyc.identity_documents SET account_country = NULL WHERE user_id = pg_temp.uid(30);
+SELECT is(pg_temp.old_number(28, 'before', 'passport', 'M1860027') || ', '
+          || pg_temp.issued(31, 'before', 'passport', 'M1860030', 'UG'),
+  'ERR_IDENTITY_ALREADY_REGISTERED, ERR_IDENTITY_ALREADY_REGISTERED',
+  'and nobody else there can');
+SELECT is((SELECT array_agg(pg_temp.call(n, format(
+             $$SELECT public.change_my_country(%L, 'NG') ->> 'country_code'$$,
+             'key-186-moves-to-ng-' || n)))
+           FROM unnest(ARRAY[27, 30]) n), ARRAY['NG', 'NG'], 'then they move');
+SELECT is(pg_temp.old_number(28, 'after', 'passport', 'M1860027') || ', '
+          || pg_temp.issued(31, 'after', 'passport', 'M1860030', 'UG'),
+  'ERR_IDENTITY_ALREADY_REGISTERED, ERR_IDENTITY_ALREADY_REGISTERED',
+  'which frees neither passport where it was sent from');
+SELECT is(pg_temp.old_number(29, 'after', 'passport', 'M1860027') || ', '
+          || pg_temp.issued(32, 'after', 'passport', 'M1860030', 'UG'),
+  'ERR_IDENTITY_ALREADY_REGISTERED, ERR_IDENTITY_ALREADY_REGISTERED',
+  'nor where its holder lives now');
+SELECT is(pg_temp.old_number(27, 'after', 'passport', 'M1860027') || ', '
+          || pg_temp.country_on_file(27) || ', '
+          || pg_temp.issued(30, 'after', 'passport', 'M1860030', 'UG') || ', '
+          || pg_temp.country_on_file(30),
+  'taken, passport UG named, passport UG in_review in_review, passport UG named',
+  'while its holder goes on with it');
+SELECT is(pg_temp.old_number(28, 'later', 'passport', 'M1860027') || ', '
+          || pg_temp.old_number(31, 'later', 'passport', 'M1860030'),
+  'ERR_IDENTITY_ALREADY_REGISTERED, ERR_IDENTITY_ALREADY_REGISTERED',
+  'and it stays theirs where they first sent it from');
+
+-- ---------------------------------------------------------------------------
+-- What a number is made of. An officer compares it with the photo by reading it, so what cannot
+-- be read in it does not count, and two numbers that read the same are one.
+-- ---------------------------------------------------------------------------
+SELECT is((
+  SELECT array_agg(DISTINCT pg_temp.issued(13, 'unseen' || n, 'passport', 'U186' || c || '0017', 'UG')
+                            || ', ' || pg_temp.old_number(20, 'unseen' || n, 'passport',
+                                                          'U186' || c || '0017'))
+  FROM unnest(ARRAY[U&'\00AD', U&'\034F', U&'\061C', U&'\115F', U&'\180E', U&'\200B', U&'\200D',
+                    U&'\202E', U&'\2060', U&'\3164', U&'\FE0F', U&'\FEFF', U&'\FFA0']) WITH ORDINALITY
+       AS t(c, n)),
+  ARRAY['ERR_IDENTITY_ALREADY_REGISTERED, ERR_IDENTITY_ALREADY_REGISTERED'],
+  'a character that shows nothing does not make another number, by neither function');
+SELECT is((
+  SELECT array_agg(DISTINCT pg_temp.issued(13, 'space' || n, 'passport', 'U186' || c || '0017', 'UG'))
+  FROM unnest(ARRAY[' ', '-', '.', '/', E'\t', U&'\00A0', U&'\2007', U&'\202F', U&'\2010', U&'\2011',
+                    U&'\2012', U&'\2013', U&'\2014', U&'\2212']) WITH ORDINALITY AS t(c, n)),
+  ARRAY['ERR_IDENTITY_ALREADY_REGISTERED'], 'nor does a space or a dash of any kind');
+SELECT is((
+  SELECT array_agg(DISTINCT pg_temp.issued(13, 'sign' || n, 'passport', v, 'UG') || ', '
+                            || pg_temp.old_number(20, 'sign' || n, 'passport', v))
+  FROM unnest(ARRAY[U&'\0423' || '1860017', U&'\0391' || '1860017', U&'\FF35' || '1860017',
+                    'U186' || U&'\FF10\FF10\FF11\FF17', 'U186' || U&'\0660\0660\0661\0667',
+                    'U186001' || U&'\2077', 'U186_0017', 'U186#0017', 'U186*0017', 'U186''0017',
+                    'U186+0017', 'U1860017' || U&'\+01F600']) WITH ORDINALITY AS t(v, n)),
+  ARRAY['ERR_INVALID_ARGUMENT (id_number), ERR_INVALID_ARGUMENT (id_number)'],
+  'a letter of another alphabet, a digit of another script or a sign is refused by name');
+SELECT is(pg_temp.issued(33, 'unseen', 'passport', U&' n186\200B-0033\FEFF', NULL) || ', '
+          || pg_temp.on_file(33),
+  'passport NG in_review in_review, '
+  || 'passport N1860033; number in_review x1; photo in_review x1 front.jpg',
+  'what is kept is what can be read');
+SELECT is((SELECT c.number_index FROM private.check_id_number(
+             pg_temp.uid(33), 'passport', ' n-186.00/33 ') c),
+  private.blind_index('identity_number', 'N1860033'),
+  'and a number is found under what it was always filed under');
+
 -- ---------------------------------------------------------------------------
 -- Rwanda's three cards of one register.
 -- ---------------------------------------------------------------------------
@@ -689,12 +782,14 @@ SELECT throws_ok(format(
     SELECT %L, 'national_id', d.id_number_ciphertext, d.id_number_blind_index, 'RW'
     FROM kyc.identity_documents d WHERE d.user_id = %L$$, pg_temp.uid(25), pg_temp.uid(24)),
   '23505', NULL, 'the table itself holds to that');
+SELECT is(pg_temp.old_number(25, 'unseen', 'refugee_id', U&'21860000\200B00000024'),
+  'ERR_IDENTITY_ALREADY_REGISTERED', 'nor does a character that shows nothing');
 SELECT is(pg_temp.issued(25, 'passport', 'passport', '2186000000000024', NULL),
   'passport RW in_review in_review', 'while on a passport it is another document');
 SELECT is(pg_temp.issued(24, 'refugee', 'refugee_id', '2186000000000024', NULL) || ', '
           || pg_temp.on_file(24),
   'refugee_id RW in_review in_review, '
-  || 'refugee_id 2186000000000024; number in_review x2; photo in_review x1 front.jpg',
+  || 'refugee_id 2186000000000024; number in_review x2; photo in_review x2 front.jpg',
   'its holder may still say which of the three it is');
 SELECT is(pg_temp.decide(24, 'register-number', 'number', 'approved') || ' '
           || pg_temp.old_number(24, 'back', 'national_id', '2186000000000024'),
@@ -702,8 +797,81 @@ SELECT is(pg_temp.decide(24, 'register-number', 'number', 'approved') || ' '
 SELECT ok((
   SELECT bool_and(private.identity_number_fits('RW', k, repeat('7', n)))
   FROM unnest(ARRAY['national_id', 'resident_id', 'refugee_id', 'passport', 'drivers_licence']) k
-  CROSS JOIN unnest(ARRAY[4, 8, 13, 15, 16, 17, 20, 36, 40]) n),
+  CROSS JOIN unnest(ARRAY[1, 2, 3, 4, 8, 13, 15, 16, 17, 20, 36, 40, 41, 64, 128, 200]) n),
   'no number from Rwanda is refused for its length');
+SELECT is((
+  SELECT array_agg(pg_temp.issued(34, 'length' || n, 'national_id', repeat('7', n), NULL) ORDER BY n)
+         || array_agg(pg_temp.old_number(34, 'length' || n, 'national_id', repeat('8', n)) ORDER BY n)
+  FROM unnest(ARRAY[1, 3, 41, 64]) n),
+  array_fill('national_id RW in_review in_review'::text, ARRAY[4])
+  || array_fill('taken'::text, ARRAY[4]), 'by neither function');
+SELECT is(pg_temp.issued(29, 'short-rw', 'passport', 'R12', 'RW') || ', '
+          || pg_temp.issued(29, 'short-ug', 'passport', 'R13', 'UG'),
+  'passport RW in_review in_review, ERR_INVALID_ARGUMENT (id_number)',
+  'it is the country that issued the ID that counts, and not the one it is sent from');
+SELECT is((
+  SELECT array_agg(pg_temp.issued(34, 'empty' || n, 'national_id', v, NULL) ORDER BY n)
+  FROM unnest(ARRAY[NULL, '', ' - . / ', U&'\200B\2060', repeat('7', 201)]) WITH ORDINALITY AS t(v, n)),
+  array_fill('ERR_INVALID_ARGUMENT (id_number)'::text, ARRAY[5]),
+  'but there has to be a number, and not a text of any size');
+
+-- ---------------------------------------------------------------------------
+-- Somebody whose number is approved can send no other, and is told that and nothing more: the
+-- answer is the same whether the number is on file for somebody else, and under which country.
+-- Person 23 has an approved passport and a photo that waits.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.refusal(p_user integer, p_sql text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_state  text;
+  v_detail text;
+  v_hint   text;
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', pg_temp.uid(p_user), 'role', 'authenticated', 'aal', 'aal1')::text,
+    true);
+  SET LOCAL ROLE authenticated;
+  EXECUTE p_sql;
+  RESET ROLE;
+  RETURN 'taken';
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_detail = PG_EXCEPTION_DETAIL,
+                          v_hint = PG_EXCEPTION_HINT;
+  RETURN concat_ws(' ', v_state, SQLERRM, nullif(v_detail, ''), nullif(v_hint, ''));
+END $fn$;
+-- Every different answer to a list of numbers, half of them on file for somebody else, through both
+-- functions and with every country that could have issued them.
+CREATE FUNCTION pg_temp.answers(p_user integer, p_tag text) RETURNS text[] LANGUAGE sql AS $fn$
+  WITH numbers(kind, number) AS (
+    VALUES ('passport', 'U1860017'), ('passport', 'U1869917'), ('passport', 'P1860021'),
+           ('drivers_licence', 'R1860018'), ('drivers_licence', 'R1869918'),
+           ('national_id', '2186000000000024'), ('resident_id', '2186000000009924'))
+  SELECT array_agg(DISTINCT a.answer ORDER BY a.answer)
+  FROM (
+    SELECT pg_temp.refusal(p_user, format(
+      $$SELECT public.submit_identity(p_idempotency_key => %L, p_id_type => %L, p_id_number => %L,
+          p_photo_path => %L, p_issuing_country => %L)$$,
+      concat_ws('-', 'key-186-asks', p_tag, n.kind, n.number, c.country), n.kind, n.number,
+      pg_temp.uid(p_user) || '/front.jpg', c.country))
+    FROM numbers n CROSS JOIN unnest(ARRAY[NULL, 'RW', 'UG', 'KE', 'GH', 'NG', 'TZ']) AS c(country)
+    UNION ALL
+    SELECT pg_temp.refusal(p_user, format($$SELECT public.submit_identity_document(%L, %L, %L)$$,
+      concat_ws('-', 'key-186-asks-alone', p_tag, n.kind, n.number), n.kind, n.number))
+    FROM numbers n) AS a(answer);
+$fn$;
+SELECT is(pg_temp.on_file(23),
+  'passport P1860023; number verified x1; photo in_review x2 second.jpg',
+  'person 23 has an approved number and a photo that waits');
+SELECT is(pg_temp.answers(23, 'waiting'), ARRAY['P0001 ERR_KYC_STEP_INVALID'],
+  'every other number has the same answer');
+SELECT is(pg_temp.decide(23, 'last-photo', 'photo', 'approved'), 'verified', 'the photo is approved too');
+SELECT is(pg_temp.answers(23, 'approved'), ARRAY['P0001 ERR_KYC_STEP_INVALID'],
+  'and it stays the only one');
+SELECT is(pg_temp.on_file(23),
+  'passport P1860023; number verified x1; photo verified x2 second.jpg',
+  'what was approved is what is on file');
+SELECT is(pg_temp.refusal(28, $$SELECT public.submit_identity_document(
+    'key-186-not-approved', 'passport', 'U1860017')$$), 'P0001 ERR_IDENTITY_ALREADY_REGISTERED',
+  'somebody without an approved number is still told that this one is taken');
 
 SELECT * FROM finish();
 ROLLBACK;

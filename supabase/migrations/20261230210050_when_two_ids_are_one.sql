@@ -6,7 +6,8 @@
 --   * Which country issued it. A passport and a driver's licence go abroad with their holder, and
 --     every document was filed under the country of the account. The person can now name the
 --     country (`submit_identity`, in the next migration). What is on file from before keeps the
---     account's, and says that nobody was asked.
+--     account's, and says that nobody was asked. The account's country is kept beside the one
+--     that was named, because the holder can move.
 --   * That Rwanda numbers the cards of its citizens, of foreign residents and of refugees in one
 --     register. The same number on another of these three cards is the same identity.
 
@@ -52,6 +53,9 @@ ALTER TABLE kyc.identity_documents
   DROP CONSTRAINT identity_documents_issuing_country_fkey,
   ADD CONSTRAINT identity_documents_issuing_country_check CHECK (issuing_country ~ '^[A-Z]{2}$'),
   ADD COLUMN issuing_country_given boolean NOT NULL DEFAULT false,
+  -- The country of the account when the ID was sent. NULL on what is on file from before, where
+  -- it is the issuing country.
+  ADD COLUMN account_country char(2),
   ADD COLUMN register text NOT NULL
     GENERATED ALWAYS AS (private.id_register(issuing_country, id_type)) STORED,
   DROP CONSTRAINT identity_documents_issuing_country_id_type_id_number_blind__key,
