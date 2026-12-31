@@ -28,7 +28,9 @@ The Worker hands out the pages that were finished when the site was built (`x-ne
 *Finished pages* of `web-deploy` puts them among the static files, under `cdn-cgi/`, where only the Worker can
 read them (`static-assets-incremental-cache`). A page the build could not finish, such as one errand, is made
 for each request as before. Without that step the sites would work too, but every page would be made again for
-every request, at two to three times the processor time. ADR-0076 has the figures.
+every request, at two to three times the processor time. ADR-0076 has the figures. "Failed to set to read-only
+cache" in a Worker's log is no fault: somebody asked for an address that does not exist, and Next.js tried to keep
+the answer.
 
 ## Trying a build without deploying
 
