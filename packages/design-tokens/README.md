@@ -3,7 +3,7 @@
 `tokens.json` is the web mirror of the Flutter design tokens in
 `packages/suskii_design/lib/src/tokens/` (colors, spacing, radius, typography, motion, blur). The
 two are a single source of truth split across platforms: **any change must be made in both places
-together**. All brand values are placeholders ("Aurora") — a rebrand means editing this file and
+together**. The brand values come from the logo (ADR-0069); a rebrand means editing this file and
 the corresponding `suskii_design` token files, nothing else. Contrast is checked by
 `packages/suskii_design/test/design_tokens_test.dart`.
 

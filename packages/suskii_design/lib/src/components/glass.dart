@@ -115,8 +115,8 @@ class _AuroraPainter extends CustomPainter {
       old.dark != dark || old.intensity != intensity || old.colors != colors;
 }
 
-/// The Suskii Errands logo. Wrapped in a [Hero] so it travels from splash
-/// to welcome to sign-in.
+/// The Suskii logo, a square tile (ADR-0069); [size] is its side. Wrapped in a
+/// [Hero] so it travels from splash to welcome to sign-in.
 class SBrandMark extends StatelessWidget {
   const SBrandMark({super.key, this.size = 72, this.heroTag = 'brand-mark'});
 
@@ -125,12 +125,11 @@ class SBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The logo is taller than it is wide (677 x 768); [size] is its height.
     Widget mark = Image.asset(
-      'assets/brand/suskii_logo.png',
+      'assets/brand/suskii_logo.webp',
       package: 'suskii_design',
       height: size,
-      width: size * 677 / 768,
+      width: size,
       fit: BoxFit.contain,
     );
     // In season it wears a Santa hat (owner, 2026-12-08), dropped onto the
@@ -145,7 +144,7 @@ class SBrandMark extends StatelessWidget {
   }
 }
 
-/// The Suskii Meet mark: two people inside a heart, in the brand gradient.
+/// The Suskii Meet mark: two people inside a heart, in the logo's red.
 /// Square; [size] is its side. Regenerate with `tool/meet_mark.py`.
 class SMeetMark extends StatelessWidget {
   const SMeetMark({super.key, this.size = 24});
