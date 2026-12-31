@@ -13,9 +13,8 @@ import '../support/drive.dart';
 import '../support/harness.dart';
 import '../support/kyc.dart';
 
-/// No company checks faces for Suskii yet. The stand-in that says yes to
-/// anybody belongs to the demo build; with a server both places say plainly
-/// that there is no such check.
+/// The face check belongs to builds without a server. With a server the two
+/// pages that ask for it say that it is not available.
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
   final unavailable = find.text(l10n.faceCheckUnavailableTitle);
@@ -97,7 +96,7 @@ void main() {
     testWidgets('begins with the consent in the demo build', (tester) async {
       final app = await open(tester);
       expect(find.byType(CheckboxListTile), findsOneWidget);
-      // It says what is done, and promises no partner that there is not.
+      // It names nobody but Suskii.
       expect(find.text(l10n.verifyConsentBody), findsOneWidget);
       expect(l10n.verifyConsentBody.toLowerCase(), isNot(contains('partner')));
       expect(unavailable, findsNothing);
@@ -110,7 +109,7 @@ void main() {
       kycStep(KycStepKind.providerFacial, KycStepStatus.notStarted),
     ];
 
-    testWidgets('says that there is no such check', (tester) async {
+    testWidgets('says that it is not available', (tester) async {
       final app = await openKyc(tester, face, overrides: [none]);
       await tapOn(tester, kycNext);
       final sheet = find.byType(BottomSheet);

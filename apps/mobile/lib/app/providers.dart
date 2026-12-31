@@ -328,9 +328,8 @@ final catalogRepositoryProvider = Provider<CatalogRepository>((ref) {
   );
 });
 
-/// Checks a face with the camera. No company does that for Suskii yet, so with
-/// a server there is none: the mock says yes to anybody, and a pretended
-/// check is worse than one that says it is not there.
+/// Checks a face with the camera, in builds without a server. With a server
+/// there is none, and the two pages that ask say that it is not available.
 final identityVerificationAdapterProvider =
     Provider<IdentityVerificationAdapter?>((ref) {
       ref.watch(sessionUserIdProvider);
