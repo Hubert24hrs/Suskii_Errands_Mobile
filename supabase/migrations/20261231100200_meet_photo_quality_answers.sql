@@ -142,13 +142,17 @@ BEGIN
                        AND v_quality ->> 'blur' = 'VERY_LIKELY'
                        AND private.meet_photo_check_on('ask_blur', v_country)
                        AND private.meet_photo_check_on('refuse_blur', v_country), false);
-  -- Replaced and removed photos keep their row, so one refusal is found for as long as the profile is.
-  IF v_refuse AND EXISTS (SELECT 1 FROM public.meet_photos earlier
-                          WHERE earlier.profile_id = v_photo.profile_id
-                            AND earlier.review_source = 'auto'
-                            AND earlier.reason_code = 'low_quality') THEN
-    v_refuse := false;
-    v_person := 'blurred';
+  IF v_refuse THEN
+    -- One of a profile's photos at a time: the worker reports several at once, and each would find
+    -- that it is the first. Replaced and removed photos keep their row, so a refusal is found for as
+    -- long as the profile is there.
+    PERFORM pg_advisory_xact_lock(hashtextextended('meet_photo_refuse:' || v_photo.profile_id::text, 0));
+    IF EXISTS (SELECT 1 FROM public.meet_photos earlier
+               WHERE earlier.profile_id = v_photo.profile_id AND earlier.review_source = 'auto'
+                 AND earlier.reason_code = 'low_quality') THEN
+      v_refuse := false;
+      v_person := 'blurred';
+    END IF;
   END IF;
   IF v_person IS NOT NULL THEN
     v_label := v_label || jsonb_build_object('needs_person', v_person);

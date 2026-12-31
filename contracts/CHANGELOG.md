@@ -17,8 +17,8 @@ ADR-0073). The apps in use call and read everything as before.
   person look". Such a photo is checked for safety as always and then waits for a person, also where clean photos are
   approved at once. Six a day for photos and photo statuses together (`meet.photos.ask_person_per_day`), then
   `ERR_MEET_DAILY_LIMIT` and nothing is taken. `ERR_INVALID_ARGUMENT` with a text status. Both answer as before.
-- **`admin_meet_moderation_queue`**: the label with `"review": "photo"` can have `needs_person`: `asked` (its owner asked
-  for a person) or `blurred` (the next line).
+- **`admin_meet_moderation_queue`**: `context.photo_label` can have `needs_person`: `asked` (its owner asked for a person)
+  or `blurred` (the next line), beside `scan`, `found` and `reason` when the check has something to say too.
 - **`meet_get_my_profile`**: behind a switch that is off (`meet.photos.quality_checks`, `refuse_blur`), the server sends a
   very blurred profile photo back by itself: `rejected` with `low_quality`, once for a profile. The next one like it
   goes to a person (`blurred`). The notice is the one a person's refusal sends, with `reason_code` in its params.

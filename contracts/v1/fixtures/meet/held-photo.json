@@ -130,31 +130,25 @@
     },
     "note": "Staff only (meet_moderator, super_admin, in country scope). Priority 1 is child safety or underage, 2 reports with evidence, 3 a photo the check flagged and first-photo pre-moderation, 4 a photo that could not be checked and other photos and statuses, 5 text holds. The console reads the image through a signed URL of at most 300 seconds. Labels are illustrative; M1-PR4 fixes them."
   },
-  "admin_meet_moderation_queue_labels_needs_person": {
-    "asked": [
-      {
-        "review": "photo",
-        "first_photo": false,
-        "needs_person": "asked"
-      }
-    ],
-    "asked_and_not_checked": [
-      {
-        "review": "photo",
-        "scan": "unavailable",
-        "reason": "refused",
-        "first_photo": true,
-        "needs_person": "asked"
-      }
-    ],
-    "blurred": [
-      {
-        "review": "photo",
-        "first_photo": true,
-        "needs_person": "blurred"
-      }
-    ],
-    "note": "ADR-0073. What the labels of a photo's case are when it needs a person for another reason than the check. asked: its owner asked for one. blurred: the server would have sent it back as blurred and has done that to this profile before. A photo status has no first_photo and is never blurred."
+  "admin_meet_moderation_queue_photo_label": {
+    "asked": {
+      "review": "photo",
+      "first_photo": false,
+      "needs_person": "asked"
+    },
+    "asked_and_not_checked": {
+      "review": "photo",
+      "scan": "unavailable",
+      "reason": "refused",
+      "first_photo": true,
+      "needs_person": "asked"
+    },
+    "blurred": {
+      "review": "photo",
+      "first_photo": true,
+      "needs_person": "blurred"
+    },
+    "note": "ADR-0073. `context.photo_label` of a row whose photo needs a person for another reason than the check; `labels` is `[\"photo\"]` as for any photo. asked: its owner asked for one. blurred: the server would have sent it back as blurred and has done that to this profile before. A photo status has no first_photo and is never blurred."
   },
   "never_shown_to_the_owner": "Proposed here for M1-PR4 to confirm: that a rejection was for 'underage_appearance'. That decision places a discovery hold and opens a child-safety review (RB-17), and naming it would tell the person what was noticed, so the owner sees reason 'other'."
 }

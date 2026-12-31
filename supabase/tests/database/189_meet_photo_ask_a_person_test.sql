@@ -392,11 +392,11 @@ SELECT is((SELECT alarm FROM before) || ', then ' || private.record_meet_moderat
   'left lying, it raises the alarm that every waiting photo raises');
 SELECT pg_temp.act(pg_temp.uid('o'));
 SET LOCAL ROLE authenticated;
-SELECT is(
-  (SELECT p - 'media_path' - 'thumb_path' FROM jsonb_array_elements(public.meet_get_my_profile() -> 'photos') p
-   WHERE p ->> 'id' = pg_temp.id('asked')::text),
-  jsonb_build_object('id', pg_temp.id('asked'), 'position', 2, 'status', 'pending_review',
-                     'reason_code', NULL, 'failure_reason', NULL),
+SELECT results_eq(
+  $$SELECT p ->> 'position', p ->> 'status', p ->> 'reason_code', p ->> 'failure_reason', p ? 'needs_person'
+    FROM jsonb_array_elements(public.meet_get_my_profile() -> 'photos') p
+    WHERE p ->> 'id' = pg_temp.id('asked')::text$$,
+  $$VALUES ('2', 'pending_review', NULL::text, NULL::text, false)$$,
   'its owner reads what every app in use knows: in review');
 RESET ROLE;
 SELECT is(pg_temp.decide('asked', false), 'overturned', 'a person says yes');
