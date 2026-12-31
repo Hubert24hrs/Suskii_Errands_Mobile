@@ -823,6 +823,17 @@
       "client_action": "Send the current position, or ask for a reason and send it with the call."
     },
     {
+      "code": "ERR_PLACE_OUTSIDE_COUNTRY",
+      "status": "implemented",
+      "category": "marketplace",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "`publish_request` did not post the errand, because its pickup or its drop-off is not in the errand's country: it is further than `requests.place_max_km` from every stored city there (20261231110000, ADR-0074). DETAIL says which one, `pickup` or `destination`. A draft may hold any pin, so `create_request` never raises it. An errand that posts itself at its time keeps the code in `requests.schedule_failed_reason`.",
+      "client_action": "Say that errands are done in the account's country and that the place on the map is outside it, and open the map for the place that DETAIL names. The draft stays; a changed pin needs a new draft."
+    },
+    {
       "code": "ERR_PROOF_REQUIRED",
       "status": "implemented",
       "category": "marketplace",
