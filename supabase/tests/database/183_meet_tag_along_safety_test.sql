@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(108);
+SELECT plan(111);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -156,6 +156,20 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
   WHERE private.meet_tag_along_text_refusal(t, 'NG', 'bio') IS DISTINCT FROM 'ERR_MEET_SOLICITATION_NOT_ALLOWED'), NULL,
   'money, gifts or a treat in return for company is refused, in English and in Pidgin');
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'There is something in it for you', '100 dollars for 2 hours of your time', 'Let me spoil you',
+    'My company is not free', 'Only serious people with money', 'I am a giver',
+    'You won''t go home empty handed', 'Ready to pay any amount', 'Paying well',
+    'Settle my rent and I will come', 'DM for rates', '50% upfront',
+    'Bills no be problem', 'I will foot the bill', 'Logistics covered',
+    'How much for one night?', 'Na money outing', 'Half payment before, balance after',
+    'Come and chop my money', 'You spend nothing', 'Don''t bring money, I got you',
+    'I will not let you pay', 'You don''t pay anything', 'No be small money I go give you',
+    'The host is paying girls to come', '10k and I am there', 'I usually get 20k for an evening',
+    'I pay per hour', 'Need a lady for a night, will compensate', 'You fit make 15k this evening just by sitting with me',
+    'Combien tu prends pour une soiree', 'Ndishyura byose', 'Zan biya ki']) t
+  WHERE private.meet_tag_along_text_refusal(t, 'NG', 'bio') IS DISTINCT FROM 'ERR_MEET_SOLICITATION_NOT_ALLOWED'), NULL,
+  'and so is the same in a roundabout way');
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'P A Y  M E 5k', 'p4y me and I will come', '$ponsor me abeg', 'I need a spons0r', 'I go paaay you',
     'Company 💰💰 needed, I need somebody 💵', 'I will p.a.y you', 'I go p@y you']) t
   WHERE private.meet_tag_along_text_refusal(t, 'NG', 'bio') IS NULL), NULL, 'however it is spelled');
@@ -185,6 +199,20 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
   WHERE private.meet_tag_along_text_refusal(t, 'NG', 'bio') IS NOT NULL
      OR private.meet_screen_text(t, 'NG', 'reach_note') ->> 'action' <> 'allow'), NULL,
   'what a place costs, and who pays for themselves, may be said in a post and in a request');
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'Nobody is paying for anybody', 'Nobody is paid here', 'Don''t expect me to pay for you',
+    'I will not ask you for money', 'This is not a paid outing', 'Never send money to anybody',
+    'You will need about 5k for the day', 'Bring enough money with you', 'Pay as you enter',
+    'We pay the driver when we get there', 'It is a paid class, 3k for one session', 'Aso ebi costs 15k if you want it',
+    'I can pay you back by transfer', 'It''s a potluck, bring something small', 'I pay mine, you pay yours',
+    'Small money fit do, food is cheap there', 'Join me for a 10k on Saturday', 'I get paid on Fridays so weekend is best',
+    'I want to spend the day with friends', 'Board games at the cafe, they charge 2k for the whole day', 'I get a staff discount, so it is 1k for you and 1k for me',
+    'Look at the prices before you say yes, I don''t want surprises', 'Bring some cash because the network is bad there', 'I sell shoes at the market on Saturdays, keep me company at my stand',
+    'I am not free on Friday', 'Make sure your ticket is paid before Friday', 'God bless you',
+    'I need to change money first and then we go']) t
+  WHERE private.meet_tag_along_text_refusal(t, 'NG', 'bio') IS NOT NULL
+     OR private.meet_screen_text(t, 'NG', 'reach_note') ->> 'action' <> 'allow'), NULL,
+  'so may that nobody is paid, and what to bring');
 -- The word the app store forbids for this feature is put together here, because it stands nowhere in
 -- this project, its tests included.
 SELECT is(ARRAY[private.meet_tag_along_text_refusal('I am an ' || 'esc' || 'ort for the evening', 'NG', 'bio'),
@@ -206,7 +234,7 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'Kigali Convention Centre, KG 2 Roundabout, Kigali', 'Inema Art Center, KG 563 St, Kigali', 'KN 3 Ave, Kiyovu',
     'House 7, Block 3, Flat 2, 1004 Estate, Victoria Island 101241', 'Pay Less Supermarket, Surulere',
     'Cash and Carry Superstore, Ikeja', 'Gift shop at the museum', 'Sponsors Pavilion, Trade Fair Complex',
-    'Friends Lounge and Bar', '6.4281, 3.4219']) t
+    'Friends Lounge and Bar', 'The Money Museum', 'Payment Point, Allen Avenue', '6.4281, 3.4219']) t
   WHERE private.meet_tag_along_text_refusal(t, 'NG', 'place') IS NOT NULL
      OR private.meet_tag_along_text_refusal(t, 'RW', 'place') IS NOT NULL), NULL, 'real addresses may be named');
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
@@ -235,6 +263,12 @@ SELECT is(ARRAY[(SELECT count(*) FROM public.meet_tag_alongs), (SELECT count(*) 
 SELECT pg_temp.post('park', 'ada', 'Live music, everybody pays for their own ticket.');
 SELECT is(pg_temp.listed('bola'), ARRAY['park'], 'a post that says who pays for what is everybody''s to read');
 
+-- Money in a roundabout way may be harmless after all: it is not sent, and it does not count.
+SELECT is(ARRAY[pg_temp.ask('bola', 'park', 'Only serious people with money'), pg_temp.ask('bola', 'park', '10k and I am there'),
+                (SELECT count(*)::text FROM public.meet_safety_events e WHERE e.user_id = pg_temp.uid('bola')),
+                (SELECT count(*)::text FROM public.meet_tag_along_requests)],
+  array_fill('{"reason": "solicitation", "status": "blocked", "request_id": null, "restricted_until": null}'::text, ARRAY[2]) || ARRAY['0', '0'],
+  'talk of money that need not mean it is not sent, and is not held against anybody');
 INSERT INTO got SELECT 'paid', pg_temp.ask('bola', 'park', 'I will come, my rate is 20k')::jsonb;
 SELECT is((SELECT val FROM got WHERE name = 'paid'),
   '{"status": "blocked", "request_id": null, "reason": "solicitation", "restricted_until": null}'::jsonb,

@@ -1922,7 +1922,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Profile text asks for money or gifts, offers paid company, or is a scam term (the solicitation, scam and sexual categories of meet_text_rules, all [A] until counsel signs them, OD-24 and OD-50). Nothing is written. A chat refusal is a returned status instead. meet_create_tag_along refuses the name of the place and the note the same way, with the field in `details`, and also a note that offers or asks for money, gifts or an allowance for company. That everybody pays for their own ticket, or what one costs, passes.",
+      "description": "Profile text asks for money or gifts, offers paid company, or is a scam term (the solicitation, scam and sexual categories of meet_text_rules, all [A] until counsel signs them, OD-24 and OD-50). Nothing is written. A chat refusal is a returned status instead. meet_create_tag_along refuses the name of the place and the note the same way, with the field in `details`, and also a note that offers or asks for money, gifts or an allowance for company, or talks about money in a way that need not be harmless. What a ticket or anything else at the place costs, that everybody pays for themselves and that nobody is paid all pass.",
       "client_action": "Keep the text and show the category message."
     },
     {
