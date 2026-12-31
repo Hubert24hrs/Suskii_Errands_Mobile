@@ -122,7 +122,9 @@ class SButton extends StatelessWidget {
                 Flexible(
                   child: Text(
                     label,
-                    textAlign: TextAlign.center,
+                    // Left alone on one line, which it would move by a part
+                    // of a pixel.
+                    textAlign: maxLines > 1 ? TextAlign.center : null,
                     overflow: TextOverflow.ellipsis,
                     maxLines: maxLines,
                   ),
