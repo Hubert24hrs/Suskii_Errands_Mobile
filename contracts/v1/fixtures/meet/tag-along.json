@@ -1,0 +1,419 @@
+{
+  "$comment": "Tag along (ADR-0071; 20261230220100_meet_tag_along, 20261230220200_meet_tag_along_safety, 20261230220300_meet_tag_along_endings; pgTAP 182 to 184): somebody goes somewhere and would like company, and one member comes along. Every read answers with one shape, and what is not the reader's to know is null. Taken from the real functions, with the ids and the times made round. Switched off by the flag meet.tag_along: until meet_get_state() lists the feature an app shows nothing of it, nor a word about it on the page of the plans.",
+  "meet_get_state": {
+    "note": "Only these two are new, and only while the feature is on for the caller. unread.tag_along counts the people waiting for the author's answer (at most 20 for each Tag along) and news not yet read; the other numbers do not contain it.",
+    "features": [
+      "discovery",
+      "nearby",
+      "chat",
+      "photo_verification",
+      "vip",
+      "tag_along"
+    ],
+    "unread": {
+      "chats": 0,
+      "likes": 0,
+      "matches": 0,
+      "requests": 0,
+      "tag_along": 2
+    }
+  },
+  "setting": {
+    "note": "get_bootstrap().remote_config['meet.tag_along']. The app reads it to offer sensible choices; the server decides.",
+    "value": {
+      "per_day": 3,
+      "max_open": 2,
+      "asks_per_day": 10,
+      "min_lead_minutes": 60,
+      "max_ahead_days": 30,
+      "max_stay_hours": 72,
+      "note_max_chars": 300
+    }
+  },
+  "steps": {
+    "note": "What the page for somebody who cannot take part yet asks, in this order. The same order as the errors of every call.",
+    "order": [
+      "ERR_MEET_PROFILE_INCOMPLETE",
+      "ERR_MEET_VERIFICATION_REQUIRED",
+      "ERR_MEET_PERK_REQUIRED"
+    ],
+    "perk": "tag_along"
+  },
+  "titles": [
+    "food",
+    "cinema",
+    "party",
+    "shopping",
+    "sport",
+    "sightseeing",
+    "other"
+  ],
+  "somebody_else": {
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+    "role": "other",
+    "status": "open",
+    "title": "cinema",
+    "note": "I would like to see the new film. Everybody pays for their own ticket.",
+    "city_code": "lagos",
+    "area_label": "Lagos",
+    "km": 1,
+    "day": "2027-03-06",
+    "part_of_day": "evening",
+    "hours": 3,
+    "place": null,
+    "starts_at": null,
+    "ends_at": null,
+    "person": {
+      "profile_id": "f2a4c9d1-3e58-4b7a-8c12-6d0e9f5b4a22",
+      "first_name": "Zainab",
+      "verified": true,
+      "photo": {
+        "photo_id": "b91d6e07-8c43-4e2f-a5d9-0f7c3a6e1b33",
+        "thumb_path": "f2a4c9d1-3e58-4b7a-8c12-6d0e9f5b4a22/pt/b91d6e07-8c43-4e2f-a5d9-0f7c3a6e1b33.jpg"
+      }
+    },
+    "my_request": null,
+    "can_ask": true,
+    "requests": null,
+    "companion": null,
+    "hidden_because": null,
+    "unseen": false,
+    "created_at": null
+  },
+  "asking": {
+    "request": {
+      "p_tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+      "p_note": "I have been waiting for that film!"
+    },
+    "sent": {
+      "reason": null,
+      "status": "sent",
+      "request_id": "08e5a7b3-1f6c-4d92-b3a8-5e4d2c9f7a44",
+      "restricted_until": null
+    },
+    "blocked": {
+      "reason": "solicitation",
+      "status": "blocked",
+      "request_id": null,
+      "restricted_until": null
+    },
+    "note": "A note that is refused is answered, not raised, because it counts as a strike (as in blocked-message.json): nothing is sent, the author sees nothing. 'reason' is the category. p_note may be null."
+  },
+  "asked_and_waiting": {
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+    "role": "asked",
+    "status": "open",
+    "title": "cinema",
+    "note": "I would like to see the new film. Everybody pays for their own ticket.",
+    "city_code": "lagos",
+    "area_label": "Lagos",
+    "km": 1,
+    "day": "2027-03-06",
+    "part_of_day": "evening",
+    "hours": 3,
+    "place": null,
+    "starts_at": null,
+    "ends_at": null,
+    "person": {
+      "profile_id": "f2a4c9d1-3e58-4b7a-8c12-6d0e9f5b4a22",
+      "first_name": "Zainab",
+      "verified": true,
+      "photo": {
+        "photo_id": "b91d6e07-8c43-4e2f-a5d9-0f7c3a6e1b33",
+        "thumb_path": "f2a4c9d1-3e58-4b7a-8c12-6d0e9f5b4a22/pt/b91d6e07-8c43-4e2f-a5d9-0f7c3a6e1b33.jpg"
+      }
+    },
+    "my_request": {
+      "request_id": "08e5a7b3-1f6c-4d92-b3a8-5e4d2c9f7a44",
+      "status": "waiting",
+      "note": "I have been waiting for that film!",
+      "created_at": "2027-03-03T12:05:00+01:00",
+      "conversation_id": null
+    },
+    "can_ask": false,
+    "requests": null,
+    "companion": null,
+    "hidden_because": null,
+    "unseen": false,
+    "created_at": null
+  },
+  "author_with_requests": {
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+    "role": "author",
+    "status": "open",
+    "title": "cinema",
+    "note": "I would like to see the new film. Everybody pays for their own ticket.",
+    "city_code": "lagos",
+    "area_label": "Lagos",
+    "km": null,
+    "day": "2027-03-06",
+    "part_of_day": "evening",
+    "hours": 3,
+    "place": {
+      "name": "Palm Court Cinema",
+      "lat": 6.45,
+      "lng": 3.41
+    },
+    "starts_at": "2027-03-06T18:30:00+01:00",
+    "ends_at": "2027-03-06T21:30:00+01:00",
+    "person": null,
+    "my_request": null,
+    "can_ask": false,
+    "requests": [
+      {
+        "request_id": "c3d8f160-9b27-4a5e-8f41-7a2b6e0d5c55",
+        "note": null,
+        "created_at": "2027-03-03T12:05:00+01:00",
+        "person": {
+          "profile_id": "5e6a1b9c-4d70-4c83-9e25-1d3f8a7c6b66",
+          "first_name": "Amara",
+          "verified": true,
+          "photo": {
+            "photo_id": "a47c0e52-6f19-4b38-b7d4-9c5e2f8d1a77",
+            "thumb_path": "5e6a1b9c-4d70-4c83-9e25-1d3f8a7c6b66/pt/a47c0e52-6f19-4b38-b7d4-9c5e2f8d1a77.jpg"
+          }
+        }
+      },
+      {
+        "request_id": "08e5a7b3-1f6c-4d92-b3a8-5e4d2c9f7a44",
+        "note": "I have been waiting for that film!",
+        "created_at": "2027-03-03T12:05:00+01:00",
+        "person": {
+          "profile_id": "d0b3f7a8-2c65-4e91-8a06-4f1e7d9c3b88",
+          "first_name": "Kunle",
+          "verified": true,
+          "photo": {
+            "photo_id": "1c9e4d76-7a30-4f5b-9b82-8e6d0a3f5c99",
+            "thumb_path": "d0b3f7a8-2c65-4e91-8a06-4f1e7d9c3b88/pt/1c9e4d76-7a30-4f5b-9b82-8e6d0a3f5c99.jpg"
+          }
+        }
+      }
+    ],
+    "companion": null,
+    "hidden_because": null,
+    "unseen": false,
+    "created_at": "2027-03-03T12:05:00+01:00"
+  },
+  "yes": {
+    "status": "accepted",
+    "request_id": "08e5a7b3-1f6c-4d92-b3a8-5e4d2c9f7a44",
+    "conversation_id": "e85f2a1d-0b94-4c67-a1e3-2b7d9c4f6eaa"
+  },
+  "companion": {
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+    "role": "companion",
+    "status": "filled",
+    "title": "cinema",
+    "note": "I would like to see the new film. Everybody pays for their own ticket.",
+    "city_code": "lagos",
+    "area_label": "Lagos",
+    "km": 1,
+    "day": "2027-03-06",
+    "part_of_day": "evening",
+    "hours": 3,
+    "place": {
+      "name": "Palm Court Cinema",
+      "lat": 6.45,
+      "lng": 3.41
+    },
+    "starts_at": "2027-03-06T18:30:00+01:00",
+    "ends_at": "2027-03-06T21:30:00+01:00",
+    "person": {
+      "profile_id": "f2a4c9d1-3e58-4b7a-8c12-6d0e9f5b4a22",
+      "first_name": "Zainab",
+      "verified": true,
+      "photo": {
+        "photo_id": "b91d6e07-8c43-4e2f-a5d9-0f7c3a6e1b33",
+        "thumb_path": "f2a4c9d1-3e58-4b7a-8c12-6d0e9f5b4a22/pt/b91d6e07-8c43-4e2f-a5d9-0f7c3a6e1b33.jpg"
+      }
+    },
+    "my_request": {
+      "request_id": "08e5a7b3-1f6c-4d92-b3a8-5e4d2c9f7a44",
+      "status": "accepted",
+      "note": "I have been waiting for that film!",
+      "created_at": "2027-03-03T12:05:00+01:00",
+      "conversation_id": "e85f2a1d-0b94-4c67-a1e3-2b7d9c4f6eaa"
+    },
+    "can_ask": false,
+    "requests": null,
+    "companion": null,
+    "hidden_because": null,
+    "unseen": true,
+    "created_at": null
+  },
+  "author_with_companion": {
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+    "role": "author",
+    "status": "filled",
+    "title": "cinema",
+    "note": "I would like to see the new film. Everybody pays for their own ticket.",
+    "city_code": "lagos",
+    "area_label": "Lagos",
+    "km": null,
+    "day": "2027-03-06",
+    "part_of_day": "evening",
+    "hours": 3,
+    "place": {
+      "name": "Palm Court Cinema",
+      "lat": 6.45,
+      "lng": 3.41
+    },
+    "starts_at": "2027-03-06T18:30:00+01:00",
+    "ends_at": "2027-03-06T21:30:00+01:00",
+    "person": null,
+    "my_request": null,
+    "can_ask": false,
+    "requests": [],
+    "companion": {
+      "request_id": "08e5a7b3-1f6c-4d92-b3a8-5e4d2c9f7a44",
+      "conversation_id": "e85f2a1d-0b94-4c67-a1e3-2b7d9c4f6eaa",
+      "person": {
+        "profile_id": "d0b3f7a8-2c65-4e91-8a06-4f1e7d9c3b88",
+        "first_name": "Kunle",
+        "verified": true,
+        "photo": {
+          "photo_id": "1c9e4d76-7a30-4f5b-9b82-8e6d0a3f5c99",
+          "thumb_path": "d0b3f7a8-2c65-4e91-8a06-4f1e7d9c3b88/pt/1c9e4d76-7a30-4f5b-9b82-8e6d0a3f5c99.jpg"
+        }
+      }
+    },
+    "hidden_because": null,
+    "unseen": false,
+    "created_at": "2027-03-03T12:05:00+01:00"
+  },
+  "asked_and_closed": {
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+    "role": "asked",
+    "status": "closed",
+    "title": "cinema",
+    "note": null,
+    "city_code": "lagos",
+    "area_label": "Lagos",
+    "km": null,
+    "day": "2027-03-06",
+    "part_of_day": "evening",
+    "hours": 3,
+    "place": null,
+    "starts_at": null,
+    "ends_at": null,
+    "person": null,
+    "my_request": {
+      "request_id": "c3d8f160-9b27-4a5e-8f41-7a2b6e0d5c55",
+      "status": "closed",
+      "note": null,
+      "created_at": "2027-03-03T12:05:00+01:00",
+      "conversation_id": null
+    },
+    "can_ask": false,
+    "requests": null,
+    "companion": null,
+    "hidden_because": null,
+    "unseen": false,
+    "created_at": null
+  },
+  "asked_and_called_off": {
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11",
+    "role": "asked",
+    "status": "closed",
+    "title": "cinema",
+    "note": null,
+    "city_code": "lagos",
+    "area_label": "Lagos",
+    "km": null,
+    "day": "2027-03-06",
+    "part_of_day": "evening",
+    "hours": 3,
+    "place": null,
+    "starts_at": null,
+    "ends_at": null,
+    "person": null,
+    "my_request": {
+      "request_id": "08e5a7b3-1f6c-4d92-b3a8-5e4d2c9f7a44",
+      "status": "called_off",
+      "note": "I have been waiting for that film!",
+      "created_at": "2027-03-03T12:05:00+01:00",
+      "conversation_id": null
+    },
+    "can_ask": false,
+    "requests": null,
+    "companion": null,
+    "hidden_because": null,
+    "unseen": true,
+    "created_at": null
+  },
+  "cancelled": {
+    "status": "cancelled",
+    "tag_along_id": "7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11"
+  },
+  "reading": {
+    "role": {
+      "author": "My own.",
+      "companion": "I am going too: the place and the hours are there.",
+      "asked": "I have asked; nothing more is told than before.",
+      "other": "Somebody else's, which I could ask about. my_request is there too when I took an earlier one back."
+    },
+    "status": "open or closed for 'asked' and 'other'; open, filled, cancelled or ended for 'author' and 'companion'.",
+    "my_request.status": {
+      "waiting": "No answer yet.",
+      "accepted": "I am going.",
+      "called_off": "The author called it off, or cannot come.",
+      "withdrawn": "I took it back, or am not coming.",
+      "closed": "Not this time. Never which of the reasons: a no, too late, begun, or anything else."
+    },
+    "hidden_because": "For the author of an open one that nobody sees at the moment, as far as they can do something about it: review (a person reads the note), profile, paused, verification or plan. null otherwise.",
+    "day_and_part": "The day people would name: one in the morning belongs to the night before. morning from 5, afternoon from 12, evening from 17, night from 22, in the time of the city.",
+    "km": "Whole kilometres, at least 1, from the reader's own area to an area about five kilometres across around the place; null when the reader has no area.",
+    "requests": "The first 30 that wait, the oldest first. A person who does not take part at the moment is left out and comes back by themselves."
+  },
+  "lists": {
+    "meet_tag_alongs(p_limit)": "Rows as somebody_else or asked_and_waiting: what I can ask about, the soonest first and then the nearest. 1 to 50, 30 without a number.",
+    "meet_my_tag_alongs()": "{mine: [...], asked: [...]}, at most 50 each, what is still to come first: mine as author_with_requests or author_with_companion, asked as the others. Both this and meet_get_tag_along() take the mark 'unseen' away after the answer."
+  },
+  "reporting": {
+    "rpc": "meet_report",
+    "p_subject_kind": "meet_tag_along",
+    "p_subject_id": "The tag_along_id of somebody else's, or, for its author, the request_id of a request.",
+    "note": "The reasons are those of every report in Meet. 'Asked for or offered money for company' is asking_for_gifts, and hides it at once, as child_safety, underage, scam_or_money_request, sexual_content, threat_or_violence and offline_safety do. One that is gone or was taken down already answers ERR_MEET_PROFILE_NOT_FOUND."
+  },
+  "notices": [
+    {
+      "to": "the author",
+      "when": "somebody asks, at most once an hour for each Tag along",
+      "kind": "meet_request",
+      "title_key": "notification.meet.tag_along.request.title",
+      "deep_link": "/meet/tag-along/7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11"
+    },
+    {
+      "to": "who asked",
+      "when": "the author says yes",
+      "kind": "meet_match",
+      "title_key": "notification.meet.tag_along.accepted.title",
+      "deep_link": "/meet/chats/e85f2a1d-0b94-4c67-a1e3-2b7d9c4f6eaa"
+    },
+    {
+      "to": "the author",
+      "when": "the accepted person is not coming after all",
+      "kind": "meet_account",
+      "title_key": "notification.meet.tag_along.left.title",
+      "deep_link": "/meet/tag-along/7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11"
+    },
+    {
+      "to": "who asked or was accepted",
+      "when": "the author calls it off or cannot come",
+      "kind": "meet_account",
+      "title_key": "notification.meet.tag_along.called_off.title",
+      "deep_link": "/meet/tag-along/7b0f2c4e-5a1d-4f39-9d60-3c8e1b7a2f11"
+    }
+  ],
+  "notices_never_say": "Where, when, who, or why. A no is told to nobody.",
+  "errors_a_client_will_see": {
+    "ERR_MEET_TAG_ALONG_NOT_FOUND": "Opening one that is gone, also from an older notice, or answering what is not one's own.",
+    "ERR_MEET_TAG_ALONG_CLOSED": "Asking, or saying yes, a moment too late.",
+    "ERR_MEET_TAG_ALONG_LIMIT": "A new one while max_open are open.",
+    "ERR_MEET_TAG_ALONG_TIME_INVALID": "details: starts_too_soon, starts_too_late, stay_too_short or stay_too_long.",
+    "ERR_MEET_DAILY_LIMIT": "per_day new ones or asks_per_day requests in the last 24 hours.",
+    "ERR_MEET_CONTACT_NOT_ALLOWED, ERR_MEET_SOLICITATION_NOT_ALLOWED, ERR_CONTENT_NOT_ALLOWED": "The name of the place or the note of a new one; details says which: place_name or note.",
+    "ERR_LOCATION_UNAVAILABLE": "The place is in another country.",
+    "ERR_MEET_RESTRICTED": "A new one or a request during a restriction."
+  }
+}

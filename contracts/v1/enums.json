@@ -214,7 +214,8 @@
       "meet_match",
       "meet_message",
       "meet_reminder",
-      "meet_account"
+      "meet_account",
+      "meet_request"
     ],
     "offer_status": [
       "pending",

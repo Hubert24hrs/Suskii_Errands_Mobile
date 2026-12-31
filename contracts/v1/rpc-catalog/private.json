@@ -202,7 +202,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20261126120800_meet_v5_verification.sql"
+      "defined_in": "20261230220100_meet_tag_along.sql"
     },
     {
       "name": "meet_upload_allowed",

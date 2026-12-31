@@ -15,6 +15,7 @@ which. Files marked M2 describe the Cowrie economy (ADR-0027, ADR-0028), which s
 | [`held-photo.json`](held-photo.json) | Photos in every review state, and the moderator's queue row | Google checks every photo first (ADR-0065). In NG and RW one with nothing found is approved at once (ADR-0031); a flagged or unchecked one, and every photo where `meet.photos.auto_approve` is off (OD-41), waits for a person; only the owner sees the others |
 | [`negative-balance.json`](negative-balance.json) | M2. A refund clawed back below zero | Spends are refused but buying is allowed, and bonus Cowries cannot be spent meanwhile |
 | [`pending-purchase.json`](pending-purchase.json) | M2. A slow payment Play reports as PENDING | Nothing is credited until PURCHASED; prices come only from Play's own strings |
+| [`tag-along.json`](tag-along.json) | A Tag along as each reader gets it: somebody looking for company, their author, the person who asked, the one who was accepted; and the refusals | One shape for every reader, with `null` for what is not theirs to know. The place and the hours are the author's and the accepted companion's alone |
 | [`contact_filter_cases.json`](contact_filter_cases.json) | 406 test vectors and 13 multi-message sequences for `private.meet_screen_text` | pgTAP 75, the Dart mock and the TypeScript mock all load this file by path, which is why its name is the design's and not kebab-case |
 
 ## Rules these obey

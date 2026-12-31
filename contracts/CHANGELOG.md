@@ -6,6 +6,26 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Tag along in Meet, switched off (2026-12-30, `20261230220000` to `20261230220300`, ADR-0071). While the
+flag `meet.tag_along` is off no answer an app knows has a new field, number or notice. The apps in use need to know
+none of it once it is on either: they ignore a feature and a perk they do not name.
+- **New functions.** `meet_tag_alongs`, `meet_get_tag_along`, `meet_my_tag_alongs`, `meet_create_tag_along`,
+  `meet_ask_tag_along`, `meet_respond_tag_along_request`, `meet_withdraw_tag_along_request` and `meet_cancel_tag_along`.
+  Every reader gets the same shape, with null for what is not theirs to know: `v1/fixtures/meet/tag-along.json`. With
+  the flag off they answer `ERR_FEATURE_UNAVAILABLE`, but calling off, taking back and saying no stay possible.
+- **Codes.** `ERR_MEET_TAG_ALONG_NOT_FOUND`, `ERR_MEET_TAG_ALONG_CLOSED`, `ERR_MEET_TAG_ALONG_LIMIT` and
+  `ERR_MEET_TAG_ALONG_TIME_INVALID`. `ERR_MEET_PERK_REQUIRED` names the perk `tag_along`, and
+  `ERR_MEET_PROFILE_INCOMPLETE` has the detail `paused` here.
+- **Where it shows.** `meet_get_state` lists the feature `tag_along`, and has `unread.tag_along`, only for whom it is
+  on. `remote_config` has the setting `meet.tag_along`, and `meet.tiers` the perk in Premium, so in Gold too, and in
+  VIP. An app says nothing about it on the page of the plans before the feature is listed.
+- **Around it.** `notification_kind` has `meet_request`, counted with likes and winks in the settings. `meet_report` takes
+  the subject `meet_tag_along`, and `admin_meet_moderation_queue` returns it with the content of a Tag along or of a
+  request for one. A match can begin with a yes to a request (`state-machines/meet_match.json`, transitions 8 and 9).
+- **On the way out.** `meet_unmatch`, `meet_block`, `change_my_country`, `meet_delete_profile` and
+  `request_account_deletion` also end what the person had agreed here, and tell whoever was counting on it. Their
+  arguments and answers are the same.
+
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
 the released app reads all of it.
 - `meet_get_state`: `profile.status` is `draft` for somebody who left the sign-up with a photo and no area. It is

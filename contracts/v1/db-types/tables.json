@@ -3777,7 +3777,8 @@
               "meet_match",
               "meet_message",
               "meet_reminder",
-              "meet_account"
+              "meet_account",
+              "meet_request"
             ],
             "enum_name": "notification_kind"
           },
