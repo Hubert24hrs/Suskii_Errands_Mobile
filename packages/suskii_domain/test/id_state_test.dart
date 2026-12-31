@@ -1,0 +1,311 @@
+import 'package:suskii_domain/suskii_domain.dart';
+import 'package:test/test.dart';
+
+/// Every pair of statuses of the number and the photo: the stage, what is
+/// sent next (`all` the whole form, `number` without a photo, `photo` alone,
+/// `-` nothing), what happens to the kind of ID, and `another` where the
+/// person may take another ID instead.
+///
+/// The last columns say it for a number step with a kind of ID on file and,
+/// where that is something else, for one without.
+const String _table = '''
+notStarted     | notStarted     | notStarted    all    ask           |
+notStarted     | consentPending | notStarted    all    ask           |
+notStarted     | inProgress     | notStarted    all    ask           |
+notStarted     | inReview       | numberMissing number ask another   |
+notStarted     | verified       | numberMissing number ask another   |
+notStarted     | rejected       | photoRefused  all    ask           |
+notStarted     | expired        | expired       all    ask           |
+
+consentPending | notStarted     | notStarted    all    ask           |
+consentPending | consentPending | notStarted    all    ask           |
+consentPending | inProgress     | notStarted    all    ask           |
+consentPending | inReview       | numberMissing number ask another   |
+consentPending | verified       | numberMissing number ask another   |
+consentPending | rejected       | photoRefused  all    ask           |
+consentPending | expired        | expired       all    ask           |
+
+inProgress     | notStarted     | photoMissing  photo  fixed another | notStarted    all    ask
+inProgress     | consentPending | photoMissing  photo  fixed another | notStarted    all    ask
+inProgress     | inProgress     | photoMissing  photo  fixed another | notStarted    all    ask
+inProgress     | inReview       | photoMissing  photo  fixed another | numberMissing number ask another
+inProgress     | verified       | photoMissing  photo  fixed another | numberMissing number ask another
+inProgress     | rejected       | photoRefused  photo  fixed another | photoRefused  all    ask
+inProgress     | expired        | expired       photo  fixed another | expired       all    ask
+
+inReview       | notStarted     | photoMissing  photo  fixed another |
+inReview       | consentPending | photoMissing  photo  fixed another |
+inReview       | inProgress     | photoMissing  photo  fixed another |
+inReview       | inReview       | waiting       -      fixed         |
+inReview       | verified       | waiting       -      fixed         |
+inReview       | rejected       | photoRefused  photo  fixed another |
+inReview       | expired        | expired       photo  fixed another |
+
+verified       | notStarted     | photoMissing  photo  fixed         |
+verified       | consentPending | photoMissing  photo  fixed         |
+verified       | inProgress     | photoMissing  photo  fixed         |
+verified       | inReview       | waiting       -      fixed         |
+verified       | verified       | verified      -      fixed         |
+verified       | rejected       | photoRefused  photo  fixed         |
+verified       | expired        | expired       photo  fixed         |
+
+rejected       | notStarted     | numberRefused all    ask           |
+rejected       | consentPending | numberRefused all    ask           |
+rejected       | inProgress     | numberRefused all    ask           |
+rejected       | inReview       | numberRefused number ask another   |
+rejected       | verified       | numberRefused number ask another   |
+rejected       | rejected       | bothRefused   all    ask           |
+rejected       | expired        | numberRefused all    ask           |
+
+expired        | notStarted     | expired       all    known         | expired       all    ask
+expired        | consentPending | expired       all    known         | expired       all    ask
+expired        | inProgress     | expired       all    known         | expired       all    ask
+expired        | inReview       | expired       all    known         | expired       all    ask
+expired        | verified       | expired       all    known         | expired       all    ask
+expired        | rejected       | expired       all    known         | expired       all    ask
+expired        | expired        | expired       all    known         | expired       all    ask
+''';
+
+KycStep _step(KycStepKind kind, KycStepStatus status, {String? idType}) =>
+    KycStep(
+      kind: kind,
+      status: status,
+      attemptCount: status == KycStepStatus.notStarted ? 0 : 1,
+      // On every status, so that a reason that is shown for a half that was
+      // not refused would be seen.
+      rejectionReasonKey: kind == KycStepKind.governmentId
+          ? 'kycRejectMismatch'
+          : 'kycRejectDocUnreadable',
+      idType: idType,
+    );
+
+KycStep _number(KycStepStatus status, {String? idType}) =>
+    _step(KycStepKind.governmentId, status, idType: idType);
+
+KycStep _photo(KycStepStatus status) =>
+    _step(KycStepKind.idDocumentCapture, status);
+
+/// One state in the words of the table.
+String _told(IdState state) => <String>[
+  state.stage.name,
+  switch (state.sending) {
+    IdSending.nothing => '-',
+    IdSending.numberAndPhoto => 'all',
+    IdSending.numberOnly => 'number',
+    IdSending.photoOnly => 'photo',
+  },
+  state.kindRule.name,
+  if (state.anotherIdAllowed) 'another',
+].join(' ');
+
+String _words(String cell) => cell.trim().split(RegExp(' +')).join(' ');
+
+void main() {
+  final rows = <(KycStepStatus, KycStepStatus), (String, String)>{
+    for (final line in _table.split('\n'))
+      if (line.trim().isNotEmpty)
+        if (line.split('|') case [
+          final number,
+          final photo,
+          final withKind,
+          final withoutKind,
+        ])
+          (
+            KycStepStatus.values.byName(number.trim()),
+            KycStepStatus.values.byName(photo.trim()),
+          ): (
+            _words(withKind),
+            _words(withoutKind.trim().isEmpty ? withKind : withoutKind),
+          ),
+  };
+
+  test('the table has every pair of the two statuses', () {
+    expect(rows.keys.toSet(), <(KycStepStatus, KycStepStatus)>{
+      for (final number in KycStepStatus.values)
+        for (final photo in KycStepStatus.values) (number, photo),
+    });
+  });
+
+  for (final MapEntry(key: (number, photo), value: (withKind, withoutKind))
+      in rows.entries) {
+    test('number ${number.name}, photo ${photo.name}', () {
+      for (final (idType, expected) in <(String?, String)>[
+        ('bvn', withKind),
+        (null, withoutKind),
+      ]) {
+        final state = idStateOf(
+          number: _number(number, idType: idType),
+          photo: _photo(photo),
+        );
+        expect(_told(state), expected, reason: 'kind on file: $idType');
+        // The kind is named whenever the person does not have to choose it.
+        expect(
+          state.idType,
+          state.kindRule == IdKindRule.ask ? null : idType,
+          reason: 'kind on file: $idType',
+        );
+        // A reason belongs to a half that was refused, and to no other.
+        expect(
+          (state.numberReasonKey, state.photoReasonKey),
+          (
+            number == KycStepStatus.rejected ? 'kycRejectMismatch' : null,
+            photo == KycStepStatus.rejected ? 'kycRejectDocUnreadable' : null,
+          ),
+        );
+      }
+    });
+  }
+
+  test('what is sent next is always something the server takes', () {
+    for (final number in KycStepStatus.values) {
+      for (final photo in KycStepStatus.values) {
+        for (final idType in <String?>['nin', null]) {
+          final state = idStateOf(
+            number: _number(number, idType: idType),
+            photo: _photo(photo),
+          );
+          final reason = '${number.name}, ${photo.name}, $idType';
+          final photoStays =
+              photo == KycStepStatus.inReview ||
+              photo == KycStepStatus.verified;
+          switch (state.sending) {
+            // `submit_identity` without a photo wants a good one on file.
+            case IdSending.numberOnly:
+              expect(photoStays, isTrue, reason: reason);
+              expect(number, isNot(KycStepStatus.verified), reason: reason);
+            // A photo alone needs the number it belongs to.
+            case IdSending.photoOnly:
+              expect(number, isNot(KycStepStatus.rejected), reason: reason);
+              expect(number, isNot(KycStepStatus.notStarted), reason: reason);
+            // An approved number refuses every other one.
+            case IdSending.numberAndPhoto:
+              expect(number, isNot(KycStepStatus.verified), reason: reason);
+            // Nobody is told to wait while a half is not there.
+            case IdSending.nothing:
+              expect(photoStays, isTrue, reason: reason);
+          }
+        }
+      }
+    }
+  });
+
+  test('a step that is not listed was not started', () {
+    expect(
+      idStateOf(number: null, photo: null),
+      idStateOf(
+        number: _number(KycStepStatus.notStarted),
+        photo: _photo(KycStepStatus.notStarted),
+      ),
+    );
+    expect(
+      idStateOf(number: null, photo: _photo(KycStepStatus.inReview)).stage,
+      IdStage.numberMissing,
+    );
+    expect(
+      idStateOf(
+        number: _number(KycStepStatus.inProgress, idType: 'nin'),
+        photo: null,
+      ).stage,
+      IdStage.photoMissing,
+    );
+  });
+
+  group('a kind of ID that goes without a photo', () {
+    IdState state(
+      KycStepStatus number, {
+      String? idType = 'nin',
+      KycStepStatus photo = KycStepStatus.notStarted,
+    }) => idStateOf(
+      number: _number(number, idType: idType),
+      photo: _photo(photo),
+      photoNeeded: false,
+    );
+
+    test('the number decides alone', () {
+      expect(_told(state(KycStepStatus.inProgress)), 'waiting - fixed');
+      expect(_told(state(KycStepStatus.inReview)), 'waiting - fixed');
+      expect(_told(state(KycStepStatus.verified)), 'verified - fixed');
+      expect(_told(state(KycStepStatus.expired)), 'expired all known');
+    });
+
+    test('an old photo that was refused is no reason to send one', () {
+      final refused = state(
+        KycStepStatus.inReview,
+        photo: KycStepStatus.rejected,
+      );
+      expect(_told(refused), 'waiting - fixed');
+      expect(refused.photoReasonKey, isNull);
+    });
+
+    test('without a number on file nobody knows the kind', () {
+      expect(
+        _told(state(KycStepStatus.rejected, idType: null)),
+        'numberRefused all ask',
+      );
+      expect(
+        _told(state(KycStepStatus.notStarted, idType: null)),
+        'notStarted all ask',
+      );
+    });
+  });
+
+  group('from the profile', () {
+    ProviderKycProfile profile(List<KycStep> steps) => ProviderKycProfile(
+      userId: 'user-1',
+      kind: ProviderKind.individual,
+      serviceCategoryIds: const <String>[],
+      serviceAreaIds: const <String>[],
+      steps: steps,
+      overallStatus: KycStepStatus.inProgress,
+    );
+
+    test('the two halves are one thing where the country asks for both', () {
+      final state = profile(<KycStep>[
+        _step(KycStepKind.policeClearance, KycStepStatus.verified),
+        _number(KycStepStatus.inProgress, idType: 'voters_card'),
+        _photo(KycStepStatus.notStarted),
+      ]).idState(null);
+      expect(state?.stage, IdStage.photoMissing);
+      expect(state?.idType, 'voters_card');
+    });
+
+    test('a country that asks for one half keeps what it has', () {
+      expect(
+        profile(<KycStep>[_number(KycStepStatus.inReview)]).idState(null),
+        isNull,
+      );
+      // Filed before the country stopped asking for it.
+      expect(
+        profile(<KycStep>[
+          _number(KycStepStatus.inReview, idType: 'nin'),
+          _photo(KycStepStatus.verified).copyWith(isRequired: false),
+        ]).idState(null),
+        isNull,
+      );
+      expect(profile(const <KycStep>[]).idState(null), isNull);
+    });
+
+    test('the pack says whether the kind on file has a photo', () {
+      const pack = CountryPack(
+        countryCode: 'NG',
+        status: CountryStatus.live,
+        currencyCode: 'NGN',
+        supportedLanguages: <String>['en'],
+        defaultLanguage: 'en',
+        launchCities: <String>[],
+        emergencyNumbers: <EmergencyNumber>[],
+        offerTtlSeconds: 600,
+        maxNegotiationRounds: 5,
+        idTypeDetails: <String, IdTypeDetails>{
+          'nin': IdTypeDetails(needsPhoto: false),
+        },
+      );
+      ProviderKycProfile sent(String idType) => profile(<KycStep>[
+        _number(KycStepStatus.inProgress, idType: idType),
+        _photo(KycStepStatus.notStarted),
+      ]);
+      expect(sent('nin').idState(pack)?.stage, IdStage.waiting);
+      expect(sent('passport').idState(pack)?.stage, IdStage.photoMissing);
+    });
+  });
+}

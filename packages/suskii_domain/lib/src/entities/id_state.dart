@@ -1,0 +1,205 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+import '../enums.dart';
+import 'catalog.dart';
+import 'verification.dart';
+
+part 'id_state.freezed.dart';
+
+/// How far an ID has come. It has two halves, the number (`government_id`)
+/// and the photo of it (`id_document_capture`), and people see one ID.
+enum IdStage {
+  /// Neither half is on file.
+  notStarted,
+
+  /// The number is on file and waits for its photo. No officer looks at it
+  /// before that.
+  photoMissing,
+
+  /// A photo is on file and the number was never sent.
+  numberMissing,
+
+  /// Nothing is left to send: an officer has at least one half to look at and
+  /// the other is not refused.
+  waiting,
+
+  /// The number was refused. A photo that waits or is approved stays.
+  numberRefused,
+
+  /// The photo was refused. A number that waits or is approved stays.
+  photoRefused,
+
+  bothRefused,
+  verified,
+
+  /// A half that was approved has run out.
+  expired,
+}
+
+/// The call that sends what is still wanted.
+enum IdSending {
+  nothing,
+
+  /// The whole form: `submit_identity` with a photo.
+  numberAndPhoto,
+
+  /// `submit_identity` without a photo: the one on file stays.
+  numberOnly,
+
+  /// `submit_kyc_step` with the photo, for the number that is on file.
+  photoOnly,
+}
+
+/// What the form does about the kind of ID.
+enum IdKindRule {
+  /// Nothing is on file that says the kind, so the person chooses it. The
+  /// server forgets the kind together with a number it refuses.
+  ask,
+
+  /// The form starts with the kind on file, and the person may change it.
+  known,
+
+  /// The kind on file stays, also one the country no longer offers: a photo
+  /// is the photo of that ID.
+  fixed,
+}
+
+@freezed
+abstract class IdState with _$IdState {
+  const factory IdState({
+    required IdStage stage,
+    required IdSending sending,
+    required IdKindRule kindRule,
+
+    /// The kind on file, in the pack's word for it. Null while [kindRule] is
+    /// [IdKindRule.ask].
+    String? idType,
+
+    /// Why a half was refused, each a localization key. Null for a half that
+    /// is not refused.
+    String? numberReasonKey,
+    String? photoReasonKey,
+
+    /// Whether the person may take another ID instead of finishing this one:
+    /// the whole form with a new photo. An approved number cannot be changed.
+    @Default(false) bool anotherIdAllowed,
+  }) = _IdState;
+}
+
+/// What is true about somebody's ID, from its two steps. A step that is not
+/// listed counts as not started. Pass [photoNeeded] false for a kind on file
+/// that goes without a picture (`CountryPack.idTypeNeedsPhoto`).
+///
+/// A photo on file can turn out to be a step without a file, which only the
+/// server knows. It then answers a number sent alone with ERR_INVALID_ARGUMENT
+/// and the detail `photo_path`, and the form has to ask for a photo after all.
+IdState idStateOf({
+  required KycStep? number,
+  required KycStep? photo,
+  bool photoNeeded = true,
+}) {
+  final onFile = number?.idType;
+  var numberHalf = switch (number?.status) {
+    // The server's word for a number whose photo is missing. Without a kind
+    // there is no number behind it.
+    KycStepStatus.inProgress when onFile != null => _Half.incomplete,
+    final status => _halfOf(status),
+  };
+  var photoHalf = _halfOf(photo?.status);
+  if (!photoNeeded && onFile != null) {
+    if (numberHalf == _Half.incomplete) numberHalf = _Half.waiting;
+    photoHalf = _Half.approved;
+  }
+
+  final (IdStage stage, IdSending sending) = switch ((numberHalf, photoHalf)) {
+    // Another ID was issued by now, so its photo is a new one too.
+    (_Half.expired, _) => (IdStage.expired, IdSending.numberAndPhoto),
+
+    (_Half.none, _Half.none) => (IdStage.notStarted, IdSending.numberAndPhoto),
+    (_Half.none, _Half.waiting || _Half.approved) => (
+      IdStage.numberMissing,
+      IdSending.numberOnly,
+    ),
+    (_Half.none, _Half.refused) => (
+      IdStage.photoRefused,
+      IdSending.numberAndPhoto,
+    ),
+    (_Half.none, _Half.expired) => (IdStage.expired, IdSending.numberAndPhoto),
+
+    (_Half.refused, _Half.waiting || _Half.approved) => (
+      IdStage.numberRefused,
+      IdSending.numberOnly,
+    ),
+    (_Half.refused, _Half.refused) => (
+      IdStage.bothRefused,
+      IdSending.numberAndPhoto,
+    ),
+    (_Half.refused, _) => (IdStage.numberRefused, IdSending.numberAndPhoto),
+
+    // The number is on file from here on, so what is left is its photo.
+    (_, _Half.refused) => (IdStage.photoRefused, IdSending.photoOnly),
+    (_, _Half.expired) => (IdStage.expired, IdSending.photoOnly),
+    (_Half.incomplete, _) ||
+    (_, _Half.none) => (IdStage.photoMissing, IdSending.photoOnly),
+    (_Half.approved, _Half.approved) => (IdStage.verified, IdSending.nothing),
+    (_, _) => (IdStage.waiting, IdSending.nothing),
+  };
+
+  final kindRule = switch (sending) {
+    IdSending.photoOnly || IdSending.nothing => IdKindRule.fixed,
+    IdSending.numberAndPhoto
+        when numberHalf == _Half.expired && onFile != null =>
+      IdKindRule.known,
+    _ => IdKindRule.ask,
+  };
+  return IdState(
+    stage: stage,
+    sending: sending,
+    kindRule: kindRule,
+    idType: kindRule == IdKindRule.ask ? null : onFile,
+    numberReasonKey: numberHalf == _Half.refused
+        ? number?.rejectionReasonKey
+        : null,
+    photoReasonKey: photoHalf == _Half.refused
+        ? photo?.rejectionReasonKey
+        : null,
+    anotherIdAllowed:
+        numberHalf != _Half.approved &&
+        (sending == IdSending.numberOnly || sending == IdSending.photoOnly),
+  );
+}
+
+/// One half of the ID, as far as the table above tells the statuses apart.
+enum _Half { none, incomplete, waiting, approved, refused, expired }
+
+_Half _halfOf(KycStepStatus? status) => switch (status) {
+  null ||
+  KycStepStatus.notStarted ||
+  KycStepStatus.consentPending ||
+  KycStepStatus.inProgress => _Half.none,
+  KycStepStatus.inReview => _Half.waiting,
+  KycStepStatus.verified => _Half.approved,
+  KycStepStatus.rejected => _Half.refused,
+  KycStepStatus.expired => _Half.expired,
+};
+
+extension IdInOneForm on ProviderKycProfile {
+  /// The ID as one thing, or null where the country does not ask for both
+  /// halves: whatever it does ask for then keeps a place of its own.
+  IdState? idState(CountryPack? pack) {
+    KycStep? number;
+    KycStep? photo;
+    for (final step in steps) {
+      if (!step.isRequired) continue;
+      if (step.kind == KycStepKind.governmentId) number = step;
+      if (step.kind == KycStepKind.idDocumentCapture) photo = step;
+    }
+    if (number == null || photo == null) return null;
+    final kind = number.idType;
+    return idStateOf(
+      number: number,
+      photo: photo,
+      photoNeeded: kind == null || (pack?.idTypeNeedsPhoto(kind) ?? true),
+    );
+  }
+}
