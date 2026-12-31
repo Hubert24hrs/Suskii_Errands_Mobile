@@ -63,6 +63,21 @@ const WEBP_ANIMATION = new Set(["ANIM", "ANMF"]);
 const VP8X_METADATA_FLAGS = 0x0c;
 const VP8X_ANIMATION_FLAG = 0x02;
 
+/**
+ * How many parts a file may have; one with more is `corrupt`. A part is what the walk meets next: a
+ * JPEG marker with its segment, and with the scan after it, or a PNG or WebP chunk. Restart markers
+ * in a scan are none, nor is anything after the end of the picture.
+ *
+ * What encoders write, in a file of the 8 MB the inbox takes:
+ * - JPEG: some 20. 128 more if it were full of metadata, in segments of 64 KB, at most 255 for a
+ *   colour profile, and four for each scan of a progressive picture, which has ten or so.
+ * - PNG: 1,030 from libpng, which Android, the browsers and the app use (8 KB of pixels to a chunk),
+ *   and 2,050 from FFmpeg, whose 4 KB are the least we know of. A chunk for each row of the tallest
+ *   picture the worker takes, 4,096 pixels and interlaced, would be 7,680.
+ * - WebP: six, with transparency, a colour profile and both kinds of metadata.
+ */
+const MAX_PARTS: Record<ImageKind, number> = { jpeg: 1024, png: 8192, webp: 1024 };
+
 function ascii(bytes: Uint8Array, at: number, length: number): string {
   return String.fromCharCode(...bytes.subarray(at, at + length));
 }
@@ -114,7 +129,9 @@ function stripJpeg(b: Uint8Array): Stripped {
   let width = 0, height = 0;
   let exifSeen = false;
   let i = 2;
+  let seen = 0;
   while (true) {
+    if (++seen > MAX_PARTS.jpeg) throw new MediaError("corrupt");
     if (i + 1 >= b.length || b[i] !== 0xff) throw new MediaError("corrupt");
     // Fill bytes: any number of FF before a marker.
     while (i + 1 < b.length && b[i + 1] === 0xff) i++;
@@ -244,7 +261,9 @@ function stripPng(b: Uint8Array): Stripped {
   const parts: Uint8Array[] = [b.subarray(0, 8)];
   let width = 0, height = 0;
   let i = 8;
+  let seen = 0;
   while (true) {
+    if (++seen > MAX_PARTS.png) throw new MediaError("corrupt");
     if (i + 12 > b.length) throw new MediaError("corrupt");
     const length = view.getUint32(i);
     const type = ascii(b, i + 4, 4);
@@ -277,7 +296,9 @@ function stripWebp(b: Uint8Array): Stripped {
   let width = 0, height = 0;
   let image = false;
   let i = 12;
+  let seen = 0;
   while (i < riffEnd) {
+    if (++seen > MAX_PARTS.webp) throw new MediaError("corrupt");
     if (i + 8 > riffEnd) throw new MediaError("corrupt");
     const type = ascii(b, i, 4);
     const size = view.getUint32(i + 4, true);
@@ -328,14 +349,17 @@ function stripWebp(b: Uint8Array): Stripped {
 
 /**
  * The blocks still present that are not on the keep lists, by name. Empty for anything this
- * module produced; the worker checks it once more before a file is written.
+ * module produced; the worker checks it once more before a file is written. The limit on parts holds
+ * here too: the walk ends there and names it (`png:parts`). This answers and never throws.
  */
 export function metadataBlocks(input: Uint8Array): string[] {
   const kind = sniff(input);
   const found: string[] = [];
+  let seen = 0;
   if (kind === "jpeg") {
     let i = 2;
     while (i + 3 < input.length && input[i] === 0xff) {
+      if (++seen > MAX_PARTS.jpeg) return [...found, "jpeg:parts"];
       const m = input[i + 1];
       if (m === 0xda || m === 0xd9) break;
       const end = i + 2 + ((input[i + 2] << 8) | input[i + 3]);
@@ -350,6 +374,7 @@ export function metadataBlocks(input: Uint8Array): string[] {
   } else if (kind === "png") {
     const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
     for (let i = 8; i + 8 <= input.length;) {
+      if (++seen > MAX_PARTS.png) return [...found, "png:parts"];
       const type = ascii(input, i + 4, 4);
       if (!PNG_KEEP.has(type)) found.push(`png:${type}`);
       i += 12 + view.getUint32(i);
@@ -357,6 +382,7 @@ export function metadataBlocks(input: Uint8Array): string[] {
   } else if (kind === "webp") {
     const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
     for (let i = 12; i + 8 <= input.length;) {
+      if (++seen > MAX_PARTS.webp) return [...found, "webp:parts"];
       const type = ascii(input, i, 4);
       const size = view.getUint32(i + 4, true);
       if (!WEBP_KEEP.has(type)) found.push(`webp:${type.trim()}`);
