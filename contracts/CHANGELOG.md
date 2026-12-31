@@ -15,10 +15,14 @@ it. The console that sends no photo ids goes on working.
   is away because of the main photo) and `in_review` (a selfie waits for its answer). Fixture:
   `fixtures/meet/blue-tick.json`.
 - **`admin_meet_decide_verification`** takes a fifth, optional argument `p_photo_ids`: the photos that were really shown
-  next to the selfie. Read with an approval only. It answers `ERR_INVALID_ARGUMENT` to an empty list or more than 20,
-  `ERR_MEET_PHOTO_NOT_FOUND` when one is not this member's or no photo is left to compare with, and
-  `ERR_ILLEGAL_TRANSITION` when the main photo is not among them: show the photos again. Its answer has two more fields:
-  `verified` (the profile shows the tick now) and `can_try_again` (Meet lets this member send another selfie).
+  next to the selfie, the large and the small picture of each (`media_path` and `thumb_path` in the queue). Read with an
+  approval only. It answers `ERR_INVALID_ARGUMENT` to an empty list or more than 20, `ERR_MEET_PHOTO_NOT_FOUND` when one
+  is not this member's or no photo is left to compare with, and `ERR_ILLEGAL_TRANSITION` when the main photo is not among
+  them: show the photos again. Its answer has two more fields: `verified` (the profile shows the tick now) and
+  `can_try_again` (Meet lets this member send another selfie).
+- **Without `p_photo_ids`** a yes counts for the photos that were in the queue when this person first read it after the
+  selfie came in. When the main photo is not one of them, the answer is `approved` with `verified` false and the member
+  is asked for a new selfie.
 - **Notices** of kind `meet_account`, title `notification.meet.verification.title`, link `/meet/me/verify`: new bodies
   `notification.meet.verification.photo_changed` and `notification.meet.verification.expired`. The one about a refusal
   is sent only to somebody who can try again.

@@ -95,6 +95,7 @@
     }
   },
   "admin_meet_decide_verification": {
+    "note": "`p_photo_ids` are the photos of which the large and the small picture were both shown next to the selfie.",
     "request": {
       "p_idempotency_key": "console-selfie-decision-0001",
       "p_verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
@@ -108,6 +109,13 @@
       "verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
       "status": "approved",
       "verified": true,
+      "can_try_again": true
+    },
+    "approved_and_no_tick": {
+      "note": "Only without `p_photo_ids`: the main photo was not in the queue when this person first read it after the selfie came in. The member has been asked for a new selfie.",
+      "verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
+      "status": "approved",
+      "verified": false,
       "can_try_again": true
     },
     "rejected_and_suspended": {
