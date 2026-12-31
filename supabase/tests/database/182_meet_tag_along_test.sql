@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(141);
+SELECT plan(143);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || to_char(n, 'FM00')
@@ -335,9 +335,10 @@ SELECT is(ARRAY[
   'an hour ahead, a month at most, and up to three days');
 SELECT is(ARRAY[
     pg_temp.create_post('000000000121', pg_temp.evening(3), p_lat => -1.95, p_lng => 30.06),
-    pg_temp.create_post('000000000122', pg_temp.evening(3), p_lat => 0, p_lng => -30)],
-  ARRAY['P0001 ERR_LOCATION_UNAVAILABLE', 'P0001 ERR_LOCATION_UNAVAILABLE'],
-  'a place in their own country, and not in the sea');
+    pg_temp.create_post('000000000122', pg_temp.evening(3), p_lat => 0, p_lng => -30),
+    pg_temp.create_post('000000000123', pg_temp.evening(3), p_lat => 24, p_lng => 8)],
+  array_fill('P0001 ERR_LOCATION_UNAVAILABLE'::text, ARRAY[3]),
+  'a place in their own country, not in the sea, and not in a desert a thousand kilometres from its nearest city');
 INSERT INTO got SELECT 'joy1', pg_temp.create_post('000000000131', pg_temp.evening(5), interval '72 hours', NULL,
                                                    'sightseeing', '  Jabi   Lake Mall ', 9.0765, 7.4250)::jsonb;
 SELECT is(pg_temp.create_post('000000000131', pg_temp.evening(5), interval '72 hours', NULL, 'sightseeing',
@@ -826,8 +827,10 @@ SELECT ok(NOT (SELECT pg_temp.gives_away(val) FROM got WHERE name = 'left'), 'th
 SELECT is((SELECT ARRAY[n.kind::text, n.title_key] FROM public.notifications n WHERE n.user_id = pg_temp.uid('ada') AND n.title_key LIKE '%left%'), ARRAY['meet_account', 'notification.meet.tag_along.left.title'], 'the author is told');
 SELECT pg_temp.act('ada');
 SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state() #> '{unread,tag_along}', '2'::jsonb, 'news, and somebody who waits for an answer about the other post');
 SELECT is((SELECT ARRAY[p ->> 'status', p ->> 'unseen'] FROM public.meet_get_tag_along(pg_temp.id('post')) p), ARRAY['open', 'true'], 'and the post is open again');
 SELECT is((SELECT p ->> 'unseen' FROM public.meet_get_tag_along(pg_temp.id('post')) p), 'false', 'news once read');
+SELECT is(public.meet_get_state() #> '{unread,tag_along}', '1'::jsonb, 'whoever waits still waits');
 SELECT is(public.meet_cancel_tag_along('c1820000-0000-4000-8000-000000000711', pg_temp.id('post2')), jsonb_build_object('tag_along_id', pg_temp.id('post2'), 'status', 'cancelled'), 'the author calls the other one off');
 SELECT is(public.meet_cancel_tag_along('c1820000-0000-4000-8000-000000000712', pg_temp.id('post2')) ->> 'status', 'cancelled', 'twice is one answer');
 RESET ROLE;

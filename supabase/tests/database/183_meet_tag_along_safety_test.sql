@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(118);
+SELECT plan(124);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -283,6 +283,9 @@ SELECT is(ARRAY(SELECT pg_temp.ask('bola', 'park', n) FROM unnest(ARRAY['I will 
                      (SELECT count(*)::text FROM public.moderation_cases), (SELECT count(*)::text FROM public.meet_tag_along_requests)],
   array_fill('{"reason": "solicitation", "status": "blocked", "request_id": null, "restricted_until": null}'::text, ARRAY[4]) || ARRAY['0', '0', '0', '0'],
   'talk of money that only this feature refuses is not sent, and is not held against anybody');
+SELECT is(ARRAY[pg_temp.create_post('ada', 'We can share some cocaine there'), pg_temp.ask('bola', 'park', 'We can share some cocaine there')],
+  ARRAY['P0001 ERR_CONTENT_NOT_ALLOWED note', '{"reason": "not_allowed", "status": "blocked", "request_id": null, "restricted_until": null}'],
+  'what the errands may not hold may not stand here either');
 SELECT is(pg_temp.ask('bola', 'park', 'Pay me 5k first'),
   '{"reason": "solicitation", "status": "blocked", "request_id": null, "restricted_until": null}', 'what is refused in every chat has the same answer');
 SELECT is(ARRAY[(SELECT count(*)::text FROM public.meet_tag_along_requests), array_length(pg_temp.notices('ada'), 1)::text,
@@ -547,5 +550,27 @@ SELECT is((SELECT jsonb_agg(x -> 'status' ORDER BY x ->> 'status') FROM jsonb_ar
 SELECT is((SELECT jsonb_agg(x - 'id' - 'tag_along_id' - 'created_at') FROM jsonb_array_elements(private.meet_collect_personal_data(pg_temp.uid('kemi')) -> 'tag_along_requests') x),
   '[{"note": null, "status": "closed"}]'::jsonb, 'and so does one that was declined');
 SELECT is(private.meet_collect_personal_data(pg_temp.uid('mod')) -> 'tag_alongs', '[]'::jsonb, 'somebody without any has an empty list');
+
+-- ---------------------------------------------------------------------------
+-- Whoever waits because of a post and starts over goes on waiting: with a new profile, and with
+-- another account on the same phone. The decision about the post frees them both.
+-- ---------------------------------------------------------------------------
+SELECT matches(pg_temp.create_post('joy', 'I am in ss2 and I love music'), 'tag_along_id', 'school again');
+INSERT INTO ids SELECT 'school', p.id FROM public.meet_tag_alongs p WHERE p.profile_id = pg_temp.id('joy') AND p.moderation = 'held';
+SELECT private.meet_erase_profile(pg_temp.uid('joy'));
+DELETE FROM public.meet_eligibility WHERE user_id = pg_temp.uid('joy');
+DELETE FROM public.meet_subscriptions WHERE user_id = pg_temp.uid('joy');
+SELECT pg_temp.member('joy again', 10);
+INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash)
+SELECT u.id, 'android', 'handset-of-joy-183' FROM auth.users u WHERE u.id::text IN (pg_temp.uid('joy')::text, 'c8300015-0000-4000-8000-183183183183');
+SELECT pg_temp.member('olu', 15);
+SELECT is((SELECT array_agg(i.name || ' ' || coalesce(mp.hold_reason, 'free') ORDER BY i.name) FROM ids i JOIN public.meet_profiles mp ON mp.id = i.id
+           WHERE i.name IN ('joy again', 'olu')), ARRAY['joy again underage_report', 'olu underage_report'],
+  'the new profile waits, and so does another account on that phone');
+SELECT is((SELECT array_agg(f.subject_id) FROM public.fraud_flags f WHERE f.rule_key = 'meet_hold_evasion'), ARRAY[pg_temp.uid('olu')::text],
+  'staff are told about the second one: the first is the person the post is about');
+SELECT is(pg_temp.decide('school', false), 'overturned', 'a person decides about the post that is gone');
+SELECT is((SELECT array_agg(i.name || ' ' || coalesce(mp.hold_reason, 'free') ORDER BY i.name) FROM ids i JOIN public.meet_profiles mp ON mp.id = i.id
+           WHERE i.name IN ('joy again', 'olu')), ARRAY['joy again free', 'olu free'], 'and both are free');
 SELECT * FROM finish();
 ROLLBACK;
