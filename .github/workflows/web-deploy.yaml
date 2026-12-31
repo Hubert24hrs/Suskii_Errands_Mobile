@@ -176,6 +176,18 @@ jobs:
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ matrix.app != 'web-marketing' && vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '' }}
         run: ../../node_modules/.bin/opennextjs-cloudflare build
 
+      # Puts the pages the build has finished among the static files, under cdn-cgi/, where only the
+      # Worker can read them. Without this step the sites would still work, but the Worker would find
+      # no copy and make every page again for every request (ADR-0076). So an empty copy is an error.
+      - name: Finished pages
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          ../../node_modules/.bin/opennextjs-cloudflare populateCache local
+          count="$(find .open-next/assets/cdn-cgi/_next_cache -type f | wc -l)"
+          echo "$count files"
+          [ "$count" -gt 0 ] || { echo "::error::the copy of the finished pages is empty"; exit 1; }
+
       # Static assets are served by Cloudflare before the Worker runs, so next.config's headers
       # never reach them; Workers reads the assets' own headers from _headers in that directory.
       - name: Static asset headers

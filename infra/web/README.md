@@ -24,11 +24,11 @@ and 1,455, and a few KiB more or less from one build to the next. Workers Free a
 served unoptimised: without an `IMAGES` binding the adapter returns the original file, which for a
 28 px logo is what we want.
 
-The Worker builds a page anew for every view, also a page that was finished when the site was built
-(`x-nextjs-cache: MISS`), as it did with Next.js 15 and in about the same time. It does the same for every
-request a page makes for its links, and Next.js 16 makes about twice as many, so one visit costs about twice
-the processor time. The adapter can hand out the finished pages instead (`static-assets-incremental-cache`).
-ADR-0076 has the figures and says why that is a decision of its own.
+The Worker hands out the pages that were finished when the site was built (`x-nextjs-cache: HIT`). The step
+*Finished pages* of `web-deploy` puts them among the static files, under `cdn-cgi/`, where only the Worker can
+read them (`static-assets-incremental-cache`). A page the build could not finish, such as one errand, is made
+for each request as before. Without that step the sites would work too, but every page would be made again for
+every request, at two to three times the processor time. ADR-0076 has the figures.
 
 ## Trying a build without deploying
 
@@ -43,6 +43,7 @@ npm install --no-save "@opennextjs/cloudflare@<version>" "wrangler@<version>"   
 bash infra/web/write-cloudflare-config.sh web-marketing example.com
 cd apps/web-marketing
 ../../node_modules/.bin/opennextjs-cloudflare build
+../../node_modules/.bin/opennextjs-cloudflare populateCache local
 sed -i 's/"routes": \[.*\],/"routes": [],/' wrangler.jsonc   # answer here, not on the site's own address
 ../../node_modules/.bin/wrangler dev --port 3102
 ```

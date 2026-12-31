@@ -46,13 +46,20 @@ notice.
    | `next dev` and `next build` write different texts into `next-env.d.ts` | The file is no longer in git |
    | A page of `next dev` comes and does not react, unless it is opened at `localhost` | `allowedDevOrigins` for `127.0.0.1`, the same computer. Other devices stay refused, for safety; `README.md` (*The web apps*) says how to let one in |
 
-4. **Nothing that is new in version 16 is used**: no Cache Components, no `proxy.ts`, no React Compiler,
-   and no cache that was not there before.
+4. **Nothing that is new in version 16 is used**: no Cache Components, no `proxy.ts`, no React Compiler.
 5. **The deployment takes the Cloudflare adapter 1.21.2, the newest patch release, with wrangler
    4.173.1.** The adapter learned Next.js 16.5 in 1.20.20. The one used until now, 1.20.10, builds a
    16.5 site without a word, and the site then answers 500 to everything. Every new pair is started
    once before it goes out (`infra/web/README.md`, *Trying a build without deploying*).
 6. **No linter comes with it.** `next lint` is gone in version 16, and none of the three sites had one.
+7. **The Worker hands out the finished pages** (decided 2026-12-31). Until now it made every page again for
+   every request, also a page the build had finished. Version 16 asks for about twice as many, so the
+   adapter's read-only copy is switched on (`static-assets-incremental-cache`): the build puts the finished
+   pages among the static files, under `cdn-cgi/`, where only the Worker can read them. Nothing personal is
+   in them: what belongs to somebody comes from the backend, in the browser, as before. A page changes only
+   with the next deployment. Two things on the sites come from the day of the build now: the year in the
+   footer and the dates in the sitemap. The hat on the logo in December is not one of them, because it asks
+   the visitor's own calendar.
 
 ## Consequences
 
@@ -71,7 +78,7 @@ machines, version 15.5.31 beside 16.5.3:
 | Status and headers of 83 addresses on the Workers, each one of the sitemap among them | | 78 the same. The five others: the two addresses under *Costs*, and three link requests without the value every browser sends |
 | Scripts of a first visit as sent: public home, customer home, staff sign-in | 125, 358, 304 KB | 158, 390, 336 KB |
 | Worker, compressed, with a stand-in for every value of a deployment: public, customer, staff | 1,103, 1,505, 1,455 KiB | 1,114, 1,403, 1,396 KiB |
-| Processor time for a page on a Worker | 21 to 28 ms | 21 to 24 ms |
+| Processor time for a page on a Worker | 21 to 28 ms | 21 to 24 ms made anew, 8 to 11 ms from the copy |
 | 31 older browsers, each site opened and used (Chromium 64 to 115, Firefox 78 to 115, WebKit 13 to 17) | | every site works in the same ones as before |
 | 60 links followed on a weak network: lines that break, answers that come late, are cut off or are an error page | | 58 end on the same page as with version 15. What is loaded ahead is cut off: version 15 ends on the error page, version 16 arrives. It is lost, and the answer to the click is cut off as well: the other way round |
 
@@ -91,11 +98,11 @@ their data is written for browsers of that age. All of this was the same with ve
   website's home page on a phone asks 19 times instead of 9 and gets 268 KB instead of 241 KB; without the
   setting of decision 3 it would be 20 times and 282 KB. On Cloudflare each of them is a request to the
   Worker.
-- **One visit costs the Worker about twice the processor time.** It builds the page anew for each of these
-  requests, also for the short list, so each costs as much as the page itself. The customer website's home
-  page on a phone: 458 ms instead of 226, with all it loads ahead. The public home page on a desktop: 174
-  instead of 77. With the adapter's copy of the finished pages (*Alternatives considered*) it would be 142
-  and 63, less than with version 15.
+- **Without the copy of decision 7 one visit would cost the Worker about twice the processor time**, because
+  the short list costs as much as the page itself. The customer website's home page on a phone, with all it
+  loads ahead: 458 ms instead of 226. The public home page on a desktop: 174 instead of 77. With the copy it
+  is 142 and 63.
+- **The year in the footer is right for as long as each site goes out once in January.**
 - Two addresses answer differently. `/PCM` in capitals leads to `/en` like `/pcm`, instead of to the page
   for a wrong address. A picture 16 pixels wide is refused by `/_next/image`; no page asks for one.
 - **After a way back to version 15** a tab that was opened on version 16 has the same trouble with Back as in
@@ -103,9 +110,9 @@ their data is written for browsers of that age. All of this was the same with ve
 - The sentences for screen readers and the empty title are known to Next.js (vercel/next.js#102582). The
   setting of decision 3 may go when that is repaired.
 
-**Follow-on work:** decide about the copy of the finished pages. The live sites change to version 16 with
-the next `web-deploy` and stay on 15 until then. Look at the figures of the three Workers before it and for
-a day after it: errors, processor time and requests.
+**Follow-on work:** the live sites change to version 16 with the next `web-deploy` and stay on 15 until then.
+Look at the figures of the three Workers before it and for a day after it: errors, processor time and
+requests.
 
 ## Alternatives considered
 
@@ -114,7 +121,8 @@ a day after it: errors, processor time and requests.
 | Stay on 15.5 | No security releases after 31 January 2027, and the fault in React stays |
 | Version 16 as it comes | Older phones get scripts they cannot read, and a title is empty for a moment on a move by click |
 | Turbopack in the same step | Two large changes in one proof. If something looked different, nobody could say which of them it was |
-| The adapter's read-only copy of the finished pages (`static-assets-incremental-cache`) | Tried, and it is good: the whole browser run passes, and a page takes 8 to 11 ms of processor time instead of 21 to 24, with the same security headers. But it is a cache that was not there before, and the year in the footer and the dates in the sitemap would be those of the build. It deserves a decision of its own, and soon, because version 16 asks the Worker for more |
+| No copy of the finished pages: the Worker makes each one again, as with version 15 | It works, but version 16 asks about twice as often, so one visit would cost about twice the processor time |
+| A cache that can be written (R2, KV) | For pages that change between two deployments. None of the three sites has one |
 
 ## Revisit when
 

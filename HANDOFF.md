@@ -8204,10 +8204,11 @@ What to know when working on the websites:
 - **The invitation page is opened twice in one test again.** The two tests had been split because of React error #418,
   which version 16 no longer has: 0 of 9,856 repeated openings, against 351 of 4,000 with version 15.
 - **A first visit loads about 32 KB more of scripts, and a page asks the server more often for the pages behind its
-  links**: the home page of the customer website on a phone 19 times instead of 9. Both come with version 16. The Worker
-  builds the page anew for each of these requests, so one visit costs it about twice the processor time.
+  links**: the home page of the customer website on a phone 19 times instead of 9. Both come with version 16.
+- **The Worker hands out the finished pages** instead of making each again for every request (ADR-0076, decision 7), so
+  one visit costs it less than with version 15. The build puts them among the static files (`web-deploy.yaml`, *Finished
+  pages*). A page changes only with the next deployment, so send each site out once in January for the year in the
+  footer. Nothing that belongs to one person may ever be written into a page on the server: it would be in the copy.
 - **`npm run dev` from a phone:** the page comes but does not react until the address of the computer stands in
   `allowedDevOrigins`. `README.md` (*The web apps*) has the details. `localhost` and `127.0.0.1` work as before.
-- **To decide soon: the adapter's copy of the finished pages.** It would bring that time below what it was with version
-  15. It is not switched on, because it is a cache that was not there before. ADR-0076 has the figures.
 - Not done, on purpose: Turbopack, and a linter (`next lint` is gone, and none of the sites had one).
