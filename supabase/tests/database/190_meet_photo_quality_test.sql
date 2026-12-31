@@ -1,5 +1,5 @@
 -- What the media worker measures about a Meet photo, and what becomes of it (20261231100000,
--- 20261231100200). ADR-0073.
+-- 20261231100200, 20261231100300). ADR-0073.
 --
 -- What has to hold: the worker is told what to measure and is never told to ask about a face in a photo
 -- status; no setting, however wrong, switches anything on or stops a photo; light is only counted, by
@@ -7,12 +7,13 @@
 -- and nobody but the database reads it; a photo is counted once, and one that cannot be counted goes on
 -- all the same; sending back a photo Google calls very likely blurred is off at first, needs both of its
 -- switches, comes after the check for safety, spares a photo whose owner asked for a person, and never
--- happens for the light; it happens to a profile once, after which a person decides; the owner is told
--- why, nobody else sees anything, and a new member whose only photo came back can send another.
+-- happens for the light; after a profile's first refusal a person decides, for as many photos as the
+-- day's allowance of looks by a person has left; the owner is told why, nobody else sees anything, staff
+-- read whose decision it was, and a new member whose only photo came back can send another.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(67);
+SELECT plan(75);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b9011111-1111-4111-8111-909090909090', '2348000019001'),   -- O: posts photos
@@ -474,6 +475,13 @@ SELECT is(
      AND ((l.classid::bigint << 32) | l.objid::bigint)
          = hashtextextended('meet_photo_refuse:' || pg_temp.id('o')::text, 0)),
   1, 'its report holds the profile''s turn until it is committed, so another one reported with it is the second');
+SELECT is(
+  (SELECT count(*)::int FROM pg_locks l
+   WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.objsubid = 1
+     AND ((l.classid::bigint << 32) | l.objid::bigint)
+         = hashtextextended('meet_photo_reuse:'
+                            || encode(sha256(convert_to(pg_temp.id('b_first')::text, 'UTF8')), 'hex'), 0)),
+  1, 'and the picture''s turn, so two accounts'' copies of one picture reported together find each other');
 
 -- The next one goes to a person, for as long as the profile is there.
 SELECT pg_temp.photo('b_second', pg_temp.blur('VERY_LIKELY'));
@@ -492,8 +500,38 @@ SELECT is(public.admin_meet_decide_case('key-190-decide-second', (SELECT c.id FR
 RESET ROLE;
 SELECT ok(pg_temp.outcome('b_second') ->> 'is' = 'approved' AND pg_temp.sees('v', 'b_second'), 'and then the match sees it');
 SELECT pg_temp.photo('b_third', pg_temp.blur('VERY_LIKELY'), 'o', pg_temp.scan(), NULL, 5);
-SELECT is(pg_temp.outcome('b_third') #>> '{case,0,needs_person}', 'blurred', 'every later one goes to a person');
+SELECT is(pg_temp.outcome('b_third') #>> '{case,0,needs_person}', 'blurred', 'the one after it goes to a person too');
 SELECT is(pg_temp.shown_with(pg_temp.blur('UNLIKELY')), 'approved', 'and a sharp one is shown at once, as ever');
+-- Each is one of the day's looks by a person, the same six as with the wish (189).
+CREATE FUNCTION pg_temp.looks(p_who text)
+RETURNS integer
+LANGUAGE sql AS $fn$
+  SELECT coalesce(sum(c.hits), 0)::integer FROM private.rate_limit_counters c
+  WHERE c.subject = pg_temp.uid(p_who)::uuid AND c.action = 'meet_ask_person';
+$fn$;
+SELECT is(pg_temp.looks('o'), 2, 'those two took two of the day''s six looks by a person');
+SELECT is((SELECT array_agg(pg_temp.shown_with(pg_temp.blur('VERY_LIKELY')) ORDER BY n) FROM generate_series(1, 4) n),
+  array_fill('pending_review'::text, ARRAY[4]), 'four more take the rest');
+SELECT pg_temp.photo('b_over', pg_temp.blur('VERY_LIKELY'));
+SELECT is(pg_temp.outcome('b_over'), '{"is": "rejected", "case": null}'::jsonb,
+  'with none left the next is sent back as the first was, with no work for anybody');
+SELECT is(
+  (SELECT count(*)::int FROM public.notifications n JOIN before b ON n.id > b.notice
+   WHERE n.user_id = pg_temp.uid('o')::uuid AND n.params = '{"reason_code": "low_quality"}'),
+  2, 'and its owner is told again');
+INSERT INTO storage.objects (bucket_id, name)
+SELECT 'meet-inbox', pg_temp.uid('o') || '/' || md5(x)::uuid || '.jpg' FROM unnest(ARRAY['wish', 'wish small']) x;
+SELECT pg_temp.act('o');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  $$SELECT public.meet_submit_photo('key-190-photo-wish', pg_temp.uid('o') || '/' || md5('wish')::uuid || '.jpg',
+      pg_temp.uid('o') || '/' || md5('wish small')::uuid || '.jpg', 2, true)$$,
+  'P0001', 'ERR_MEET_DAILY_LIMIT', 'a wish has none left either');
+RESET ROLE;
+UPDATE private.rate_limit_counters SET window_start = window_start - interval '1 day'
+WHERE subject = pg_temp.uid('o')::uuid AND action = 'meet_ask_person';
+SELECT pg_temp.photo('b_next_day', pg_temp.blur('VERY_LIKELY'));
+SELECT is(pg_temp.outcome('b_next_day') #>> '{case,0,needs_person}', 'blurred', 'the next day a person looks again');
 -- Only the system's own answer is the first time, not a person's with the same reason.
 SELECT pg_temp.photo('v_dull', pg_temp.blur('UNLIKELY'), 'v', pg_temp.scan(), 'asked', 1);
 SELECT pg_temp.act('m');
@@ -505,7 +543,21 @@ SELECT results_eq(
   $$SELECT i.name, ph.status, ph.reason_code, ph.review_source
     FROM ids i JOIN public.meet_photos ph ON ph.id = i.id WHERE i.name IN ('v_dull', 'v_first') ORDER BY i.name$$,
   $$VALUES ('v_dull', 'rejected', 'low_quality', 'person'), ('v_first', 'rejected', 'low_quality', 'auto')$$,
-  'a photo that a person sent back does not use up a profile''s one time');
+  'a photo that a person sent back is not the system''s first answer');
+SELECT pg_temp.act('m');
+SET LOCAL ROLE authenticated;
+SELECT results_eq(
+  $$SELECT i.name, p ->> 'status', p ->> 'reason_code', p ->> 'review_source', p ->> 'decided_by'
+    FROM unnest(ARRAY['o', 'v']) w (who)
+    CROSS JOIN LATERAL jsonb_array_elements(
+      public.admin_meet_user_summary(pg_temp.uid(w.who)::uuid) -> 'refused_photos') p
+    JOIN ids i ON i.id = (p ->> 'photo_id')::uuid
+    WHERE i.name IN ('b_first', 'v_dull', 'v_first') ORDER BY i.name$$,
+  $$VALUES ('b_first', 'removed', 'low_quality', 'auto', NULL::text),
+           ('v_dull', 'rejected', 'low_quality', 'person', pg_temp.uid('m')),
+           ('v_first', 'rejected', 'low_quality', 'auto', NULL)$$,
+  'staff read which of them the system sent back, also when another photo has taken its place');
+RESET ROLE;
 
 -- A new member whose only photo comes back is not stuck.
 CREATE FUNCTION pg_temp.state_of(p_who text)

@@ -8,12 +8,13 @@
 -- switched on later, and whatever the worker is; the officer's page says that its owner asked, and the
 -- card, the count and the alarm of the photo queue have it; nobody but its owner and staff sees it before
 -- a person said yes; the wish has an allowance a day that no setting takes away whole and that taking the
--- photo back, posting a status or deleting the profile does not return; a repeated request is one
--- request; and a new member whose only photo waits for a person is neither shown nor stuck.
+-- photo back, posting a status, moving to another time zone or deleting the profile does not return; a
+-- repeated request is one request; and a new member whose only photo waits for a person is neither shown
+-- nor stuck.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(65);
+SELECT plan(68);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b8911111-1111-4111-8111-898989898989', '2348000018901'),   -- O: has a profile, and a tick
@@ -247,8 +248,8 @@ END $fn$;
 CREATE FUNCTION pg_temp.asks(p_who text)
 RETURNS integer
 LANGUAGE sql AS $fn$
-  SELECT coalesce(sum(c.person_asks), 0)::integer FROM public.meet_daily_counters c
-  WHERE c.user_id = pg_temp.uid(p_who)::uuid;
+  SELECT coalesce(sum(c.hits), 0)::integer FROM private.rate_limit_counters c
+  WHERE c.subject = pg_temp.uid(p_who)::uuid AND c.action = 'meet_ask_person';
 $fn$;
 
 SELECT pg_temp.member('o', 'Ojo'), pg_temp.member('v', 'Vera'), pg_temp.member('n', 'Nneka', false),
@@ -317,11 +318,13 @@ FROM (VALUES ('public.meet_submit_photo(text, text, text, integer, boolean)'),
              ('public.meet_post_status(text, text, text, text, text, text, text, boolean)')) f (name);
 SELECT ok(NOT has_function_privilege('authenticated', 'private.meet_person_asks_per_day()', 'EXECUTE')
           AND NOT has_function_privilege('anon', 'private.meet_person_asks_per_day()', 'EXECUTE')
+          AND NOT has_function_privilege('authenticated', 'private.meet_take_person_ask(uuid)', 'EXECUTE')
+          AND NOT has_function_privilege('anon', 'private.meet_take_person_ask(uuid)', 'EXECUTE')
           AND NOT has_function_privilege('authenticated', 'private.meet_auto_approve_backlog()', 'EXECUTE')
           AND NOT has_column_privilege('authenticated', 'public.meet_photos', 'needs_person', 'SELECT')
           AND NOT has_column_privilege('authenticated', 'public.meet_photos', 'needs_person', 'UPDATE')
           AND NOT has_column_privilege('authenticated', 'public.meet_statuses', 'needs_person', 'SELECT')
-          AND NOT has_column_privilege('authenticated', 'public.meet_daily_counters', 'person_asks', 'UPDATE'),
+          AND NOT has_table_privilege('authenticated', 'private.rate_limit_counters', 'SELECT, UPDATE, DELETE'),
   'nobody reads or writes the wish or the allowance past these two');
 
 -- ---------------------------------------------------------------------------
@@ -450,11 +453,30 @@ SELECT pg_temp.report('seventh');
 SELECT is(pg_temp.outcome('seventh') ->> 'is', 'approved', 'and is decided like any other');
 SELECT is(pg_temp.asks('v'), 0, 'nobody else''s day is touched');
 
--- A new profile brings no new day.
+-- Another time zone brings no new day, and neither does a new profile. The zone is the member's own to
+-- write, and in these two it is never the same date.
+CREATE FUNCTION pg_temp.move(p_who text, p_zone text)
+RETURNS void
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_temp.act(pg_temp.uid(p_who));
+  SET LOCAL ROLE authenticated;
+  UPDATE public.profiles SET timezone = p_zone WHERE user_id = pg_temp.uid(p_who)::uuid;
+  RESET ROLE;
+END $fn$;
+SELECT results_eq(
+  $$SELECT c.window_start, c.window_secs, c.hits FROM private.rate_limit_counters c
+    WHERE c.subject = pg_temp.uid('o')::uuid AND c.action = 'meet_ask_person'$$,
+  $$VALUES (date_trunc('day', now(), 'UTC'), 86400, 6)$$, 'the day is the one of UTC, and the six are in it');
+SELECT pg_temp.move('o', 'Etc/GMT+12');
+SELECT is(pg_temp.send('o', 'west', 2, true), 'ERR_MEET_DAILY_LIMIT', 'a member who goes far west has the same day');
+SELECT pg_temp.move('o', 'Etc/GMT-14');
+SELECT is(pg_temp.send('o', 'east', 2, true), 'ERR_MEET_DAILY_LIMIT', 'and far east');
 SELECT private.meet_erase_profile(pg_temp.uid('o')::uuid);
 SELECT pg_temp.member('o', 'Ojo');
 SELECT is(pg_temp.send('o', 'reborn', 1, true), 'ERR_MEET_DAILY_LIMIT', 'neither does deleting the profile and making a new one');
-UPDATE public.meet_daily_counters SET day = day - 1 WHERE user_id = pg_temp.uid('o')::uuid;
+UPDATE private.rate_limit_counters SET window_start = window_start - interval '1 day'
+WHERE subject = pg_temp.uid('o')::uuid AND action = 'meet_ask_person';
 SELECT is(pg_temp.send('o', 'reborn', 1, true), 'taken', 'the next day does');
 
 -- No setting, however wrong, takes the last way to a person away, breaks it, or opens it wide.

@@ -49,7 +49,7 @@
     "processing": "Uploaded to meet-inbox; the media worker has not yet stripped metadata, checked the bytes and moved it. No path yet.",
     "pending_review": "In the moderation queue, visible to its owner only: flagged by the check, not checked, sent with p_ask_person, or any photo where meet.photos.auto_approve is off. The owner reads 'In review' in every case and is never told which.",
     "approved": "Visible to anyone meet_may_view admits. Where meet.photos.auto_approve is on, this is what a photo becomes at once when the check finds nothing (ADR-0031, ADR-0065).",
-    "rejected": "Visible to its owner with the reason, so they can replace it. Reasons: not_a_person, not_you, explicit, contact_details, violence, low_quality, reused, other. `low_quality` can also come from the server itself, once for a profile and only where that is switched on (ADR-0073).",
+    "rejected": "Visible to its owner with the reason, so they can replace it. Reasons: not_a_person, not_you, explicit, contact_details, violence, low_quality, reused, other. `low_quality` can also come from the server itself, for a very blurred photo and only where that is switched on (ADR-0073).",
     "removed": "Taken down after an upheld case or deleted by the owner; its files are erased. Not returned.",
     "failed": "The worker could not process it (wrong type, too small, corrupt). Ask for another photo."
   },
@@ -72,7 +72,7 @@
     "too_often": {
       "error": "ERR_MEET_DAILY_LIMIT"
     },
-    "note": "ADR-0073. For somebody whose app keeps asking for another picture and who thinks this one is fine. The answer is the same; after the check the photo is pending_review in every country and never appears by itself. Six a day, photo statuses included; over that nothing is taken, and the photo can still be sent without the wish. The two paths are left out here."
+    "note": "ADR-0073. For somebody whose app keeps asking for another picture and who thinks this one is fine. The answer is the same; after the check the photo is pending_review in every country and never appears by itself. Six a day, photo statuses included, from midnight UTC on; over that nothing is taken, and the photo can still be sent without the wish. The two paths are left out here."
   },
   "auto_approved_ng_rw": {
     "note": "ADR-0031 and ADR-0065. A new member's first photo, with nothing found by the check: after meet_submit_photo answers processing, meet_get_my_profile shows the photo approved as soon as the worker has stripped its metadata and the check has answered: a minute or two, not hours. No case is opened and the owner is told nothing, because there is nothing to tell.",
@@ -149,6 +149,29 @@
       "needs_person": "blurred"
     },
     "note": "ADR-0073. `context.photo_label` of a row whose photo needs a person for another reason than the check; `labels` is `[\"photo\"]` as for any photo. asked: its owner asked for one. blurred: the server would have sent it back as blurred and has done that to this profile before. A photo status has no first_photo and is never blurred."
+  },
+  "admin_meet_user_summary_refused_photos": {
+    "sent_back_by_the_system": {
+      "photo_id": "7873e38f-618c-4e78-a92c-920410f7f8aa",
+      "status": "rejected",
+      "media_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/p/7873e38f-618c-4e78-a92c-920410f7f8aa.jpg",
+      "thumb_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/pt/7873e38f-618c-4e78-a92c-920410f7f8aa.jpg",
+      "reason_code": "low_quality",
+      "review_source": "auto",
+      "decided_by": null,
+      "decided_at": "2026-12-31T10:15:00+01:00"
+    },
+    "and_replaced_by_its_owner_since": {
+      "photo_id": "7873e38f-618c-4e78-a92c-920410f7f8aa",
+      "status": "removed",
+      "media_path": null,
+      "thumb_path": null,
+      "reason_code": "low_quality",
+      "review_source": "auto",
+      "decided_by": null,
+      "decided_at": "2026-12-31T10:15:00+01:00"
+    },
+    "note": "ADR-0073. `review_source` says whose decision it was: auto is the system, which sends back only what looked very blurred; person is a member of staff, in `decided_by` for as long as they have an account; null is a member of staff too, from before this was kept. `removed` with auto is a photo its owner replaced or took away, never one that staff took down."
   },
   "never_shown_to_the_owner": "Proposed here for M1-PR4 to confirm: that a rejection was for 'underage_appearance'. That decision places a discovery hold and opens a child-safety review (RB-17), and naming it would tell the person what was noticed, so the owner sees reason 'other'."
 }

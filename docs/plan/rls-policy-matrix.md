@@ -295,7 +295,7 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_purge_verifications()`, `meet_verification_held()`, `meet_may_review_verification()`, `meet_erase_selfie()` (schema `private`; rev. 2026-11-30, M1-PR9) | — | — | — | — | — | — (cron `meet-verify-purge`: selfies erased 30 days after the decision through `storage.erase_object` on `meet-verify`, later only while an open under-18 or child-safety report names the person) |
 | `admin_meet_moderation_queue()`, `admin_meet_decide_case()`, `admin_meet_decide_photo()`, `admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_take_report()`, `admin_meet_resolve_report()`, `admin_meet_suspend()`, `admin_meet_lift_suspension()` (rev. 2026-12-22, `20261222130400`) | — | — | — | — | R:scope + F, suspensions up to 30 days, lifting only their own; never a case or report about themselves (rev. 2026-11-30: nor a case or photo their own report is about, nor an escalated report, which is a super admin's; rev. 2026-12-22: nor taking a report they filed). A child-safety case or report comes with the whole profile as it is now. The queue and the report say who took it. Every decision needs a TOTP code within 5 min; taking a report does not | R + F, suspensions up to 365 days (the rest the same) |
 | `admin_meet_approve_ban()`, `admin_meet_correct_birth_date()` (rev. 2026-11-27, built) | — | — | — | — | — | F, the ban as the second person (`meet_suspensions_check_signed` refuses a permanent row without it) |
-| `admin_meet_user_summary()` (rev. 2026-12-22, `20261222130400`) | — | — | R:scope, three fields only | — | R:scope (age and method; photos refused or taken down and why, the latest reports by id, the note on each suspension; never the birth date, "show me" or anything the person wrote) | R |
+| `admin_meet_user_summary()` (rev. 2026-12-22, `20261222130400`; rev. 2026-12-31, `20261231100300`) | — | — | R:scope, three fields only | — | R:scope (age and method; photos refused or taken down, why, and whether the system or a person decided, the latest reports by id, the note on each suspension; never the birth date, "show me" or anything the person wrote) | R |
 | `meet_text_rules`, `meet_number_words` (rev. 2026-11-27, M1-PR4) | — | — (read by `private.meet_screen_text` alone: a readable filter teaches evasion) | — | — | — | — (reference data `[A]`, changed by migration) |
 | `meet_digit_tails` (schema `private`; rev. 2026-11-27, M1-PR4) | — | — (one sender's last digits in one conversation, kept minutes, written by the filter) | — | — | — | — |
 | `meet_safety_events` (rev. 2026-11-27, M1-PR4; partitioned monthly, no content) | — | — (written by the filter and the 18+ gate) | — | — | — (counts by kind in `admin_meet_user_summary()`, in scope) | — (the same) |
@@ -366,11 +366,12 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 
 ## Revisions
 
-**2026-12-31** (`20261231100000` to `20261231100200`, ADR-0073). §11: a member may ask for a person to look at
+**2026-12-31** (`20261231100000` to `20261231100300`, ADR-0073). §11: a member may ask for a person to look at
 a photo or a photo status of their own, six a day for both together, and nobody else sees it before that
 person said yes. The case tells the reviewer why it needs a person. Its owner reads that it is in review, as
-for any other photo. `private.meet_photo_quality_counts` counts how photos came out, by day and version of the
-app; it names no account and no photo, and no role reads it. Nobody reads more about a member than before.
+for any other photo. Of a refused photo the moderators read whether the system or a person decided.
+`private.meet_photo_quality_counts` counts how photos came out, by day and version of the app; it names no
+account and no photo, and no role reads it. Nobody reads more about a member than before.
 
 **2026-12-22** (`20261222130000`, owner). An under-18 date at `meet_check_in()` shuts Meet and the
 meet-up list to that account and bars no phone: `meet_age_refusal_devices` is written by a staff

@@ -6,7 +6,7 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
-**MINOR**: well lit and sharp pictures, the server's part (2026-12-31, `20261231100000` to `20261231100200`,
+**MINOR**: well lit and sharp pictures, the server's part (2026-12-31, `20261231100000` to `20261231100300`,
 ADR-0073). The apps in use call and read everything as before.
 - **`get_bootstrap`**: `remote_config` has `photos.quality`, for every picture a person takes or picks:
   `{"mode": "ask", "sharp_ask": 12, "sharp_hint": 20, "light_ask": 90, "light_hint": 130, "white_hint": 30}`. `mode` is
@@ -16,12 +16,17 @@ ADR-0073). The apps in use call and read everything as before.
 - **`meet_submit_photo`, `meet_post_status`**: a last argument `p_ask_person` (boolean, default false), "please let a
   person look". Such a photo is checked for safety as always and then waits for a person, also where clean photos are
   approved at once. Six a day for photos and photo statuses together (`meet.photos.ask_person_per_day`), then
-  `ERR_MEET_DAILY_LIMIT` and nothing is taken. `ERR_INVALID_ARGUMENT` with a text status. Both answer as before.
+  `ERR_MEET_DAILY_LIMIT` and nothing is taken. This day begins at midnight UTC for everybody.
+  `ERR_INVALID_ARGUMENT` with a text status. Both answer as before.
 - **`admin_meet_moderation_queue`**: `context.photo_label` can have `needs_person`: `asked` (its owner asked for a person)
   or `blurred` (the next line), beside `scan`, `found` and `reason` when the check has something to say too.
 - **`meet_get_my_profile`**: behind a switch that is off (`meet.photos.quality_checks`, `refuse_blur`), the server sends a
-  very blurred profile photo back by itself: `rejected` with `low_quality`, once for a profile. The next one like it
-  goes to a person (`blurred`). The notice is the one a person's refusal sends, with `reason_code` in its params.
+  very blurred profile photo back by itself: `rejected` with `low_quality`. After a profile's first one the next goes
+  to a person (`blurred`) and takes one of that day's six; with none left it is sent back too. The notice is the one a
+  person's refusal sends, with `reason_code` in its params.
+- **`admin_meet_user_summary`**: every entry of `refused_photos` says in `review_source` whose decision it was: `auto`
+  (the system, with `decided_by` null), `person`, or null for one from before this was kept. It stays when another
+  photo takes the place and `status` turns to `removed`.
 - `edge-functions.openapi.yaml`: what `meet-media-worker` measures. No app calls it.
 
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and

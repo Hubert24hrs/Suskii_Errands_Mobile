@@ -21,8 +21,9 @@
 --     ask_blur     it also asks Google how blurred the largest face is, for profile photos; counted.
 --     refuse_blur  a profile photo Google calls very likely blurred is sent back (20261231100200).
 --                  It needs the answer, so it does nothing while `ask_blur` is off.
---   meet.photos.ask_person_per_day   how often a member may ask for a person to look at a photo
---                                    (20261231100100). Six, as many photos as a profile holds.
+--   meet.photos.ask_person_per_day   how many of a member's photos a day go to a person because they
+--                                    asked for one (20261231100100) or because the photo was very
+--                                    blurred again (20261231100200). Six, as many as a profile holds.
 INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
   ('photos.quality', NULL,
    '{"mode": "ask", "sharp_ask": 12, "sharp_hint": 20, "light_ask": 90, "light_hint": 130, "white_hint": 30}',

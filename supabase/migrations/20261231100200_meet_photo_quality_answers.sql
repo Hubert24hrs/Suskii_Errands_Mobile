@@ -5,16 +5,18 @@
 --                 `"needs_person": "asked"`, beside whatever the check found.
 --   Measuring     What the worker measured arrives in `p_scan` under `quality` and is taken out before
 --                 anything is stored:
---                   light, white   see `private.meet_photo_light`; null when it could not be measured
+--                   light, white   see `private.meet_photo_light`; null when it was not measured
 --                   blur           Google's level for the largest face, NO_FACE or NO_ANSWER
 --                 It is counted once, when the photo is decided, and kept nowhere (20261231100000).
 --   Refusing      Behind its own switch, off at first: a profile photo Google found nothing unsafe in
 --                 and calls VERY_LIKELY blurred is `rejected` with `low_quality`, by the system, and its
 --                 owner is told. A profile that has no other photo is a draft again, so the way to send
 --                 another is open. Nothing is ever refused for being dark, and no status is refused.
---                 This happens to a profile once. The apps up to 1.6.1 cannot ask for a person, so the
---                 next photo like it goes to one by itself (`"needs_person": "blurred"`) and a photo
---                 nobody can take better is never sent back twice by a machine.
+--                 After a profile's first refusal the next photo like it goes to a person by itself
+--                 (`"needs_person": "blurred"`): the apps up to 1.6.1 cannot ask for one, and somebody
+--                 may not be able to take a better photo. It takes one of the day's looks by a person,
+--                 as the wish does (20261231100100). With none left the photo is sent back too, and
+--                 the next day's goes to a person again.
 --
 -- Safety first, quality second: a photo that is flagged or could not be checked waits for a person
 -- whatever was measured. A worker that measures nothing changes nothing.
@@ -150,8 +152,10 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.meet_photos earlier
                WHERE earlier.profile_id = v_photo.profile_id AND earlier.review_source = 'auto'
                  AND earlier.reason_code = 'low_quality') THEN
-      v_refuse := false;
-      v_person := 'blurred';
+      IF private.meet_take_person_ask(v_owner) THEN
+        v_refuse := false;
+        v_person := 'blurred';
+      END IF;
     END IF;
   END IF;
   IF v_person IS NOT NULL THEN

@@ -6,21 +6,20 @@
 -- clean photos are approved at once (20261231100200). Nobody else sees it before that person said yes.
 --
 -- The wish has an allowance a day, shared by photos and photo statuses, so that nobody can fill the
--- queue with it. Taking the photo back does not return it. Over the allowance the photo is refused, not
--- taken without the wish: the member would believe that somebody is looking.
+-- queue with it. The day is UTC's, the same for everybody, and neither taking the photo back nor making a
+-- new profile returns a wish. Over the allowance the photo is refused, not taken without the wish: the
+-- member would believe that somebody is looking.
 --
 -- Apps that do not know the argument call both functions as before.
 
 -- Why nothing but a person may decide this photo.
 --   asked     its owner asked for a person
---   blurred   the server would have sent it back as blurred, and has done that once already
+--   blurred   the server would have sent it back as blurred, and has done that before (20261231100200)
 ALTER TABLE public.meet_photos ADD COLUMN needs_person text
   CHECK (needs_person IN ('asked', 'blurred'));
 ALTER TABLE public.meet_statuses ADD COLUMN needs_person text;
 ALTER TABLE public.meet_statuses ADD CONSTRAINT meet_statuses_needs_person
   CHECK (needs_person IS NULL OR (needs_person = 'asked' AND kind = 'photo'));
-ALTER TABLE public.meet_daily_counters ADD COLUMN person_asks integer NOT NULL DEFAULT 0
-  CHECK (person_asks >= 0);
 
 -- At least one, whatever the setting says: no setting may leave somebody without a person to turn to.
 CREATE FUNCTION private.meet_person_asks_per_day()
@@ -32,7 +31,22 @@ AS $$
                              THEN (s.value #>> '{}')::numeric ELSE 6 END, 1), 100)::integer
   FROM (SELECT private.remote_config_json('meet.photos.ask_person_per_day')) s (value);
 $$;
-REVOKE ALL ON FUNCTION private.meet_person_asks_per_day()
+
+-- Takes one of the day's looks by a person, or says that none is left. Counted with the platform's other
+-- limits (20261218160300), by the day of UTC; a transaction that fails gives it back.
+CREATE FUNCTION private.meet_take_person_ask(p_user uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  INSERT INTO private.rate_limit_counters AS c (subject, action, window_secs, window_start, hits)
+  VALUES (p_user, 'meet_ask_person', 86400, date_trunc('day', now(), 'UTC'), 1)
+  ON CONFLICT (subject, action, window_secs, window_start) DO UPDATE SET hits = c.hits + 1
+    WHERE c.hits < private.meet_person_asks_per_day();
+  RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION private.meet_person_asks_per_day(), private.meet_take_person_ask(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
@@ -54,8 +68,6 @@ DECLARE
   v_ask     boolean := coalesce(p_ask_person, false);
   v_shape   text;
   v_profile public.meet_profiles%ROWTYPE;
-  v_day     date;
-  v_counter public.meet_daily_counters%ROWTYPE;
   v_claim   jsonb;
   v_old     uuid;
   v_id      uuid;
@@ -83,11 +95,9 @@ BEGIN
     RETURN v_claim;
   END IF;
 
-  -- The day's allowances before the profile, as everywhere: two requests at once wait in one order.
+  -- The day's allowance before the profile, as everywhere: two requests at once wait in one order.
   IF v_ask THEN
-    v_day := private.meet_local_today(v_uid);
-    v_counter := private.meet_lock_counters(v_uid, v_day);
-    IF v_counter.person_asks >= private.meet_person_asks_per_day() THEN
+    IF NOT private.meet_take_person_ask(v_uid) THEN
       RAISE EXCEPTION 'ERR_MEET_DAILY_LIMIT' USING ERRCODE = 'P0001';
     END IF;
   END IF;
@@ -124,10 +134,6 @@ BEGIN
   VALUES (v_profile.id, p_position, p_inbox_path, p_thumb_inbox_path,
           CASE WHEN v_ask THEN 'asked' END)
   RETURNING id INTO v_id;
-  IF v_ask THEN
-    UPDATE public.meet_daily_counters c SET person_asks = c.person_asks + 1
-    WHERE c.user_id = v_uid AND c.day = v_day;
-  END IF;
   PERFORM private.emit_event('meet_media', v_profile.id::text, 'meet.media.ingest',
     jsonb_build_object('kind', 'photo', 'id', v_id, 'profile_id', v_profile.id,
                        'inbox_path', p_inbox_path, 'thumb_inbox_path', p_thumb_inbox_path));
@@ -228,8 +234,10 @@ BEGIN
        private.remote_config_int('meet.status.max_per_day'), 3), 0) THEN
     RAISE EXCEPTION 'ERR_MEET_STATUS_LIMIT' USING ERRCODE = 'P0001';
   END IF;
-  IF v_ask AND v_counter.person_asks >= private.meet_person_asks_per_day() THEN
-    RAISE EXCEPTION 'ERR_MEET_DAILY_LIMIT' USING ERRCODE = 'P0001';
+  IF v_ask THEN
+    IF NOT private.meet_take_person_ask(v_uid) THEN
+      RAISE EXCEPTION 'ERR_MEET_DAILY_LIMIT' USING ERRCODE = 'P0001';
+    END IF;
   END IF;
   -- Raises on a block, before anything is written. A photo's caption is screened the same way.
   IF v_body IS NOT NULL THEN
@@ -248,8 +256,7 @@ BEGIN
                THEN v_verdict -> 'labels' END,
           CASE WHEN v_ask THEN 'asked' END)
   RETURNING id INTO v_status;
-  UPDATE public.meet_daily_counters c
-  SET statuses_posted = c.statuses_posted + 1, person_asks = c.person_asks + v_ask::integer
+  UPDATE public.meet_daily_counters c SET statuses_posted = c.statuses_posted + 1
   WHERE c.user_id = v_uid AND c.day = v_day;
   IF v_state = 'pending_review' THEN
     PERFORM private.open_moderation_case('meet_status', v_status::text, v_uid,

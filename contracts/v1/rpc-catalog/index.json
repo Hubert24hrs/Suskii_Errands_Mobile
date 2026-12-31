@@ -2021,7 +2021,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261222130400_meet_staff_reports.sql"
+      "defined_in": "20261231100300_meet_refused_photo_source.sql"
     },
     {
       "name": "admin_meet_verification_access",
