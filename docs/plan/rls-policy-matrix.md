@@ -85,7 +85,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | Table | anon | User | Participant | Support | Verification | Finance | Dispute | Super admin |
 |---|---|---|---|---|---|---|---|---|
 | `profiles` | — | R:own, **U:own(`display_name`, `language`, `avatar_path`)** | R (public card fields via `get_provider_card()` only) | R:scope | R:scope | R:scope | R:scope | R |
-| `user_devices` | — | R:own, F (`register_device`) | — | R:scope | — | — | — | R |
+| `user_devices` | — | R:own, F (`register_device`; rev. 2026-12-31, `20261230130500`: an alert address belongs to the last registration that names it, so registering takes it off every other row, somebody else's included) | — | R:scope | — | — | — | R |
 | `consents` | — | R:own, F (`record_consent`) — append-only | — | R:scope | R:scope | — | — | R |
 | `blocks` | — | R:own, I:own, delete own (errands blocks; rev. 2026-11-27, a Meet block is made, listed and lifted through `meet_block()`, `meet_blocked_profiles()`, `meet_unblock()` and never read from the table, whose `blocked_id` would be the auth uid behind a Meet profile) | — | R:scope (errands blocks only) | — | — | — | R |
 | `favorites` | — | R:own, I:own, delete own | — | — | — | — | — | R |
