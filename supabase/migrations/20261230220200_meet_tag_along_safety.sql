@@ -101,6 +101,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_uid      uuid := private.require_user();
+  v_me       uuid;
   v_details  text := nullif(btrim(p_details), '');
   v_child    boolean := p_reason_code IN ('underage', 'child_safety');
   v_su_user  uuid;
@@ -165,11 +166,31 @@ BEGIN
     END IF;
   END IF;
 
+  SELECT mp.id INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
+  -- Locked in the order everything else uses, because a report can put its subject on hold: an open
+  -- case, then the Tag alongs that are hidden or end below, and people last.
+  IF p_subject_kind = 'meet_tag_along' THEN
+    PERFORM 1 FROM public.moderation_cases c
+    WHERE c.subject_kind = p_subject_kind AND c.subject_id = p_subject_id AND c.status = 'open'
+    FOR UPDATE;
+  END IF;
+  PERFORM 1 FROM public.meet_tag_alongs p
+  WHERE (p_subject_kind = 'meet_tag_along'
+         AND (p.id = private.try_uuid(p_subject_id)
+              OR p.id = (SELECT r.tag_along_id FROM public.meet_tag_along_requests r
+                         WHERE r.id = private.try_uuid(p_subject_id))))
+     OR (p_block AND p.status IN ('open', 'filled') AND p.profile_id IN (v_me, v_su_prof)
+         AND EXISTS (SELECT 1 FROM public.meet_tag_along_requests r
+                     WHERE r.tag_along_id = p.id AND r.from_profile_id IN (v_me, v_su_prof)
+                       AND r.status IN ('pending', 'accepted')))
+  ORDER BY p.id
+  FOR UPDATE;
+
   v_priority := CASE WHEN v_child THEN 1 ELSE 2 END;
   INSERT INTO public.meet_reports (reporter_user_id, reporter_profile_id, subject_user_id,
                                    subject_profile_id, subject_kind, subject_id, reason_code,
                                    details, priority, held_subject, sla_due_at)
-  VALUES (v_uid, (SELECT mp.id FROM public.meet_profiles mp WHERE mp.user_id = v_uid),
+  VALUES (v_uid, v_me,
           v_su_user, v_su_prof, p_subject_kind, p_subject_id, p_reason_code,
           v_details, v_priority, v_child AND v_su_user IS NOT NULL,
           private.meet_sla_due(v_priority, now()))

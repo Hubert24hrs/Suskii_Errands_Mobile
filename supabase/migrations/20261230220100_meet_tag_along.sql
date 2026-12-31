@@ -900,6 +900,10 @@ DECLARE
   v_id      uuid;
   v_result  jsonb;
 BEGIN
+  -- One at a time for each person, and before anything is asked. Two at the same moment would both pass
+  -- the limits; and a suspension or a change of country (`meet_end_tag_alongs_of`) either waits here
+  -- for what is being written, and ends it, or is seen by the gate.
+  PERFORM pg_advisory_xact_lock(hashtextextended('meet_tag_along:' || v_uid::text, 0));
   PERFORM private.meet_require_tag_along(v_uid);
   v_problem := CASE
     WHEN p_title IS NULL OR p_title NOT IN ('food', 'cinema', 'party', 'shopping', 'sport',
@@ -941,8 +945,6 @@ BEGIN
     RAISE EXCEPTION 'ERR_MEET_RESTRICTED' USING ERRCODE = 'P0001';
   END IF;
 
-  -- One at a time for each person, or two posts at the same moment would both pass the limits.
-  PERFORM pg_advisory_xact_lock(hashtextextended('meet_tag_along:' || v_uid::text, 0));
   SELECT * INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
   IF (SELECT count(*) FROM public.meet_tag_alongs p
       WHERE p.profile_id = v_me.id AND p.status = 'open' AND p.starts_at > now())
@@ -1090,8 +1092,8 @@ BEGIN
   RETURN v_view;
 END $$;
 
--- My posts, and the posts I have asked about: what is still to come first. Opening the page marks
--- their news as seen.
+-- My posts, and the posts I have asked about: what is still to come first, and of that the nearest
+-- day. Opening the page marks their news as seen.
 CREATE FUNCTION public.meet_my_tag_alongs()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1121,12 +1123,13 @@ BEGIN
     END LOOP;
     FOR v_post IN
       SELECT p.* FROM public.meet_tag_alongs p
+      JOIN public.cities c ON c.country_code = p.country_code AND c.code = p.city_code
       WHERE p.id IN (SELECT r.tag_along_id FROM public.meet_tag_along_requests r
                      WHERE r.from_profile_id = v_me)
       ORDER BY EXISTS (SELECT 1 FROM public.meet_tag_along_requests r
                        WHERE r.tag_along_id = p.id AND r.from_profile_id = v_me
                          AND r.status IN ('pending', 'accepted')) AND p.ends_at > now() DESC,
-               private.meet_tag_along_day(p.starts_at AT TIME ZONE 'UTC') DESC, p.id
+               abs(private.meet_tag_along_day(p.starts_at AT TIME ZONE c.timezone) - current_date), p.id
       LIMIT 50
     LOOP
       v_asked := v_asked || private.meet_tag_along_view(v_me, v_post, v_stands);
@@ -1162,6 +1165,8 @@ DECLARE
   v_keys    text[];
   v_result  jsonb;
 BEGIN
+  -- As for a new post: one at a time for each person.
+  PERFORM pg_advisory_xact_lock(hashtextextended('meet_tag_along:' || v_uid::text, 0));
   PERFORM private.meet_require_tag_along(v_uid);
   IF p_tag_along_id IS NULL
      OR char_length(v_note) > private.meet_cfg_int('meet.tag_along', 'note_max_chars', 300, 20, 1000) THEN
@@ -1178,7 +1183,6 @@ BEGIN
     RAISE EXCEPTION 'ERR_MEET_RESTRICTED' USING ERRCODE = 'P0001';
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtextextended('meet_tag_along:' || v_uid::text, 0));
   SELECT * INTO v_post FROM public.meet_tag_alongs p WHERE p.id = p_tag_along_id FOR UPDATE;
   SELECT * INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
   IF v_post.id IS NULL OR NOT private.meet_tag_along_standing(v_me.id)

@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(115);
+SELECT plan(120);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || to_char(n, 'FM00')
@@ -690,6 +690,31 @@ SELECT is(pg_temp.goes_with_joy('ike', 1), ARRAY['the same chat', 'mutual_like a
 SELECT is(pg_temp.goes_with_joy('chi', 2), ARRAY['the same chat', 'mutual_like active', 'Hello Joy, May I come?', 'open'], 'a chat goes on');
 SELECT is(pg_temp.goes_with_joy('bola', 3), ARRAY['the same chat', 'mutual_like expired, tag_along_accepted active', 'May I come?', 'open'],
   'one that had ended begins again, with nothing old in it');
+
+-- ---------------------------------------------------------------------------
+-- The two lists of what is mine: what is still to come first, and of that the nearest day.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.days(p_list text) RETURNS integer[] LANGUAGE sql AS $fn$
+  SELECT array_agg((e ->> 'day')::date - (now() AT TIME ZONE 'Africa/Lagos')::date ORDER BY n)
+  FROM jsonb_array_elements(public.meet_my_tag_alongs() -> p_list) WITH ORDINALITY x (e, n);
+$fn$;
+SELECT pg_temp.act('joy');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.days('mine'), ARRAY[7, 8, 9], 'my own');
+RESET ROLE;
+SELECT pg_temp.act('bola');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_ask_tag_along('c1820000-0000-4000-8000-000000000831', pg_temp.id('post'), NULL) ->> 'status', 'sent', 'whoever was not coming may ask again');
+SELECT is(pg_temp.days('asked'), ARRAY[3, 9], 'what I asked for');
+RESET ROLE;
+SELECT pg_temp.act('ada');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_cancel_tag_along('c1820000-0000-4000-8000-000000000832', pg_temp.id('post')) ->> 'status', 'cancelled', 'the nearest one is called off');
+RESET ROLE;
+SELECT pg_temp.act('bola');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.days('asked'), ARRAY[9, 3], 'and stands behind what is still to come');
+RESET ROLE;
 
 SELECT * FROM finish();
 ROLLBACK;

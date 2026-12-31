@@ -13,6 +13,13 @@ AS $$
 DECLARE
   v_post record;
 BEGIN
+  -- The audit log before the posts, because staff who decide a case about a post have written it
+  -- down first (`private.audit_write` keeps this lock to the end), and most of what comes here
+  -- writes it down last. The other way round the two would wait for each other.
+  PERFORM pg_advisory_xact_lock(hashtextextended('audit.log', 0));
+  -- What they are writing at this very moment is waited for, and ends with the rest.
+  PERFORM pg_advisory_xact_lock(hashtextextended('meet_tag_along:' || mp.user_id::text, 0))
+  FROM public.meet_profiles mp WHERE mp.id = p_profile;
   FOR v_post IN
     SELECT p.id, p.profile_id FROM public.meet_tag_alongs p
     WHERE p.status IN ('open', 'filled')
