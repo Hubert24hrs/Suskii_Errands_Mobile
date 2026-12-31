@@ -66,11 +66,11 @@ const VP8X_ANIMATION_FLAG = 0x02;
 /**
  * How many parts a file may have; one with more is `corrupt`. A part is what the walk meets next: a
  * JPEG marker with its segment, and with the scan after it, or a PNG or WebP chunk. Restart markers
- * in a scan are none, nor is anything after the end of the picture.
+ * inside a scan do not count, nor does anything after the end of the picture.
  *
  * What encoders write, in a file of the 8 MB the inbox takes:
- * - JPEG: some 20. 128 more if it were full of metadata, in segments of 64 KB, at most 255 for a
- *   colour profile, and four for each scan of a progressive picture, which has ten or so.
+ * - JPEG: some 20. Metadata in full segments of 64 KB adds up to 128, a colour profile up to 255, and
+ *   each scan of a progressive picture about four; it has ten or so.
  * - PNG: 1,030 from libpng, which Android, the browsers and the app use (8 KB of pixels to a chunk),
  *   and 2,050 from FFmpeg, whose 4 KB are the least we know of. A chunk for each row of the tallest
  *   picture the worker takes, 4,096 pixels and interlaced, would be 7,680.
