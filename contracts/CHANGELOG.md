@@ -6,7 +6,7 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
-**MINOR**: ordering at home from abroad, the server's part (2026-12-31, `20261231110000` to `20261231110400`,
+**MINOR**: ordering at home from abroad, the server's part (2026-12-31, `20261231110000` to `20261231110500`,
 ADR-0074). Every function keeps its arguments and its answer, and the released apps go on as before; for the one new
 code they show their general error.
 - **`publish_request`** refuses an errand whose pickup or drop-off is not in the errand's country: new code
@@ -19,7 +19,9 @@ code they show their general error.
   `p_onsite_contact_phone`, each optional, for a personal errand; the other details are dropped. It answers null, as
   before. The number is part of what the idempotency key stands for, so a changed number needs a new key.
 - **`request_business_details`**: `organization_id` can be null. A personal errand has a row only when somebody was
-  named. The same people read it as before, the provider once the errand is paid for and theirs.
+  named. The same people read it as before, the provider once the errand is paid for and theirs. 90 days after the
+  errand has ended the name and the number are deleted: a personal errand has no row then, a business errand keeps the
+  rest of its row.
 - **`set_first_country`** is new: `set_initial_country` with an idempotency key and the country the phone is in
   (`p_phone_country`), which is only ever counted. `set_initial_country` stays as it is.
 - **`get_bootstrap`**: `remote_config` has `payments.card_first_abroad`, `false`. While it is true, a client whose phone

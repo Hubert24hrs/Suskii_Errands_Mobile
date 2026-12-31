@@ -1,10 +1,10 @@
 -- Ordering at home from abroad (ADR-0074), what goes with the errand and with the account: the
--- person at the place (20261231110100, -110200), where new accounts come from (-110300), choosing
+-- person at the place (20261231110100, -110200, -110500), where new accounts come from (-110300), choosing
 -- a country by hand, and which way to pay is ticked first (-110400).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(88);
+SELECT plan(98);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 UPDATE public.countries SET status = 'disabled' WHERE code = 'KE';
@@ -225,6 +225,83 @@ SELECT is(pg_temp.contact('mother'), NULL, 'support in Rwanda does not');
 RESET ROLE;
 SELECT ok(NOT has_table_privilege('anon', 'public.request_business_details', 'SELECT'),
   'and nobody reads it signed out');
+
+-- How long the person is kept. Errands of long ago, as the server leaves them: how many days since
+-- the row changed, since the last step in its history, and since it was cancelled.
+CREATE FUNCTION pg_temp.past(p_name text, p_status public.job_status, p_row numeric,
+                             p_step numeric DEFAULT NULL, p_cancelled numeric DEFAULT NULL,
+                             p_business boolean DEFAULT false) RETURNS void
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_id  uuid := gen_random_uuid();
+  v_org uuid := CASE WHEN p_business THEN pg_temp.errand('business') END;
+BEGIN
+  INSERT INTO er VALUES (p_name, v_id);
+  INSERT INTO public.requests (id, customer_id, country_code, category_id, description, status,
+    pickup_label, currency, organization_id, created_at, updated_at, cancelled_at)
+  SELECT v_id, '91922222-0002-4000-8000-000000000002', 'NG', sc.id, 'An errand of long ago', p_status,
+         'The pharmacy', 'NGN', v_org, now() - interval '500 days',
+         now() - p_row * interval '1 day', now() - p_cancelled * interval '1 day'
+  FROM public.service_categories sc WHERE sc.key = 'personal_assistance';
+  INSERT INTO public.job_events (request_id, to_status, actor_kind, created_at)
+  SELECT v_id, p_status, 'system', now() - p_step * interval '1 day' WHERE p_step IS NOT NULL;
+  INSERT INTO public.request_business_details (request_id, organization_id, po_reference,
+    onsite_contact_name, onsite_contact_phone, set_by)
+  VALUES (v_id, v_org, CASE WHEN p_business THEN 'PO-9' END, 'Mama Ngozi', '08013335555',
+          '91922222-0002-4000-8000-000000000002');
+END $fn$;
+CREATE FUNCTION pg_temp.still_named() RETURNS text LANGUAGE sql AS $fn$
+  SELECT string_agg(e.name, ' ' ORDER BY e.name)
+  FROM er e
+  JOIN public.requests r ON r.id = e.id AND r.customer_id = '91922222-0002-4000-8000-000000000002'
+  JOIN public.request_business_details d ON d.request_id = e.id
+  WHERE d.onsite_contact_name IS NOT NULL OR d.onsite_contact_phone IS NOT NULL;
+$fn$;
+-- The monthly parts of the history begin with this month.
+CREATE TABLE public.job_events_before PARTITION OF public.job_events DEFAULT;
+-- A moderator looked at these yesterday. They ended when they ended.
+SELECT pg_temp.past('cancelled-400', 'cancelled', 1, NULL, 400);
+SELECT pg_temp.past('cancelled-91', 'cancelled', 1, NULL, 91);
+SELECT pg_temp.past('cancelled-89', 'cancelled', 1, NULL, 89);
+SELECT pg_temp.past('settled-91', 'settled', 1, 91, NULL, true);
+SELECT pg_temp.past('settled-89', 'settled', 1, 89, NULL, true);
+SELECT pg_temp.past('refunded-91', 'refunded', 1, 91);
+-- Expiring leaves no step: the last one is from a price that was agreed and fell through.
+SELECT pg_temp.past('expired-91', 'expired', 91, 95);
+SELECT pg_temp.past('expired-89', 'expired', 89, 95);
+SELECT pg_temp.past('today', 'cancelled', 0.1, NULL, 0.1);
+SELECT pg_temp.past('disputed', 'disputed', 200, 200);
+SELECT pg_temp.past('dispute-over', 'settled', 10, 10);
+INSERT INTO public.job_events (request_id, to_status, actor_kind, created_at)
+VALUES (pg_temp.errand('dispute-over'), 'disputed', 'customer', now() - interval '200 days');
+SELECT pg_temp.past('under-way', 'assigned', 200, 200);
+SELECT pg_temp.past('unposted', 'draft', 200);
+
+SELECT is((SELECT rc.value::text || ' ' || rc.client_visible::text FROM public.remote_config rc
+           WHERE rc.key = 'requests.onsite_contact_retention_days'), '90 false',
+  'the person at the place is kept for ninety days, one setting for all, which no app is sent');
+UPDATE public.remote_config SET value = '99999' WHERE key = 'requests.onsite_contact_retention_days';
+SELECT is(private.purge_onsite_contacts(), 1, 'for a year at the most, whatever the setting says');
+UPDATE public.remote_config SET value = '"soon"' WHERE key = 'requests.onsite_contact_retention_days';
+SELECT is(private.purge_onsite_contacts(), 4,
+  'and for ninety days after the end of the errand when it holds no number');
+SELECT is(pg_temp.still_named(),
+  'cancelled-89 dispute-over disputed expired-89 settled-89 today under-way unposted', 'no day sooner');
+SELECT is(pg_temp.contact('cancelled-91'), NULL, 'nothing is left of it on a personal errand');
+SELECT is(pg_temp.contact('settled-91'), 'business|-|-|PO-9', 'a business errand keeps its purchase order');
+UPDATE public.remote_config SET value = '0' WHERE key = 'requests.onsite_contact_retention_days';
+SELECT is(private.purge_onsite_contacts(), 4, 'a shorter setting is followed');
+SELECT is(pg_temp.still_named(), 'disputed today under-way unposted',
+  'for a day at the least, and never during a dispute, on an errand under way or on a draft');
+SELECT is((SELECT string_agg(x, ',') FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) x
+           WHERE has_function_privilege(x, 'private.purge_onsite_contacts()', 'EXECUTE')), NULL,
+  'nobody can start it');
+SELECT CASE WHEN to_regclass('cron.job') IS NULL THEN skip('pg_cron is not installed here', 1)
+  ELSE results_eq(
+    $$SELECT schedule, command FROM cron.job WHERE jobname = 'onsite-contact-retention'$$,
+    $$VALUES ('53 3 * * *'::text, 'SELECT private.purge_onsite_contacts()'::text)$$,
+    'it runs every night')
+  END;
 
 -- The customer's copy of their data, and the end of the account.
 SELECT is((SELECT string_agg(e.name || '=' || (r ->> 'onsite_contact'), ' ')
