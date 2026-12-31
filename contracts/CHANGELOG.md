@@ -6,6 +6,15 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: nobody pays for a provider who may not take work any more (2026-12-31, `20261230130000`,
+`20261230130100`). No argument and no shape changes, and the released app reads all of it.
+- `get_payment_quote` and `start_payment` answer `ERR_OFFER_NOT_ACTIVE` while the provider whose offer was accepted
+  may not take work: suspended, not verified any more, or in a suspended business. Nothing is written. The question
+  comes before the promo code, and also when an attempt is already open.
+- Money that arrives for such a provider goes back at once. The payment becomes `failed` with `failed_reason_key`
+  `provider_unavailable`, the errand `agreed`, and the customer gets `notification.payment.refunded.title` with
+  `reason_key` `paid_after_close`, as for every payment that arrives too late.
+
 **MINOR**: sign-ups that people left halfway (2026-12-30, `20261230120000`). No argument and no shape changes, and
 the released app reads all of it.
 - `meet_get_state`: `profile.status` is `draft` for somebody who left the sign-up with a photo and no area. It is

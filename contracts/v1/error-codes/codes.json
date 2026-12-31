@@ -390,8 +390,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The offer was accepted, declined, withdrawn or superseded meanwhile.",
-      "client_action": "Reload offers, for example: another provider was just selected."
+      "description": "The offer was accepted, declined, withdrawn or superseded meanwhile. From `get_payment_quote` and `start_payment`: the provider whose offer was accepted may not take work at the moment, so the errand cannot be paid for.",
+      "client_action": "Reload offers, for example: another provider was just selected. On the payment page: offer to cancel the errand, which costs nothing, and to post a new one."
     },
     {
       "code": "ERR_PICK_ACTIVE",
