@@ -216,11 +216,13 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
 -- An age, and what only looks like one.
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'I am 16 years old', 'I''m 15', 'im 15 and I love films', 'I am 16 yrs old', 'I''m in jss3', 'Im 15, 5 mins from there',
-    'im 15 mins away and im 16', 'my mum won''t let me']) t
+    'im 15 mins away and im 16', 'my mum won''t let me', 'I''m 17. Street food and cinema', 'I''m 16, stop asking',
+    'I''m 17! Hours of fun', E'I''m 16\nKm 5 is where we meet']) t
   WHERE private.meet_says_under_18(t, 'NG') = '{}'), NULL, 'somebody who writes that they are under 18 is noticed');
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'I''m 15 mins from there', 'I''m 12 km away', 'im 10 minutes early', 'I''m 14 streets from the stadium',
-    'I''m 17 stops away by bus', 'I am 16 minutes away', 'I''m 13 hours into this book', 'I am 25 years old']) t
+    'I''m 17 stops away by bus', 'I am 16 minutes away', 'I''m 13 hours into this book', 'I am 25 years old',
+    'I''m 15mins away', 'I''m 15-20 mins away', 'I''m 12 or 15 minutes from the gate']) t
   WHERE private.meet_says_under_18(t, 'NG') <> '{}'), NULL, 'a way or a wait is not an age');
 -- The word the app store forbids for this feature is put together here, because it stands nowhere in
 -- this project, its tests included.

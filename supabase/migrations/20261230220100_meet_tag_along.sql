@@ -131,18 +131,19 @@ ALTER TABLE public.meet_reports ADD CONSTRAINT meet_reports_subject_kind_check
 -- What somebody may write.
 -- ---------------------------------------------------------------------------
 -- A note that says its writer is under 18, by the same rules as a profile. "I'm 15 mins from there" is
--- what people write about an outing, and no age.
+-- what people write about an outing, and no age. It is taken out while the marks between the words are
+-- still there: "I'm 17. Street food" is one.
 CREATE FUNCTION private.meet_says_under_18(p_text text, p_country char(2))
 RETURNS text[]
 LANGUAGE sql STABLE
 SET search_path = ''
 AS $$
   SELECT coalesce(array_agg(r.key ORDER BY r.key), '{}')
-  FROM (SELECT regexp_replace(
-                 ' ' || btrim(regexp_replace(private.meet_normalise_text(p_text), '[^a-z0-9]+', ' ',
-                                             'g')) || ' ',
-                 ' im [0-9]+ (?=(min|mins|minutes?|hrs?|hours?|km|kms|metres?|meters?|miles?|streets?|stops?) )',
-                 ' ', 'g') AS words) t
+  FROM (SELECT ' ' || btrim(regexp_replace(
+                 regexp_replace(private.meet_normalise_text(p_text),
+                   '\mim [0-9]+( ?(-|\u2013|to|or) ?[0-9]+)? ?(mins?|minutes?|hrs?|hours?|kms?|metres?|meters?|miles?|streets|stops)\M',
+                   ' ', 'g'),
+                 '[^a-z0-9]+', ' ', 'g')) || ' ' AS words) t
   JOIN public.meet_text_rules r
     ON r.active AND r.category = 'underage' AND r.match_kind = 'term'
    AND (r.country_code IS NULL OR r.country_code = p_country)
@@ -1109,9 +1110,9 @@ END $$;
 -- The one thing that is said to somebody who does not take part yet: how many people here are looking
 -- for company right now. People and not posts, each of them somebody whom the list would show to a
 -- member; whoever asks is not counted, and blocks are not looked at, or the number would tell who has
--- made one. It stops at 100, which then means "at least 100": each of them is asked everything that
--- lets somebody take part. It has a function of its own, because `meet_get_state()` is asked at every
--- start of the app.
+-- made one. It stops at 100, which then means "at least 100", because each of them is asked everything
+-- that lets somebody take part; MATERIALIZED, or the planner asks it of every profile before it counts.
+-- It has a function of its own, because `meet_get_state()` is asked at every start of the app.
 CREATE FUNCTION public.meet_tag_along_count()
 RETURNS integer
 LANGUAGE plpgsql
@@ -1130,17 +1131,16 @@ BEGIN
     RAISE EXCEPTION 'ERR_FEATURE_UNAVAILABLE' USING ERRCODE = 'P0001';
   END IF;
   RETURN (
+    WITH authors AS MATERIALIZED (
+      SELECT DISTINCT a.id
+      FROM public.meet_tag_alongs p
+      JOIN public.meet_profiles a ON a.id = p.profile_id
+      WHERE p.country_code = v_country AND p.status = 'open' AND p.moderation = 'clean'
+        AND p.starts_at > now() AND a.user_id <> v_uid
+        AND a.status = 'active' AND a.paused_at IS NULL AND a.hold_reason IS NULL
+        AND a.photo_verified_at IS NOT NULL)
     SELECT count(*)::integer
-    FROM (SELECT w.id
-          FROM (SELECT DISTINCT a.id
-                FROM public.meet_tag_alongs p
-                JOIN public.meet_profiles a ON a.id = p.profile_id
-                WHERE p.country_code = v_country AND p.status = 'open' AND p.moderation = 'clean'
-                  AND p.starts_at > now() AND a.user_id <> v_uid
-                  AND a.status = 'active' AND a.paused_at IS NULL AND a.hold_reason IS NULL
-                  AND a.photo_verified_at IS NOT NULL) w
-          WHERE private.meet_tag_along_standing(w.id)
-          LIMIT 100) counted);
+    FROM (SELECT 1 FROM authors a WHERE private.meet_tag_along_standing(a.id) LIMIT 100) counted);
 END $$;
 
 -- One post. Opening it marks its news as seen.
