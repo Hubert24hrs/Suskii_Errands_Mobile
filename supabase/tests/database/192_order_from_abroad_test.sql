@@ -1,10 +1,10 @@
 -- Ordering at home from abroad (ADR-0074), what goes with the errand and with the account: the
--- person at the place (20261231110100, -110200), where new accounts come from (-110300) and
--- choosing a country by hand.
+-- person at the place (20261231110100, -110200), where new accounts come from (-110300), choosing
+-- a country by hand, and which way to pay is ticked first (-110400).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(83);
+SELECT plan(85);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 UPDATE public.countries SET status = 'disabled' WHERE code = 'KE';
@@ -394,6 +394,15 @@ SET LOCAL ROLE service_role;
 SELECT is((SELECT count(*) FROM analytics.first_countries_monthly), 4::bigint,
   'and the exporter can, without any right to the numbers underneath');
 RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- Which way to pay is ticked first.
+-- ---------------------------------------------------------------------------
+SELECT is((public.get_bootstrap('NG', 'android') -> 'remote_config' -> 'payments.card_first_abroad'),
+  'false'::jsonb, 'every app is told that a card is not ticked first abroad');
+UPDATE public.remote_config SET value = 'true' WHERE key = 'payments.card_first_abroad';
+SELECT is((public.get_bootstrap('RW', 'web') -> 'remote_config' -> 'payments.card_first_abroad'),
+  'true'::jsonb, 'until the owner says otherwise');
 
 SELECT * FROM finish();
 ROLLBACK;
