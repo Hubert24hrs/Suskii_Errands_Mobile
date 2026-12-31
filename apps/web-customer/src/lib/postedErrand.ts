@@ -1,0 +1,167 @@
+// The errand behind the request form, or behind one conversation with Ask Suskii, until it is posted.
+//
+// Posting writes a draft and then publishes it, and a written draft cannot be changed. So it is kept
+// while the customer asks for the same errand, and cancelled and written again when they correct
+// something. The old one may not stay: a draft with a time posts itself, and one whose answer got
+// lost may be posted already. It is RequestDraft of the app
+// (apps/mobile/lib/features/customer/request_draft.dart), with the business it is for.
+
+import type { requestRepository } from '@/lib/repositories';
+import { isAppError, type ErrorCode } from '@/mocks/errors';
+import type { CreateRequestInput, RequestBusinessDetailsInput } from '@/mocks/types';
+import { newIdempotencyKey } from './idempotency';
+
+type Requests = Pick<
+  typeof requestRepository,
+  'createRequest' | 'setRequestBusinessDetails' | 'publishRequest' | 'cancelRequest' | 'getMyActiveJobs'
+>;
+
+/** The business an errand is for. A personal one goes without. */
+export type ErrandBusiness = Omit<RequestBusinessDetailsInput, 'requestId'>;
+
+/** An errand as it went to the server. Every step has its own key: tried again, it is done once. */
+interface SentErrand {
+  input: CreateRequestInput;
+  /** `input` as text, to see whether something was corrected. */
+  says: string;
+  createKey: string;
+  publishKey: string;
+  cancelKey: string;
+  id: string | null;
+  /** It may be written, but its id is not known here. */
+  unanswered: boolean;
+  /** Its cancel went out, so whatever came of that, it is not used again. */
+  cancelling: boolean;
+  /** What was last sent about the business, or null when nothing was. */
+  business: { says: string; key: string; answered: boolean } | null;
+}
+
+/** With these the errand may be written all the same: the answer got lost, or the errand could not be
+ * read back. Every other error is a refusal. */
+const IN_DOUBT: readonly ErrorCode[] = [
+  'ERR_NETWORK',
+  'ERR_UNKNOWN',
+  'ERR_INTERNAL',
+  'ERR_UNAUTHENTICATED',
+  'ERR_PERMISSION_DENIED',
+];
+
+export class PostedErrand {
+  private sent: SentErrand | null = null;
+
+  constructor(private readonly requests: Requests) {}
+
+  /** Whether exactly this is written and only has to be posted. */
+  has(input: CreateRequestInput): boolean {
+    const errand = this.sent;
+    return errand !== null && errand.id !== null && !errand.cancelling && errand.says === JSON.stringify(input);
+  }
+
+  /** Writes it as a draft, and answers its id. */
+  async write(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
+    return this.idOf(await this.written(input, business));
+  }
+
+  /** Posts it, and answers its id. */
+  async post(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
+    const errand = await this.written(input, business);
+    const id = await this.idOf(errand);
+    try {
+      await this.requests.publishRequest(id, errand.publishKey);
+    } catch (e) {
+      if (!isAppError(e, 'ERR_ILLEGAL_TRANSITION')) throw e;
+      // It is no draft any more. Its time may have come, or an earlier tap posted it and the answer
+      // got lost. If it was cancelled on another page, the next tap writes a new one.
+      const posted = (await this.requests.getMyActiveJobs()).some((job) => job.id === id);
+      if (!posted) {
+        this.forget(errand);
+        throw e;
+      }
+    }
+    this.forget(errand);
+    return id;
+  }
+
+  /** The draft that says exactly this, for exactly this business. */
+  private async written(
+    input: CreateRequestInput,
+    business: ErrandBusiness | undefined,
+    again = false,
+  ): Promise<SentErrand> {
+    const says = JSON.stringify(input);
+    while (this.sent !== null && (this.sent.cancelling || this.sent.says !== says)) {
+      await this.takeBack(this.sent);
+    }
+    const errand = (this.sent ??= {
+      input,
+      says,
+      createKey: newIdempotencyKey(),
+      publishKey: newIdempotencyKey(),
+      cancelKey: newIdempotencyKey(),
+      id: null,
+      unanswered: false,
+      cancelling: false,
+      business: null,
+    });
+    const id = await this.idOf(errand);
+    try {
+      await this.nameBusiness(errand, id, business);
+    } catch (e) {
+      if (again || !isAppError(e, 'ERR_ILLEGAL_TRANSITION')) throw e;
+      // It was posted before it could be told, and so for the wrong business.
+      await this.takeBack(errand);
+      return this.written(input, business, true);
+    }
+    return errand;
+  }
+
+  private async idOf(errand: SentErrand): Promise<string> {
+    if (errand.id !== null) return errand.id;
+    errand.unanswered = true;
+    try {
+      errand.id = (await this.requests.createRequest(errand.input, errand.createKey)).id;
+      return errand.id;
+    } catch (e) {
+      errand.unanswered = !isAppError(e) || IN_DOUBT.includes(e.code);
+      throw e;
+    }
+  }
+
+  /** Says which business the draft is for, or that it is for none after one was named. */
+  private async nameBusiness(errand: SentErrand, requestId: string, business?: ErrandBusiness): Promise<void> {
+    if (business === undefined && errand.business === null) return;
+    const details = business ?? { organizationId: null };
+    const says = JSON.stringify(details);
+    if (errand.business?.says !== says) errand.business = { says, key: newIdempotencyKey(), answered: false };
+    const naming = errand.business;
+    if (naming.answered) return;
+    await this.requests.setRequestBusinessDetails({ requestId, ...details }, naming.key);
+    naming.answered = true;
+  }
+
+  /** Cancels it. When the server cannot be reached this fails, for the customer to try again. */
+  private async takeBack(errand: SentErrand): Promise<void> {
+    if (errand.id === null && errand.unanswered) {
+      try {
+        await this.idOf(errand);
+      } catch (e) {
+        if (errand.unanswered) throw e;
+        // Refused, so it never was written.
+      }
+    }
+    if (errand.id !== null) {
+      errand.cancelling = true;
+      try {
+        await this.requests.cancelRequest(errand.id, 'replaced', errand.cancelKey);
+      } catch (e) {
+        // Gone already, or the customer went on with it on another page.
+        if (!isAppError(e, 'ERR_REQUEST_NOT_FOUND') && !isAppError(e, 'ERR_JOB_NOT_CANCELLABLE')) throw e;
+      }
+    }
+    this.forget(errand);
+  }
+
+  private forget(errand: SentErrand): void {
+    if (this.sent === errand) this.sent = null;
+  }
+}

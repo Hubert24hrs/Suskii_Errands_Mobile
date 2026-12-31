@@ -1,0 +1,408 @@
+// One errand on the screen is one errand posted, as it stands there, whatever went wrong on the way
+// (src/lib/postedErrand.ts, 2026-12-31). Before that, a pin moved after a failed tap was not where the
+// errand went, and a corrected form left its first errand behind, which a time then posted as well.
+// Run: npm test -w apps/web-customer
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import './support/site.mjs';
+
+const { AppError } = await import('../src/mocks/errors.ts');
+const { PostedErrand } = await import('../src/lib/postedErrand.ts');
+const { SupabaseGateway } = await import('../src/lib/supabase/gateway.ts');
+const { SupabaseRequestRepository } = await import('../src/lib/supabase/requestRepository.ts');
+
+const fail = (code) => {
+  throw new AppError(code);
+};
+
+/**
+ * What the pages call, answering as the functions in supabase/migrations do, over a connection that
+ * fails. `wrong` says what becomes of the next call of a kind, or of the tap's nth call: 'lost' never
+ * arrives, 'unheard' is done and its answer lost, 'unread' is done and the errand then not read back,
+ * 'swept' is done and the errand's time comes right after it, 'signed out' is turned away at the door,
+ * and a code is a refusal.
+ */
+class Server {
+  errands = [];
+  wrong = {};
+  calls = [];
+  verified = true;
+  answers = new Map();
+  refusal = undefined;
+
+  get open() {
+    return this.errands.filter((errand) => errand.status !== 'cancelled');
+  }
+
+  async call(kind, run) {
+    const which = kind in this.wrong ? kind : this.calls.length;
+    const wrong = this.wrong[which];
+    delete this.wrong[which];
+    this.calls.push(kind);
+    await null;
+    if (wrong === 'lost') fail('ERR_NETWORK');
+    if (wrong === 'signed out') fail('ERR_UNAUTHENTICATED');
+    this.refusal = wrong?.startsWith('ERR_') ? wrong : undefined;
+    const answer = run();
+    if (wrong === 'swept') this.sweep();
+    if (wrong === 'unheard') fail('ERR_NETWORK');
+    if (wrong === 'unread') fail('ERR_UNAUTHENTICATED');
+    return answer;
+  }
+
+  /** private.idempotency_claim: a key gives its answer again before anything can be refused, and a
+   * refused call uses none up. */
+  once(key, asked, run) {
+    const hash = JSON.stringify(asked);
+    const before = this.answers.get(key);
+    if (before) return before.hash === hash ? before.answer : fail('ERR_IDEMPOTENCY_KEY_REUSED');
+    if (this.refusal) fail(this.refusal);
+    const answer = run();
+    this.answers.set(key, { hash, answer });
+    return answer;
+  }
+
+  find(id) {
+    return this.errands.find((errand) => errand.id === id) ?? fail('ERR_REQUEST_NOT_FOUND');
+  }
+
+  /** private.do_publish_request */
+  publish(errand) {
+    if (errand.status !== 'draft') fail('ERR_ILLEGAL_TRANSITION');
+    if (!this.verified) fail('ERR_VERIFICATION_REQUIRED');
+    errand.status = 'published';
+  }
+
+  /** private.publish_scheduled_requests, once every time there is has come near. */
+  sweep() {
+    const due = this.errands.filter(({ status, input }) => status === 'draft' && input.scheduledAt);
+    if (this.verified) due.forEach((errand) => this.publish(errand));
+  }
+
+  createRequest(input, key) {
+    return this.call('create', () => {
+      // A key with another pin is not told apart here, and gives the errand at the old one.
+      const { categoryId, description, pickup, destination, urgency, scheduledAt } = input;
+      const compared = [categoryId, description, pickup.label, destination?.label, urgency, scheduledAt];
+      const id = this.once(key, compared, () => {
+        this.errands.push({ id: `errand-${this.errands.length + 1}`, status: 'draft', input, business: null });
+        return this.errands.at(-1).id;
+      });
+      return { ...this.find(id) };
+    });
+  }
+
+  setRequestBusinessDetails({ requestId, ...business }, key) {
+    return this.call('details', () => {
+      // Nor is one with another phone number.
+      this.once(key, [requestId, { ...business, onsiteContactPhone: undefined }], () => {
+        const errand = this.find(requestId);
+        if (errand.status !== 'draft') fail('ERR_ILLEGAL_TRANSITION');
+        errand.business = business.organizationId === null ? null : business;
+      });
+    });
+  }
+
+  publishRequest(id, key) {
+    return this.call('publish', () => {
+      this.once(key, [id], () => this.publish(this.find(id)));
+      return { ...this.find(id) };
+    });
+  }
+
+  cancelRequest(id, reason, key) {
+    return this.call('cancel', () => {
+      this.once(key, [id, reason], () => {
+        const errand = this.find(id);
+        if (errand.status === 'cancelled') fail('ERR_JOB_NOT_CANCELLABLE');
+        errand.status = 'cancelled';
+      });
+      return { ...this.find(id) };
+    });
+  }
+
+  getMyActiveJobs() {
+    return this.call('read', () => this.open.map((errand) => ({ ...errand })));
+  }
+}
+
+const parcel = {
+  categoryId: 'delivery',
+  description: 'Collect a parcel',
+  pickup: { label: 'The market', point: { latitude: 1, longitude: 1 } },
+  urgency: 'standard',
+};
+const business = {
+  organizationId: 'org-1',
+  poReference: 'PO 7',
+  onsiteContactName: 'A colleague',
+  onsiteContactPhone: 'their number',
+};
+const SHOWN = { input: parcel };
+const MOVED = { input: { ...parcel, pickup: { ...parcel.pickup, point: { latitude: 2, longitude: 2 } } } };
+const REWORDED = { input: { ...parcel, description: 'Collect two parcels' } };
+const FOR_BUSINESS = { ...SHOWN, business };
+const NOBODY_THERE = { ...SHOWN, business: { ...business, onsiteContactName: '', onsiteContactPhone: '' } };
+const OTHER_PHONE = { ...SHOWN, business: { ...business, onsiteContactPhone: 'another number' } };
+
+/** Ask Suskii's card has one button and no business; the form has two buttons for one errand. */
+const PAGES = {
+  'the card': (errand, { input }) => errand.post(input),
+  'the form': (errand, { input, business }, button) => errand[button](input, business),
+};
+
+/** The errand has no time, a time that comes after the last tap, or one that comes after every tap. */
+const WHEN = ['at once', 'later', 'soon'];
+const at = (when, { input, business }) => ({
+  input: when === 'at once' ? input : { ...input, scheduledAt: new Date('2027-01-05T09:00:00Z') },
+  business,
+});
+
+/** Taps on one page, each [the screen, what goes wrong, the button], until one goes through: that one
+ * opens the page of the errand. `missed` when something was to go wrong with a call nobody made. */
+async function play(page, when, taps) {
+  const server = new Server();
+  const errand = new PostedErrand(server);
+  const played = { server, missed: false };
+  for (const [screen, wrong = {}, button = 'post'] of taps) {
+    Object.assign(played, { shown: at(when, screen), button, id: undefined, error: undefined });
+    Object.assign(server, { wrong: { ...wrong }, calls: [] });
+    try {
+      played.id = await PAGES[page](errand, played.shown, button);
+    } catch (error) {
+      played.error = error;
+    }
+    played.missed ||= Object.keys(server.wrong).length > 0;
+    if (when === 'soon') server.sweep();
+    assert.ok(server.open.length <= 1, 'two errands at the same time');
+    if (played.id) break;
+  }
+  return played;
+}
+
+/** The errand on the screen of the last tap is there, once, and nothing else is. */
+function assertOnlyThat({ server, shown, button = 'post', id, error }, message) {
+  assert.ifError(error);
+  server.sweep();
+  const status = button === 'write' && !shown.input.scheduledAt ? 'draft' : 'published';
+  const wanted = { id, status, input: shown.input, business: shown.business ?? null };
+  assert.deepEqual(server.open, [wanted], message);
+}
+
+async function assertPosted(page, taps) {
+  for (const when of WHEN) {
+    const played = await play(page, when, taps);
+    assert.ok(!played.missed, `${page}, ${when}: nothing went wrong`);
+    assertOnlyThat(played, `${page}, ${when}`);
+  }
+}
+
+const FIRST = {
+  'refused when it was posted': [[SHOWN, { publish: 'ERR_CONTENT_NOT_ALLOWED' }]],
+  'refused at once': [[SHOWN, { create: 'ERR_INVALID_ARGUMENT' }]],
+  'signed out meanwhile': [[SHOWN, { create: 'signed out' }]],
+  'the connection lost while it was written': [[SHOWN, { create: 'lost' }]],
+  'the connection lost while it was posted': [[SHOWN, { publish: 'lost' }]],
+  'the connection lost while the old one was cancelled': [
+    [SHOWN, { publish: 'lost' }],
+    [MOVED, { cancel: 'lost' }],
+  ],
+  'written, and the answer lost': [[SHOWN, { create: 'unheard' }]],
+  'written, and not read back': [[SHOWN, { create: 'unread' }]],
+  'posted, and the answer lost': [[SHOWN, { publish: 'unheard' }]],
+  'the old one cancelled, and the answer lost': [
+    [SHOWN, { publish: 'lost' }],
+    [MOVED, { cancel: 'unheard' }],
+  ],
+  'the pin moved, and that failed too': [
+    [SHOWN, { publish: 'lost' }],
+    [MOVED, { publish: 'lost' }],
+  ],
+};
+
+for (const page of Object.keys(PAGES)) {
+  for (const [name, taps] of Object.entries(FIRST)) {
+    test(`${page}, ${name}: tapped again as it was, with the pin elsewhere, in other words`, async () => {
+      for (const next of [SHOWN, MOVED, REWORDED]) await assertPosted(page, [...taps, [next]]);
+    });
+  }
+
+  test(`${page}, nothing changed and tapped again: the same errand, written once`, async () => {
+    for (const wrong of [{ create: 'lost' }, { create: 'unheard' }, { publish: 'lost' }, { publish: 'unheard' }]) {
+      const { server } = await play(page, 'at once', [[SHOWN, wrong], [SHOWN, wrong], [SHOWN]]);
+      assert.equal(server.errands.length, 1, JSON.stringify(wrong));
+    }
+  });
+
+  test(`${page}, the identity check comes first: after it the same errand is posted`, async () => {
+    for (const when of WHEN) {
+      for (const next of [SHOWN, MOVED, REWORDED]) {
+        const server = new Server();
+        const errand = new PostedErrand(server);
+        const tap = (screen) => PAGES[page](errand, at(when, screen), 'post');
+        server.verified = false;
+        for (let i = 0; i < 2; i += 1) await assert.rejects(tap(SHOWN), { code: 'ERR_VERIFICATION_REQUIRED' });
+        server.verified = true;
+        if (when === 'soon') server.sweep();
+        assertOnlyThat({ server, shown: at(when, next), id: await tap(next) }, when);
+        assert.equal(server.errands.length, next === SHOWN ? 1 : 2);
+      }
+    }
+  });
+}
+
+const BUSINESS_FAILS = [
+  { details: 'lost' },
+  { details: 'unheard' },
+  { details: 'ERR_ORG_ROLE_REQUIRED' },
+  { publish: 'lost' },
+  { publish: 'unheard' },
+];
+
+test('the form, first for a business and then personal: it is posted for no business', async () => {
+  for (const wrong of [{ create: 'unheard' }, ...BUSINESS_FAILS]) {
+    await assertPosted('the form', [[FOR_BUSINESS, wrong], [SHOWN]]);
+  }
+});
+
+test('the form, first personal and then for a business: it is posted for that business', async () => {
+  for (const wrong of [{ create: 'unheard' }, { publish: 'lost' }, { publish: 'unheard' }]) {
+    await assertPosted('the form', [[SHOWN, wrong], [FOR_BUSINESS]]);
+  }
+});
+
+test('the form, the person at the place taken off or their number corrected: that is what is posted', async () => {
+  for (const next of [NOBODY_THERE, OTHER_PHONE]) {
+    for (const wrong of BUSINESS_FAILS) {
+      await assertPosted('the form', [[FOR_BUSINESS, wrong], [next]]);
+      // And put back: the key of the first try must not bring back the first answer.
+      await assertPosted('the form', [[FOR_BUSINESS, { publish: 'lost' }], [next, wrong], [FOR_BUSINESS]]);
+    }
+  }
+});
+
+test('the form, one button and then the other: still one errand', async () => {
+  for (const first of [SHOWN, FOR_BUSINESS]) {
+    for (const next of [first, MOVED]) {
+      await assertPosted('the form', [[first, { create: 'unheard' }, 'write'], [next]]);
+      await assertPosted('the form', [[first, { publish: 'lost' }], [next, {}, 'write']]);
+    }
+  }
+  const { server } = await play('the form', 'at once', [[SHOWN, { publish: 'lost' }], [SHOWN, {}, 'write']]);
+  assert.equal(server.errands.length, 1);
+});
+
+test('its time comes in the middle of the tap: it is posted once, for its business', async () => {
+  await assertPosted('the card', [[SHOWN, { create: 'swept' }]]);
+  await assertPosted('the form', [[SHOWN, { create: 'swept' }]]);
+  await assertPosted('the form', [[FOR_BUSINESS, { create: 'swept' }]]);
+  await assertPosted('the form', [[FOR_BUSINESS, { details: 'swept' }]]);
+});
+
+test('posted, it is over: the next errand in the conversation is another one', async () => {
+  const server = new Server();
+  const errand = new PostedErrand(server);
+  await errand.post(SHOWN.input);
+  await errand.post(REWORDED.input);
+  assert.deepEqual(server.open.map(({ status, input }) => [status, input]), [
+    ['published', SHOWN.input],
+    ['published', REWORDED.input],
+  ]);
+});
+
+test('two taps at the same moment are one errand', async () => {
+  for (const wrong of [{}, { create: 'lost' }, { create: 'unheard' }, { publish: 'unheard' }]) {
+    const server = new Server();
+    const errand = new PostedErrand(server);
+    server.wrong = wrong;
+    const taps = await Promise.allSettled([1, 2].map(() => errand.post(SHOWN.input, business)));
+    const id = taps.find(({ value }) => value)?.value;
+    assertOnlyThat({ server, shown: FOR_BUSINESS, id }, JSON.stringify(taps));
+  }
+});
+
+test('cancelled on another page: the tap says so, and the next one writes it again', async () => {
+  const server = new Server();
+  const errand = new PostedErrand(server);
+  server.wrong = { publish: 'lost' };
+  await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
+  server.errands[0].status = 'cancelled';
+  await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_ILLEGAL_TRANSITION' });
+  assertOnlyThat({ server, shown: SHOWN, id: await errand.post(SHOWN.input) });
+});
+
+// The card looks at the errand's time for as long as this says no.
+test('it is written once its id has come, and no longer when its cancel went out', async () => {
+  const server = new Server();
+  const errand = new PostedErrand(server);
+  const after = async (screen, wrong) => {
+    server.wrong = wrong;
+    await assert.rejects(errand.post(screen.input));
+    return [SHOWN, MOVED].map(({ input }) => errand.has(input));
+  };
+  assert.deepEqual(await after(SHOWN, { create: 'unheard' }), [false, false]);
+  assert.deepEqual(await after(SHOWN, { publish: 'lost' }), [true, false]);
+  assert.deepEqual(await after(MOVED, { cancel: 'lost' }), [false, false]);
+  assert.deepEqual(await after(MOVED, { publish: 'lost' }), [false, true]);
+});
+
+// Two things go wrong one after the other, at any call and in every way, and then a tap goes through.
+test('whatever went wrong twice, the tap that goes through leaves that one errand', async () => {
+  const ways = {
+    create: ['lost', 'unheard', 'swept', 'signed out', 'ERR_INVALID_ARGUMENT'],
+    details: ['lost', 'unheard', 'swept', 'ERR_ORG_ROLE_REQUIRED'],
+    publish: ['lost', 'unheard', 'ERR_VERIFICATION_REQUIRED'],
+    cancel: ['lost', 'unheard', 'signed out'],
+    read: ['lost'],
+  };
+  let ends = 0;
+  const from = async (when, taps, more) => {
+    for (const screen of [SHOWN, MOVED, FOR_BUSINESS]) {
+      const through = await play('the form', when, [...taps, [screen]]);
+      assertOnlyThat(through);
+      ends += 1;
+      if (more === 0) continue;
+      for (const [nth, call] of through.server.calls.entries()) {
+        for (const how of ways[call]) {
+          const next = [...taps, [screen, { [nth]: how }]];
+          const played = await play('the form', when, next);
+          if (played.error) await from(when, next, more - 1);
+          else assertOnlyThat(played);
+        }
+      }
+    }
+  };
+  for (const when of ['at once', 'soon']) await from(when, [], 2);
+  assert.ok(ends > 2000, `${ends} ways`);
+});
+
+test('an errand that is personal again is sent with no business, not without a word about it', async () => {
+  const sent = [];
+  const gateway = new SupabaseGateway({
+    rpc: async (name, params) => {
+      sent.push([name, params]);
+      return { data: null, error: null };
+    },
+  });
+  const requests = new SupabaseRequestRepository(gateway);
+  await requests.setRequestBusinessDetails({ requestId: 'request-1', organizationId: null }, 'key-1');
+  await requests.setRequestBusinessDetails(
+    { requestId: 'request-1', organizationId: 'org-1', poReference: ' ', costCenter: 'Stores' },
+    'key-2',
+  );
+  const name = 'set_request_business_details';
+  // The function has no default for the business: left out, the call would find no function at all.
+  assert.deepEqual(sent, [
+    [name, { p_idempotency_key: 'key-1', p_request_id: 'request-1', p_organization_id: null }],
+    [
+      name,
+      {
+        p_idempotency_key: 'key-2',
+        p_request_id: 'request-1',
+        p_organization_id: 'org-1',
+        p_cost_center: 'Stores',
+      },
+    ],
+  ]);
+});
