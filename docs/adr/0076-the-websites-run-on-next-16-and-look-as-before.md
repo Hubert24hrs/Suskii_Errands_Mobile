@@ -70,7 +70,7 @@ machines, version 15.5.31 beside 16.5.3:
 | Their texts, titles, addresses and sizes; the CSS | | the same, the CSS to the byte |
 | Status and headers of 83 addresses on the Workers, each one of the sitemap among them | | 78 the same. The five others: the two addresses under *Costs*, and three link requests without the value every browser sends |
 | Scripts of a first visit as sent: public home, customer home, staff sign-in | 125, 358, 304 KB | 158, 390, 336 KB |
-| Worker, compressed: public, customer, staff | 1,103, 1,505, 1,455 KiB | 1,114, 1,403, 1,396 KiB |
+| Worker, compressed, with a stand-in for every value of a deployment: public, customer, staff | 1,103, 1,505, 1,455 KiB | 1,114, 1,403, 1,396 KiB |
 | Processor time for a page on a Worker | 21 to 28 ms | 21 to 24 ms |
 | 31 older browsers, each site opened and used (Chromium 64 to 115, Firefox 78 to 115, WebKit 13 to 17) | | every site works in the same ones as before |
 | 60 links followed on a weak network: lines that break, answers that come late, are cut off or are an error page | | 58 end on the same page as with version 15. What is loaded ahead is cut off: version 15 ends on the error page, version 16 arrives. It is lost, and the answer to the click is cut off as well: the other way round |
@@ -90,7 +90,7 @@ their data is written for browsers of that age. All of this was the same with ve
   of the parts of each page (about 300 bytes), and it loads the open page ahead as well. The customer
   website's home page on a phone asks 19 times instead of 9 and gets 268 KB instead of 241 KB; without the
   setting of decision 3 it would be 20 times and 282 KB. On Cloudflare each of them is a request to the
-  Worker, and the free plan counts those.
+  Worker.
 - **One visit costs the Worker about twice the processor time.** It builds the page anew for each of these
   requests, also for the short list, so each costs as much as the page itself. The customer website's home
   page on a phone: 458 ms instead of 226, with all it loads ahead. The public home page on a desktop: 174
@@ -104,8 +104,8 @@ their data is written for browsers of that age. All of this was the same with ve
   setting of decision 3 may go when that is repaired.
 
 **Follow-on work:** decide about the copy of the finished pages. The live sites change to version 16 with
-the next `web-deploy` and stay on 15 until then. For a day after it, look at the figures of the three
-Workers: errors, processor time and requests.
+the next `web-deploy` and stay on 15 until then. Look at the figures of the three Workers before it and for
+a day after it: errors, processor time and requests.
 
 ## Alternatives considered
 

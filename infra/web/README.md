@@ -16,8 +16,10 @@ round Access for the console.
 
 ## Measured (2026-12-31, adapter 1.21.2, Next.js 16.5.3)
 
-Compressed Worker size: `web-marketing` 1,114 KiB, `web-customer` 1,403 KiB, `web-admin` 1,396 KiB. With
-adapter 1.20.10 and Next.js 15.5.31 it was 1,103, 1,505 and 1,455. Workers Free allows 3 MiB [S], so
+Compressed Worker size, built with the steps of `web-deploy` and with a stand-in for every value a
+deployment sets: `web-marketing` 1,114 KiB, `web-customer` 1,403 KiB, `web-admin` 1,396 KiB. Without the
+values, on demo data, it is up to 2 KiB less. With adapter 1.20.10 and Next.js 15.5.31 it was 1,103, 1,505
+and 1,455, and a few KiB more or less from one build to the next. Workers Free allows 3 MiB [S], so
 `WORKERS_PLAN=free`, and the workflow refuses a larger Worker before uploading it. `next/image` is
 served unoptimised: without an `IMAGES` binding the adapter returns the original file, which for a
 28 px logo is what we want.
