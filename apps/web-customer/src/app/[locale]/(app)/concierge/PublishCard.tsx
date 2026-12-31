@@ -2,19 +2,20 @@
 
 // The errand Ask Suskii gathered, ready to post (proposedAction =
 // show_publish_card). Ask Suskii never posts: this card's button is the
-// customer's own tap, and it makes the same calls the request form makes,
-// RequestRepository.createRequest then publishRequest, each under one key held
-// for this draft so a retry replays rather than posting twice. The pin is set
-// on the same map as the form. Mirrors _PublishCard in
+// customer's own tap, and it posts the way the request form does, through the
+// conversation's PostedErrand, so a retry never posts twice and a pin moved
+// after a failed tap is where the errand goes. The pin is set on the same map
+// as the form. Mirrors _PublishCard in
 // apps/mobile/lib/features/customer/concierge_page.dart.
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import type { PostedErrand } from '@/lib/postedErrand';
 import { isAppError, placesRepository, requestRepository } from '@/lib/repositories';
 import { scheduleProblem } from '@/lib/schedule';
 import { serverNow } from '@/lib/serverClock';
@@ -58,24 +59,21 @@ export function PublishCard({
   locale,
   dict,
   draft,
+  errand,
   categoryName,
   formHref,
 }: {
   locale: Locale;
   dict: Dictionary;
   draft: ConciergeDraft;
+  /** The conversation's, not this card's: other words come with another card. */
+  errand: PostedErrand;
   categoryName: string;
   formHref: string;
 }) {
   const router = useRouter();
-  // One key per step, held for this draft: a retried tap replays the same
-  // create and the same publish. A moved pin before anything is created is a
-  // new request and gets a new create key.
-  const keys = useRef<{ create: string; publish: string } | null>(null);
-  if (keys.current === null) {
-    keys.current = { create: newIdempotencyKey(), publish: newIdempotencyKey() };
-  }
-  const createdId = useRef<string | null>(draft.requestId ?? null);
+  // For an errand that is written already (draft.requestId) and only needs posting.
+  const [publishKey] = useState(newIdempotencyKey);
 
   const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
   const home = homeQuery.data;
@@ -108,12 +106,11 @@ export function PublishCard({
     !draft.isCustomCategory ||
     (draft.customCategoryLabel ?? '').trim() !== '';
   // Never the map's default centre: Post request waits for a real pin.
-  const pinMissing = publishedId === null && createdId.current === null && draft.requestId === undefined && point === undefined;
+  const pinMissing = publishedId === null && draft.requestId === undefined && point === undefined;
 
   const movePin = (p: GeoPoint) => {
     setPin(p);
     setPinNeeded(false);
-    if (createdId.current === null && keys.current) keys.current.create = newIdempotencyKey();
   };
 
   const post = async () => {
@@ -121,32 +118,28 @@ export function PublishCard({
       router.push(`/${locale}/requests/${publishedId}`);
       return;
     }
-    if (pending || keys.current === null) return;
-    if (createdId.current === null && point === undefined) {
+    if (pending) return;
+    const input = point && conciergeRequestInput(draft, point);
+    if (draft.requestId === undefined && input === undefined) {
       setPinNeeded(true);
       return;
     }
     // The time was ahead when Ask Suskii took it down, and may have passed on the open card.
+    const written = draft.requestId !== undefined || (input !== undefined && errand.has(input));
     const problem =
-      createdId.current === null && draft.scheduledAt
-        ? scheduleProblem(draft.scheduledAt, serverNow())
-        : null;
+      !written && draft.scheduledAt ? scheduleProblem(draft.scheduledAt, serverNow()) : null;
     setScheduleError(problem && dict.newRequest.scheduleProblems[problem]);
     if (problem) return;
     setPending(true);
     setError(null);
     setVerificationRequired(false);
     try {
-      if (createdId.current === null) {
-        const created = await requestRepository.createRequest(
-          conciergeRequestInput(draft, point as GeoPoint),
-          keys.current.create,
-        );
-        createdId.current = created.id;
-      }
-      const published = await requestRepository.publishRequest(createdId.current, keys.current.publish);
-      setPublishedId(published.id);
-      router.push(`/${locale}/requests/${published.id}`);
+      const id =
+        draft.requestId !== undefined
+          ? (await requestRepository.publishRequest(draft.requestId, publishKey)).id
+          : await errand.post(input as CreateRequestInput);
+      setPublishedId(id);
+      router.push(`/${locale}/requests/${id}`);
     } catch (e) {
       if (isAppError(e, 'ERR_VERIFICATION_REQUIRED')) setVerificationRequired(true);
       else setError(e);

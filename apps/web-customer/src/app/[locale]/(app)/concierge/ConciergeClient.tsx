@@ -14,10 +14,12 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { conciergePage } from '@/lib/conciergePages';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { PostedErrand } from '@/lib/postedErrand';
 import {
   bootstrapRepository,
   catalogRepository,
   conciergeRepository,
+  requestRepository,
 } from '@/lib/repositories';
 import type { AiUsage, ConciergeDraft, ConciergeMessage, ServiceCategory } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
@@ -197,6 +199,9 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
   // One key per sent message: stable while the text is unchanged (retries
   // replay), regenerated after a successful send or when the text changes.
   const messageKeyRef = useRef<{ key: string; text: string } | null>(null);
+  // The errand the cards post. When the customer has Ask Suskii correct it, that
+  // comes with a new card, which must not leave behind what the last one wrote.
+  const [errand] = useState(() => new PostedErrand(requestRepository));
   const bottomRef = useRef<HTMLDivElement | null>(null);
   // How many persisted messages existed before the in-flight turn started.
   const streamBaseRef = useRef(0);
@@ -349,6 +354,7 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
                   dict={dict}
                   message={message}
                   draft={message.structuredDraft ?? latestDraft}
+                  errand={errand}
                   categories={categories}
                   emergencyNumbers={emergencyNumbers}
                 />
@@ -437,6 +443,7 @@ function ActionCards({
   dict,
   message,
   draft,
+  errand,
   categories,
   emergencyNumbers,
 }: {
@@ -444,6 +451,7 @@ function ActionCards({
   dict: Dictionary;
   message: ConciergeMessage;
   draft: ConciergeDraft | undefined;
+  errand: PostedErrand;
   categories: ServiceCategory[];
   emergencyNumbers: { labelKey: string; number: string }[];
 }) {
@@ -459,6 +467,7 @@ function ActionCards({
           locale={locale}
           dict={dict}
           draft={draft}
+          errand={errand}
           formHref={formHrefFor(locale, draft)}
           categoryName={
             draft.isCustomCategory

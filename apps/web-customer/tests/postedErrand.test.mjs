@@ -3,6 +3,7 @@
 // errand went, and a corrected form left its first errand behind, which a time then posted as well.
 // Run: npm test -w apps/web-customer
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import './support/site.mjs';
@@ -375,6 +376,21 @@ test('whatever went wrong twice, the tap that goes through leaves that one erran
   };
   for (const when of ['at once', 'soon']) await from(when, [], 2);
   assert.ok(ends > 2000, `${ends} ways`);
+});
+
+// These tests cannot open a page, so they read it. A card comes and goes with its message, and an
+// errand that went with it would leave its draft behind.
+const PAGE_HOLDS = {
+  'concierge/ConciergeClient.tsx': 1,
+  'concierge/PublishCard.tsx': 0,
+};
+
+test('the pages write an errand in no other way, and hold one for as long as they are open', () => {
+  for (const [file, held] of Object.entries(PAGE_HOLDS)) {
+    const page = readFileSync(new URL(`../src/app/[locale]/(app)/${file}`, import.meta.url), 'utf8');
+    assert.equal(page.split('useState(() => new PostedErrand(requestRepository))').length - 1, held, file);
+    assert.doesNotMatch(page, /\.(createRequest|setRequestBusinessDetails)\(/, file);
+  }
 });
 
 test('an errand that is personal again is sent with no business, not without a word about it', async () => {
