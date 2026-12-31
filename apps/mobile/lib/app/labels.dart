@@ -236,7 +236,7 @@ String kycStepStatusLabel(AppLocalizations l10n, KycStepStatus status) =>
       KycStepStatus.notStarted => l10n.kycStatusNotStarted,
       KycStepStatus.consentPending => l10n.kycStatusConsentPending,
       KycStepStatus.inProgress => l10n.kycStatusInProgress,
-      KycStepStatus.inReview => l10n.verificationInReview,
+      KycStepStatus.inReview => l10n.verificationPending,
       KycStepStatus.verified => l10n.verificationVerified,
       KycStepStatus.rejected => l10n.verificationRejected,
       KycStepStatus.expired => l10n.verificationExpired,
@@ -256,6 +256,8 @@ String idTypeLabel(AppLocalizations l10n, String idType) =>
       'nationalid' => l10n.idNationalId,
       'ghanacard' => l10n.idGhanaCard,
       'said' => l10n.idSaId,
+      'residentid' => l10n.idResidentId,
+      'refugeeid' => l10n.idRefugeeId,
       _ => _humanisedIdType(idType),
     };
 

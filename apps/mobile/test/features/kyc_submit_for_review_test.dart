@@ -1,8 +1,6 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -12,87 +10,100 @@ import 'package:suskii_mobile/app/router.dart';
 
 import '../support/drive.dart';
 import '../support/harness.dart';
+import '../support/kyc.dart';
 
 final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 
-/// Holds the answer to a submission until it is let go.
-class _SlowKyc extends MockProviderKycRepository {
-  _SlowKyc(super.db, super.behavior, this.answer);
+/// Counts how often everything is handed over.
+class _Kyc extends MockProviderKycRepository {
+  _Kyc(super.db, super.behavior);
 
-  final Completer<void> answer;
+  final List<String> keys = <String>[];
+
+  /// While true this one call never reaches the server.
+  bool cutOff = false;
 
   @override
   Future<ProviderKycProfile> submitForReview({
     required String idempotencyKey,
   }) async {
-    await answer.future;
+    keys.add(idempotencyKey);
+    if (cutOff) throw const AppError(ErrorCodes.network);
     return super.submitForReview(idempotencyKey: idempotencyKey);
   }
 }
 
-/// P2 (phone test, 2026-12-22): "Submit for review" gave no sign that it was
-/// working, and the home went on asking for the documents until a restart.
+/// The tap that sends the last piece also tells the server that it is all
+/// (`submit_kyc_for_review`), which puts the person before an officer. Nobody
+/// has to press a second button or to know that there is a second call.
 void main() {
-  // By its label, not its text: a busy button draws a spinner instead.
-  final submit = find.byWidgetPredicate(
-    (w) => w is SButton && w.label == l10n.kycSubmitForReview,
-  );
+  late _Kyc kyc;
   final reminder = find.byKey(const ValueKey<String>('home.providerReminder'));
 
-  /// A provider with every document filed, and none of it sent yet.
-  Future<TestApp> filed(WidgetTester tester, Completer<void> answer) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-      size: const Size(390, 2400),
-      overrides: <Override>[
-        providerKycRepositoryProvider.overrideWith(
-          (ref) => _SlowKyc(
-            ref.watch(mockDatabaseProvider),
-            ref.watch(mockBehaviorProvider),
-            answer,
-          ),
+  Future<TestApp> open(
+    WidgetTester tester,
+    List<KycStep> steps, {
+    KycStepStatus overall = KycStepStatus.inProgress,
+    VerificationStatus standing = VerificationStatus.pending,
+    DateTime? submitted,
+  }) => openKyc(
+    tester,
+    steps,
+    overall: overall,
+    submitted: submitted,
+    overrides: [
+      providerKycRepositoryProvider.overrideWith(
+        (ref) => kyc = _Kyc(
+          ref.watch(mockDatabaseProvider),
+          ref.watch(mockBehaviorProvider),
         ),
-      ],
-    );
-    await signInThroughUi(tester);
-    final id = app.behavior.currentUserId;
-    final profile = await app.run(
-      tester,
-      () => app.container.read(providerKycRepositoryProvider).getKycProfile(),
-    );
-    app.database.kycProfiles[id] = profile.copyWith(
-      overallStatus: KycStepStatus.inProgress,
-      submittedForReviewAt: null,
-      steps: <KycStep>[
-        for (final step in profile.steps)
-          step.copyWith(status: KycStepStatus.inReview),
-      ],
-    );
-    app.database.users[id] = app.database.users[id]!.copyWith(
-      signupRole: UserMode.provider,
-      providerVerification: VerificationStatus.pending,
-    );
-    app.container.invalidate(bootstrapProvider);
+      ),
+    ],
+    prepare: (app) {
+      final id = app.behavior.currentUserId;
+      app.database.users[id] = app.database.users[id]!.copyWith(
+        signupRole: UserMode.provider,
+        providerVerification: standing,
+      );
+    },
+  );
+
+  VerificationStatus standingOf(TestApp app) =>
+      app.database.users[app.behavior.currentUserId]!.providerVerification;
+
+  Future<void> leaveAndComeBack(WidgetTester tester, TestApp app) async {
+    await goTo(tester, app, AppRoutes.customerHome);
+    await goTo(tester, app, AppRoutes.providerKyc);
+  }
+
+  Future<void> sendForm(WidgetTester tester) async {
+    await tapOn(tester, kycNext);
+    await chooseKind(tester, l10n.idNin);
+    await enterInto(tester, l10n.idNumberNin, '12345678901');
+    if (idPhoto.evaluate().isNotEmpty) await takePhoto(tester);
+    await tapOn(tester, idSend);
+    expect(idForm, findsNothing);
+  }
+
+  /// Both halves, sent two days ago.
+  List<KycStep> sent(KycStepStatus number, KycStepStatus photo) => <KycStep>[
+    for (final step in idHalves(number, photo))
+      step.copyWith(submittedAt: DateTime.utc(2026, 12, 29)),
+  ];
+
+  testWidgets('one tap is all of it, and the home knows without a restart', (
+    tester,
+  ) async {
+    final app = await open(tester, idNotStarted);
     await goTo(tester, app, AppRoutes.customerHome);
     expect(reminder, findsOneWidget);
     await goTo(tester, app, AppRoutes.providerKyc);
-    return app;
-  }
+    expect(kyc.keys, isEmpty);
 
-  testWidgets('the button is busy, and the home knows without a restart', (
-    tester,
-  ) async {
-    final answer = Completer<void>();
-    final app = await filed(tester, answer);
-    await tapOn(tester, submit);
-    expect(tester.widget<SButton>(submit).loading, isTrue);
-
-    answer.complete();
-    await settle(tester);
-    expect(tester.widget<SButton>(submit).loading, isFalse);
-    expect(tester.widget<SButton>(submit).onPressed, isNull);
-
+    await sendForm(tester);
+    expect(kyc.keys, hasLength(1));
+    expect(standingOf(app), VerificationStatus.inReview);
+    expect(kycOf(app).submittedForReviewAt, isNotNull);
     await goTo(tester, app, AppRoutes.customerHome);
     expect(reminder, findsNothing);
     await app.dispose(tester);
@@ -101,15 +112,174 @@ void main() {
   testWidgets('the home knows too when the page was left before the answer', (
     tester,
   ) async {
-    final answer = Completer<void>();
-    final app = await filed(tester, answer);
-    await tapOn(tester, submit);
-    await goTo(tester, app, AppRoutes.customerHome);
-    expect(reminder, findsOneWidget);
-
-    answer.complete();
+    final app = await open(tester, idNotStarted);
+    await tapOn(tester, kycNext);
+    await chooseKind(tester, l10n.idNin);
+    await enterInto(tester, l10n.idNumberNin, '12345678901');
+    await takePhoto(tester);
+    await reveal(tester, idSend);
+    app.behavior.latency = const Duration(seconds: 10);
+    await tester.tap(idSend);
+    await tester.pump();
+    app.container.read(routerProvider).go(AppRoutes.customerHome);
     await settle(tester);
+    expect(idForm, findsNothing);
+    // The picture, the form, and then that it is all.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 10));
+      await settle(tester);
+    }
+    app.behavior.latency = Duration.zero;
+    await tester.pump(const Duration(seconds: 10));
+    await settle(tester);
+    expect(standingOf(app), VerificationStatus.inReview);
     expect(reminder, findsNothing);
+    expect(find.text(l10n.idNotSent), findsNothing);
     await app.dispose(tester);
+  });
+
+  testWidgets('a hand-over that got lost is made up for when the page opens', (
+    tester,
+  ) async {
+    final app = await open(tester, idNotStarted);
+    kyc.cutOff = true;
+    await sendForm(tester);
+    final tries = kyc.keys.length;
+    expect(tries, greaterThan(0));
+    expect(kycOf(app).submittedForReviewAt, isNull);
+    // The person has done their part, and nothing tells them otherwise.
+    expect(
+      find.descendant(
+        of: idTile,
+        matching: find.text(l10n.verificationPending),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(SButton), findsNothing);
+    expect(find.text(l10n.errNetwork), findsNothing);
+
+    kyc.cutOff = false;
+    await leaveAndComeBack(tester, app);
+    // The same call to the server, not another one.
+    expect(kyc.keys, hasLength(tries + 1));
+    expect(kyc.keys.toSet(), hasLength(1));
+    expect(standingOf(app), VerificationStatus.inReview);
+    await leaveAndComeBack(tester, app);
+    expect(kyc.keys, hasLength(tries + 1));
+    await app.dispose(tester);
+  });
+
+  testWidgets('what an older version left to a button is handed over', (
+    tester,
+  ) async {
+    final app = await open(
+      tester,
+      sent(KycStepStatus.inReview, KycStepStatus.inReview),
+    );
+    expect(kyc.keys, hasLength(1));
+    expect(standingOf(app), VerificationStatus.inReview);
+    expect(find.byType(SButton), findsNothing);
+    await app.dispose(tester);
+  });
+
+  testWidgets('refused after a lost hand-over and sent again: that arrives', (
+    tester,
+  ) async {
+    final app = await open(tester, idNotStarted);
+    kyc.cutOff = true;
+    await sendForm(tester);
+    expect(kyc.keys.toSet(), hasLength(1));
+    kyc.cutOff = false;
+    await tester.pump(const Duration(seconds: 5));
+    await app.run(tester, () async {
+      kyc.decideStep(
+        KycStepKind.governmentId,
+        KycStepStatus.rejected,
+        reasonKey: 'kycRejectMismatch',
+      );
+    });
+    expect(standingOf(app), VerificationStatus.rejected);
+
+    await sendForm(tester);
+    expect(kyc.keys.toSet(), hasLength(2));
+    expect(standingOf(app), VerificationStatus.inReview);
+    expect(kycOf(app).submittedForReviewAt, isNotNull);
+    await app.dispose(tester);
+  });
+
+  testWidgets('and so does one that was refused after it was handed over', (
+    tester,
+  ) async {
+    final app = await open(tester, idNotStarted);
+    await sendForm(tester);
+    final first = kycOf(app).submittedForReviewAt!;
+    await tester.pump(const Duration(seconds: 5));
+    await app.run(tester, () async {
+      kyc.decideStep(
+        KycStepKind.idDocumentCapture,
+        KycStepStatus.rejected,
+        reasonKey: 'kycRejectDocUnreadable',
+      );
+    });
+    await tapOn(tester, kycNext);
+    await takePhoto(tester);
+    await tapOn(tester, idSend);
+    expect(kyc.keys.toSet(), hasLength(2));
+    expect(kycOf(app).submittedForReviewAt!.isAfter(first), isTrue);
+    expect(standingOf(app), VerificationStatus.inReview);
+    await app.dispose(tester);
+  });
+
+  testWidgets('a country that asks for the number alone: after its sheet', (
+    tester,
+  ) async {
+    final app = await open(tester, <KycStep>[
+      kycStep(KycStepKind.governmentId, KycStepStatus.notStarted),
+    ]);
+    await tapOn(tester, kycNext);
+    await enterInto(tester, l10n.verifyIdNumberLabel, '12345678901');
+    await tapOn(tester, kycButton(l10n.verifySubmit));
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(kyc.keys, hasLength(1));
+    expect(standingOf(app), VerificationStatus.inReview);
+    await app.dispose(tester);
+  });
+
+  group('nobody is handed over', () {
+    testWidgets('who is verified', (tester) async {
+      final app = await open(
+        tester,
+        sent(KycStepStatus.verified, KycStepStatus.verified),
+        overall: KycStepStatus.verified,
+        standing: VerificationStatus.verified,
+      );
+      await leaveAndComeBack(tester, app);
+      expect(kyc.keys, isEmpty);
+      await app.dispose(tester);
+    });
+
+    testWidgets('who was already', (tester) async {
+      final app = await open(
+        tester,
+        sent(KycStepStatus.inReview, KycStepStatus.inReview),
+        submitted: DateTime.utc(2026, 12, 29, 1),
+        overall: KycStepStatus.inReview,
+        standing: VerificationStatus.inReview,
+      );
+      await leaveAndComeBack(tester, app);
+      expect(kyc.keys, isEmpty);
+      await app.dispose(tester);
+    });
+
+    testWidgets('while something is missing', (tester) async {
+      final app = await open(
+        tester,
+        sent(KycStepStatus.inProgress, KycStepStatus.notStarted),
+      );
+      await leaveAndComeBack(tester, app);
+      expect(kyc.keys, isEmpty);
+      expect(kycNext, findsOneWidget);
+      await app.dispose(tester);
+    });
   });
 }

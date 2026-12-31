@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import 'provider_kyc.dart';
 import 'providers.dart';
 
 /// Asks the server how the account's provider verification stands, and has
@@ -137,7 +138,13 @@ class _ProviderStandingScopeState extends ConsumerState<ProviderStandingScope> {
         }, onError: (Object _) {});
   }
 
-  void _refresh() => unawaited(ref.read(providerStandingProvider).refresh());
+  void _refresh() {
+    // The page of the documents too, where it is the one that is open.
+    ref
+      ..invalidate(providerKycProfileProvider)
+      ..invalidate(providerKycGlanceProvider);
+    unawaited(ref.read(providerStandingProvider).refresh());
+  }
 
   @override
   void dispose() {
