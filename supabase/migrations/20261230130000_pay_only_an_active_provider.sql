@@ -10,7 +10,9 @@
 --   * The customer gets `ERR_OFFER_NOT_ACTIVE` ("this offer is no longer available").
 --     `ERR_PROVIDER_NOT_VERIFIED` is worded for the provider, and why somebody may not work is
 --     not the customer's to know.
---   * The errand stays `agreed`: the customer can cancel it at no cost and post a new one.
+--   * Nothing moves the errand. While it is `agreed` the customer can cancel it at no cost and post
+--     a new one. With an attempt open it is `payment_pending`, and that is possible once the
+--     attempt has ended, as for every open attempt.
 --
 -- Money that arrives all the same: 20261230130100.
 

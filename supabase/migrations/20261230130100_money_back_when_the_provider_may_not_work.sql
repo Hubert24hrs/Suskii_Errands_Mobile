@@ -3,11 +3,16 @@
 -- money. The attempt now ends with the gateway's first message, and the money is returned in the
 -- same step, the way it is for an attempt that had already ended: the same entries (money-flows
 -- 5d), the same refund and the same notice.
+--
+-- A message that does not name its charge cannot be refunded, so it goes to finance. When a later
+-- one is refunded, that case closes by itself. It now does so as well when the errand takes the
+-- money after all, because the provider may work again by then.
 
 -- -----------------------------------------------------------------------------------------------
 -- capture_payment, replaced whole: an errand's payment that only the provider's standing stops
--- ends as `failed`, and the branch for failed attempts gives the money back. Otherwise the
--- 20261219170000 definition.
+-- ends as `failed`, and the branch for failed attempts gives the money back. An ended attempt that
+-- pays for the errand after all closes finance's case about it. Otherwise the 20261219170000
+-- definition.
 -- -----------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION private.capture_payment(
   p_gateway text, p_reference text, p_amount_minor bigint, p_currency char(3),
@@ -150,6 +155,13 @@ BEGIN
           PERFORM private.job_transition(v_payment.request_id, 'agreed', 'payment_pending', NULL,
             'system', 'payment_paid_after_failure');
           PERFORM private.confirm_payment(p_gateway, p_reference, p_amount_minor, p_fee_minor);
+          -- As for a refund below: a report without a charge id went to finance, and this answers
+          -- it. The money is booked now, so there is nothing left to return.
+          UPDATE public.payment_exceptions e
+          SET resolved_at = now(),
+              resolution = 'Used for the errand after all, so nothing goes back to the customer.'
+          WHERE e.payment_id = v_payment.id AND e.kind = 'late_capture' AND e.resolved_at IS NULL
+            AND e.detail ->> 'reason' = 'charge_id_unknown';
           RETURN 'held';
         EXCEPTION WHEN raise_exception THEN
           -- The job cannot take the money now (its provider has been suspended since, say). The

@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(170);
+SELECT plan(180);
 
 CREATE FUNCTION pg_temp.who(p_n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1950000-0000-4000-8000-00000000000' || p_n)::uuid;
@@ -392,6 +392,20 @@ SELECT is(pg_temp.start(pg_temp.id('d'), 'key-195-new-call-000001'), 'ERR_OFFER_
   'a new one is refused');
 SELECT pg_temp.back('taken back');
 
+-- An open attempt keeps the errand waiting, whoever the provider is.
+INSERT INTO t195 VALUES ('e', pg_temp.agreed(2));
+INSERT INTO t195 VALUES ('e1', pg_temp.open(pg_temp.id('e'), 'e1'));
+SELECT pg_temp.stop('suspended');
+SELECT is(pg_temp.ask(1, format('SELECT public.cancel_request(%L, %L, ''changed_mind'')',
+                                pg_temp.id('e'), pg_temp.key())), 'ERR_JOB_NOT_CANCELLABLE',
+  'while an attempt is open the errand is not cancelled, as before');
+UPDATE public.payments SET expires_at = now() - interval '1 minute' WHERE id = pg_temp.id('e1');
+SELECT private.expire_payments() AS half_hour_over;
+SELECT is(pg_temp.ask(1, format('SELECT public.cancel_request(%L, %L, ''changed_mind'')',
+                                pg_temp.id('e'), pg_temp.key())), 'cancelled',
+  'once the attempt has ended it is');
+SELECT pg_temp.back('suspended');
+
 -- ---------------------------------------------------------------------------
 -- 5. A promo and goods money: 5,000.00 less 500.00, with 250.00 service charge and 2,000.00 goods.
 -- ---------------------------------------------------------------------------
@@ -454,6 +468,38 @@ SELECT is(pg_temp.state('g1') || ' | ' || pg_temp.given_back('g1') || ' | ' || p
   || ' | amount_mismatch - open, late_capture c-right open',
   'the errand is free again, and finance has both charges');
 SELECT pg_temp.back('suspended');
+
+-- The provider may work again before the gateway names the charge: the errand takes the money after
+-- all, and finance has nothing left to return. One attempt was open at the first message, the other
+-- had run out by then.
+INSERT INTO t195 VALUES ('i', pg_temp.agreed(2)), ('j', pg_temp.agreed(2));
+INSERT INTO t195 VALUES ('i1', pg_temp.open(pg_temp.id('i'), 'i1')),
+                        ('j1', pg_temp.open(pg_temp.id('j'), 'j1'));
+SELECT pg_temp.stop('suspended');
+UPDATE public.payments SET expires_at = now() - interval '1 minute' WHERE id = pg_temp.id('j1');
+SELECT private.expire_payments() AS half_hour_over;
+SELECT is(pg_temp.paid('i1', NULL) || ', ' || pg_temp.paid('j1', NULL),
+  'exception:late_capture, exception:late_capture', 'two more messages that do not name their charge');
+SELECT is(pg_temp.for_finance('i1') || ', ' || pg_temp.for_finance('j1'),
+  'late_capture charge_id_unknown open, late_capture charge_id_unknown open', 'finance sees both');
+SELECT pg_temp.back('suspended');
+SELECT is(pg_temp.paid('i1', 'c-i1') || ', ' || pg_temp.paid('j1', NULL), 'held, held',
+  'the provider may work again at the next message, with the charge or still without it: the money is held');
+SELECT is(pg_temp.state(w.tag) || ' | ' || pg_temp.books(pg_temp.id(w.errand)) || ' | '
+          || pg_temp.for_finance(w.tag),
+  'assigned / held | gateway_fees 7000, gateway_pending 518000, held_funds -525000'
+  || ' | late_capture charge_id_unknown closed',
+  w.how || ': the errand goes on, and finance''s case is closed')
+FROM (VALUES ('i', 'i1', 'an attempt that was open'), ('j', 'j1', 'one that had run out')) w(errand, tag, how);
+SELECT is((SELECT count(*)::int FROM public.payment_exceptions e
+           WHERE e.reference IN ('suskii-i1', 'suskii-j1') AND e.resolved_by IS NULL
+             AND e.resolution LIKE 'Used for the errand after all%'), 2,
+  'both by themselves, and they say why');
+-- A case about another charge is about other money.
+SELECT is(pg_temp.paid('g1', 'c-short'), 'held',
+  'the charge on record, now reported with the right amount, pays for its errand');
+SELECT is(pg_temp.for_finance('g1'), 'amount_mismatch - open, late_capture c-right open',
+  'and what finance has to sort out about the other one stays open');
 
 -- ---------------------------------------------------------------------------
 -- 7. Any other refusal still comes out, so the bank's message comes again.
@@ -538,7 +584,8 @@ SELECT is(pg_temp.ask(1, $$SELECT string_agg(DISTINCT x.reason, ', ' ORDER BY x.
              SELECT failed_reason_key AS reason FROM public.payments
              UNION ALL SELECT reason_code FROM public.job_events
              UNION ALL SELECT params ->> 'reason_key' FROM public.notifications) x$$),
-  'changed_mind, paid_after_close, payment_ttl_expired, provider_unavailable, reassigned',
+  'changed_mind, paid_after_close, payment_paid_after_failure, payment_ttl_expired, '
+  || 'provider_unavailable, reassigned',
   'every reason the customer can read: none says why a provider may not work');
 SELECT ok(NOT has_function_privilege('anon', 'public.get_payment_quote(uuid, text)', 'EXECUTE')
           AND NOT has_function_privilege('anon', 'public.start_payment(text, uuid, text, text)', 'EXECUTE'),
