@@ -23,6 +23,15 @@ class _Kyc extends MockProviderKycRepository {
   /// While true this one call never reaches the server.
   bool cutOff = false;
 
+  /// How long each look at the list takes.
+  Duration listTakes = Duration.zero;
+
+  @override
+  Stream<ProviderKycProfile> watchKycProfile() async* {
+    if (listTakes > Duration.zero) await Future<void>.delayed(listTakes);
+    yield* super.watchKycProfile();
+  }
+
   @override
   Future<ProviderKycProfile> submitForReview({
     required String idempotencyKey,
@@ -238,6 +247,8 @@ void main() {
     ]);
     await tapOn(tester, kycNext);
     await enterInto(tester, l10n.verifyIdNumberLabel, '12345678901');
+    // At once, and not when the list has been read again.
+    kyc.listTakes = const Duration(minutes: 1);
     await tapOn(tester, kycButton(l10n.verifySubmit));
     expect(find.byType(BottomSheet), findsNothing);
     expect(kyc.keys, hasLength(1));

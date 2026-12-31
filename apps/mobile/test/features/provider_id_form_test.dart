@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
@@ -713,8 +714,11 @@ void main() {
   });
 
   group('on the way', () {
-    Future<TestApp> filled(WidgetTester tester) async {
-      final app = await openKyc(tester, idNotStarted);
+    Future<TestApp> filled(
+      WidgetTester tester, {
+      List<Override> overrides = const <Override>[],
+    }) async {
+      final app = await openKyc(tester, idNotStarted, overrides: overrides);
       await openForm(tester);
       await chooseKind(tester, l10n.idNin);
       await enterInto(tester, l10n.idNumberNin, '12345678901');
@@ -819,7 +823,17 @@ void main() {
     });
 
     testWidgets('it arrives also when the form is left', (tester) async {
-      final app = await filled(tester);
+      final app = await filled(
+        tester,
+        overrides: [
+          providerKycRepositoryProvider.overrideWith(
+            (ref) => _QuietList(
+              ref.watch(mockDatabaseProvider),
+              ref.watch(mockBehaviorProvider),
+            ),
+          ),
+        ],
+      );
       app.behavior.latency = const Duration(seconds: 30);
       await tester.tap(idSend);
       await tester.pump();
@@ -1008,6 +1022,16 @@ void main() {
       );
     }
   });
+}
+
+/// A list that answers when it is asked and says nothing by itself, as the
+/// server's does between two readings.
+class _QuietList extends MockProviderKycRepository {
+  _QuietList(super.db, super.behavior);
+
+  @override
+  Stream<ProviderKycProfile> watchKycProfile() =>
+      Stream<ProviderKycProfile>.fromFuture(getKycProfile());
 }
 
 /// A server that turns the next form away for one of its answers.

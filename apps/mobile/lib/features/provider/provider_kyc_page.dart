@@ -113,16 +113,16 @@ class _ProviderKycPageState extends ConsumerState<ProviderKycPage> {
   Future<void> _seeErrands() async {
     setState(() => _leaving = true);
     try {
-      // The app may still hold the standing from before the approval, by
-      // which the way into provider mode is closed.
-      await ref.read(providerStandingProvider).refresh();
-      if (!mounted) return;
       if (ref.read(modeControllerProvider) != UserMode.provider) {
+        // The server decides by the standing it has, not by the app's copy.
         await ref
             .read(modeControllerProvider.notifier)
             .switchMode(UserMode.provider);
         if (!mounted) return;
       }
+      // That copy may still be the one from before the approval, and Profile
+      // goes by it.
+      unawaited(ref.read(providerStandingProvider).refresh());
       context.go(AppRoutes.providerFeed);
     } on Object catch (error) {
       if (!mounted) return;

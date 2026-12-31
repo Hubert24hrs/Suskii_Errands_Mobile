@@ -350,7 +350,7 @@ void main() {
     tester,
   ) async {
     // The approval came while the app was open, which still holds the
-    // standing from before it. That closes the way into provider mode.
+    // standing from before it.
     final app = await openKyc(
       tester,
       idHalves(KycStepStatus.verified, KycStepStatus.verified),
@@ -383,6 +383,11 @@ void main() {
       AppRoutes.providerFeed,
     );
     expect(find.byType(ProviderFeedPage), findsOneWidget);
+    // And now it knows, for Profile and everything else that goes by it.
+    expect(
+      app.container.read(bootstrapProvider).value!.user!.providerVerification,
+      VerificationStatus.verified,
+    );
     await app.dispose(tester);
   });
 

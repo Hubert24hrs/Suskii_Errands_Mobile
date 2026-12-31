@@ -90,6 +90,17 @@ void main() {
       await app.dispose(tester);
     });
 
+    testWidgets('and only on the page of the customer', (tester) async {
+      final app = await signedIn(tester);
+      app.database.requests['req-2'] = app.database.requests['req-2']!.copyWith(
+        customerId: 'user-emeka',
+      );
+      await goTo(tester, app, AppRoutes.customerRequestDetailPath('req-2'));
+      expect(find.text(l10n.detailDescriptionLabel), findsOneWidget);
+      expect(row, findsNothing);
+      await app.dispose(tester);
+    });
+
     testWidgets('and no line at all while nobody has it', (tester) async {
       final app = await signedIn(tester);
       await goTo(tester, app, AppRoutes.customerRequestDetailPath('req-1'));
