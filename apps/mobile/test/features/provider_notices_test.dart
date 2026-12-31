@@ -220,4 +220,65 @@ void main() {
     expect(find.text(l10n.feedAlertsOff), findsNothing);
     await app.dispose(tester);
   });
+
+  // The first thing somebody sees once they are approved is an empty list,
+  // which gave no reason to keep the app.
+  group('an empty list says that an errand will sound', () {
+    Future<TestApp> nothingNearby(WidgetTester tester, bool? allowed) async {
+      final app = await atWork(
+        tester,
+        overrides: <Override>[
+          nearbyRequestsProvider.overrideWith(
+            (ref) => Stream<List<JobRequest>>.value(const <JobRequest>[]),
+          ),
+          phoneNotificationsReaderProvider.overrideWithValue(
+            () async => allowed,
+          ),
+        ],
+      );
+      await reveal(tester, find.text(l10n.feedNearbyEmpty));
+      return app;
+    }
+
+    testWidgets('to a verified provider whose phone lets it', (tester) async {
+      final app = await nothingNearby(tester, true);
+      expect(find.text(l10n.feedAlertsOn), findsOneWidget);
+      await app.dispose(tester);
+    });
+
+    for (final allowed in <bool?>[false, null]) {
+      testWidgets('not when the phone says $allowed', (tester) async {
+        final app = await nothingNearby(tester, allowed);
+        expect(find.text(l10n.feedAlertsOn), findsNothing);
+        await app.dispose(tester);
+      });
+    }
+
+    testWidgets('not when push is switched off in Settings', (tester) async {
+      final app = await nothingNearby(tester, true);
+      final me = app.behavior.currentUserId;
+      app.database.notificationPrefs[me] = const NotificationPreferences(
+        push: false,
+        sms: true,
+        email: true,
+        marketing: false,
+      );
+      app.container.invalidate(notificationPrefsProvider);
+      await settle(tester);
+      expect(find.text(l10n.feedAlertsOn), findsNothing);
+      await app.dispose(tester);
+    });
+
+    testWidgets('not to somebody who is not verified any more', (tester) async {
+      final app = await nothingNearby(tester, true);
+      final me = app.behavior.currentUserId;
+      app.database.users[me] = app.database.users[me]!.copyWith(
+        providerVerification: VerificationStatus.rejected,
+      );
+      app.container.invalidate(providerHomeProvider);
+      await settle(tester);
+      expect(find.text(l10n.feedAlertsOn), findsNothing);
+      await app.dispose(tester);
+    });
+  });
 }
