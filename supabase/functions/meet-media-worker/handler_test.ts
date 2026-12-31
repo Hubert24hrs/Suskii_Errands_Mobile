@@ -112,6 +112,10 @@ function harness(
       calls.push(`check:${pictures.length}`);
       return Promise.resolve(checked(CLEAN));
     },
+    blur: () => {
+      calls.push("blur");
+      return Promise.resolve("UNLIKELY");
+    },
     unanswered: (id) => {
       calls.push(`unanswered:${id}`);
       return Promise.resolve();
@@ -672,6 +676,98 @@ Deno.test("a photo settled while it was fetched is not refused, and the inbox is
   assertEquals(h.store.size, 2);
 });
 
+// ADR-0073: how well lit and how sharp the photo is. Counted, never judged here.
+type Asked = { light: boolean; blur: boolean };
+/** A run about one photo whose small copy is a PNG, as the app sends it, and what the database wants measured. */
+function measuring(measure: Asked | undefined, overrides: Partial<MediaWorkerDeps> = {}, event = ingest()) {
+  const h = harness([event], inbox(portrait(bytes("gps_exif.jpg")), bytes("text_chunks.png")), overrides);
+  const { waiting } = h.deps;
+  h.deps.waiting = async (kind, id) => ({ ...await waiting(kind, id), ...(measure && { measure }) });
+  return h;
+}
+const BOTH = { light: true, blur: true };
+/** What `measure_light_test.ts` finds on the small copy. */
+const LIT = { light: 224, white: 0 };
+
+Deno.test("the light is measured on the small copy and the blur is asked about the photo, and both are reported", async () => {
+  const asked: Uint8Array[] = [];
+  const h = measuring(BOTH, {
+    blur: (picture) => {
+      asked.push(picture);
+      return Promise.resolve("VERY_LIKELY");
+    },
+  });
+  assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 1);
+  // The photo itself, already without its metadata.
+  assertEquals(asked, [h.store.get(`meet-media/${PROFILE}/p/${PHOTO}.jpg`)!]);
+  assertEquals(h.reports[0].scan, { main: CLEAN, thumb: CLEAN });
+  assertEquals(JSON.parse(JSON.stringify(ingestedArgs(h.reports[0]))).p_scan, {
+    main: CLEAN,
+    thumb: CLEAN,
+    quality: { ...LIT, blur: "VERY_LIKELY" },
+  });
+});
+
+Deno.test("only what the database asks for is measured, and an older one asks for nothing", async () => {
+  const cases: [Asked | undefined, unknown][] = [
+    [undefined, undefined],
+    [{ light: false, blur: false }, undefined],
+    [{ light: true, blur: false }, LIT],
+    [{ light: false, blur: true }, { blur: "UNLIKELY" }],
+  ];
+  for (const event of [ingest(), status()]) {
+    for (const [measure, quality] of cases) {
+      const h = measuring(measure, {}, event);
+      assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 1);
+      assertEquals(h.reports[0].quality, quality, JSON.stringify(measure));
+      assertEquals("quality" in ingestedArgs(h.reports[0]).p_scan, quality !== undefined);
+      assertEquals(h.calls.includes("blur"), measure?.blur === true);
+    }
+  }
+});
+
+Deno.test("what cannot be measured is reported as that, and the photo goes on", async () => {
+  // A small copy that is no PNG, and a question that breaks where it never should.
+  const h = harness([ingest()], inbox(), { blur: () => Promise.reject(new TypeError("connection reset")) });
+  const { waiting } = h.deps;
+  h.deps.waiting = async (kind, id) => ({ ...await waiting(kind, id), measure: BOTH });
+  assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 1);
+  assertEquals(h.reports[0].quality, { light: null, white: null, blur: "NO_ANSWER" });
+  assertEquals(h.reports[0].scan, { main: CLEAN, thumb: CLEAN });
+});
+
+Deno.test("measuring runs beside the check for safety, so a photo does not wait for one and then the other", async () => {
+  const both = Promise.withResolvers<void>();
+  let begun = 0;
+  // Each answers only once the other has been asked too.
+  const together = () => {
+    if (++begun === 2) both.resolve();
+    return both.promise;
+  };
+  const h = measuring(BOTH, {
+    scan: () => together().then(() => checked(CLEAN)),
+    blur: () => together().then(() => "LIKELY" as const),
+  });
+  assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 1);
+  assertEquals(h.reports[0].quality, { ...LIT, blur: "LIKELY" });
+});
+
+Deno.test("a photo that is handed back or not checked is no other for having been measured", async () => {
+  const again = measuring(BOTH, { scan: () => Promise.resolve(unanswered("unavailable")) });
+  assertEquals((await createMeetMediaWorker(again.deps)()).failed, 1);
+  assertEquals(again.calls.at(-1), "unanswered:9");
+  assertEquals(again.reports, [], "nothing is reported, so nothing is counted twice");
+
+  // The last claim, in a run that is out of time: neither answers any more.
+  const last = measuring(BOTH, {
+    scan: (_, signal) => cutOff(signal),
+    blur: (_, signal) => cutOff(signal).then(() => "NO_ANSWER" as const),
+  }, ingest({}, { attempts: 7 }));
+  assertEquals((await createMeetMediaWorker(last.deps, { budgetMs: 30 })()).ingested, 1);
+  assertEquals(last.reports[0].scan, { reason: "unavailable" });
+  assertEquals(last.reports[0].quality, { ...LIT, blur: "NO_ANSWER" });
+});
+
 Deno.test("no log line says whose photo it was or where it is", async () => {
   const lines: string[] = [];
   const log: MediaWorkerDeps["log"] = (_, message, fields) => void lines.push(JSON.stringify([message, fields]));
@@ -690,6 +786,7 @@ Deno.test("no log line says whose photo it was or where it is", async () => {
   for (const [event, overrides] of runs) {
     await createMeetMediaWorker(harness([event], inbox(), { log, ...overrides }).deps)();
   }
+  await createMeetMediaWorker(measuring(BOTH, { log, blur: () => Promise.resolve("VERY_LIKELY") }).deps)();
   assertEquals(
     lines.map((l) => JSON.parse(l)).map(([m, { error }]) => [m.replace("meet_media.worker.", ""), error].join(" ")),
     [
