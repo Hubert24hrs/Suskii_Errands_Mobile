@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(111);
+SELECT plan(113);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -213,6 +213,15 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
   WHERE private.meet_tag_along_text_refusal(t, 'NG', 'bio') IS NOT NULL
      OR private.meet_screen_text(t, 'NG', 'reach_note') ->> 'action' <> 'allow'), NULL,
   'so may that nobody is paid, and what to bring');
+-- An age, and what only looks like one.
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'I am 16 years old', 'I''m 15', 'im 15 and I love films', 'I am 16 yrs old', 'I''m in jss3', 'Im 15, 5 mins from there',
+    'im 15 mins away and im 16', 'my mum won''t let me']) t
+  WHERE private.meet_says_under_18(t, 'NG') = '{}'), NULL, 'somebody who writes that they are under 18 is noticed');
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'I''m 15 mins from there', 'I''m 12 km away', 'im 10 minutes early', 'I''m 14 streets from the stadium',
+    'I''m 17 stops away by bus', 'I am 16 minutes away', 'I''m 13 hours into this book', 'I am 25 years old']) t
+  WHERE private.meet_says_under_18(t, 'NG') <> '{}'), NULL, 'a way or a wait is not an age');
 -- The word the app store forbids for this feature is put together here, because it stands nowhere in
 -- this project, its tests included.
 SELECT is(ARRAY[private.meet_tag_along_text_refusal('I am an ' || 'esc' || 'ort for the evening', 'NG', 'bio'),
@@ -249,7 +258,8 @@ SELECT is(private.meet_tag_along_text_refusal('Pay me 5k, Plot 1412, Block 7, 23
 
 -- ---------------------------------------------------------------------------
 -- The same, asked of the server without the app. A post is refused and nothing of it is kept; it may
--- be written again. A request that is refused counts, once for each text.
+-- be written again. A request is refused by the same rules, and only what every chat of Meet refuses
+-- counts against its writer, as it does there.
 -- ---------------------------------------------------------------------------
 SELECT is(ARRAY[pg_temp.create_post('ada', 'I will pay you 20k to come with me'),
                 pg_temp.create_post('ada', 'My number is 0803 123 4567'),
@@ -263,19 +273,19 @@ SELECT is(ARRAY[(SELECT count(*) FROM public.meet_tag_alongs), (SELECT count(*) 
 SELECT pg_temp.post('park', 'ada', 'Live music, everybody pays for their own ticket.');
 SELECT is(pg_temp.listed('bola'), ARRAY['park'], 'a post that says who pays for what is everybody''s to read');
 
--- Money in a roundabout way may be harmless after all: it is not sent, and it does not count.
-SELECT is(ARRAY[pg_temp.ask('bola', 'park', 'Only serious people with money'), pg_temp.ask('bola', 'park', '10k and I am there'),
-                (SELECT count(*)::text FROM public.meet_safety_events e WHERE e.user_id = pg_temp.uid('bola')),
-                (SELECT count(*)::text FROM public.meet_tag_along_requests)],
-  array_fill('{"reason": "solicitation", "status": "blocked", "request_id": null, "restricted_until": null}'::text, ARRAY[2]) || ARRAY['0', '0'],
-  'talk of money that need not mean it is not sent, and is not held against anybody');
-INSERT INTO got SELECT 'paid', pg_temp.ask('bola', 'park', 'I will come, my rate is 20k')::jsonb;
-SELECT is((SELECT val FROM got WHERE name = 'paid'),
-  '{"status": "blocked", "request_id": null, "reason": "solicitation", "restricted_until": null}'::jsonb,
-  'a request that asks for money is not sent, and says why');
+-- Talk of money may be kindly meant: it is not sent, and it never counts, however often.
+SELECT is(ARRAY(SELECT pg_temp.ask('bola', 'park', n) FROM unnest(ARRAY['I will pay for your ticket', 'Only serious people with money',
+                  '10k and I am there', 'I will come, my rate is 20k']) n)
+            || ARRAY[(SELECT count(*)::text FROM public.meet_safety_events e WHERE e.user_id = pg_temp.uid('bola')),
+                     (SELECT count(*)::text FROM public.meet_restrictions r WHERE r.user_id = pg_temp.uid('bola')),
+                     (SELECT count(*)::text FROM public.moderation_cases), (SELECT count(*)::text FROM public.meet_tag_along_requests)],
+  array_fill('{"reason": "solicitation", "status": "blocked", "request_id": null, "restricted_until": null}'::text, ARRAY[4]) || ARRAY['0', '0', '0', '0'],
+  'talk of money that only this feature refuses is not sent, and is not held against anybody');
+SELECT is(pg_temp.ask('bola', 'park', 'Pay me 5k first'),
+  '{"reason": "solicitation", "status": "blocked", "request_id": null, "restricted_until": null}', 'what is refused in every chat has the same answer');
 SELECT is(ARRAY[(SELECT count(*)::text FROM public.meet_tag_along_requests), array_length(pg_temp.notices('ada'), 1)::text,
                 (SELECT string_agg(e.kind || ' ' || e.surface, ',') FROM public.meet_safety_events e WHERE e.user_id = pg_temp.uid('bola'))],
-  ARRAY['0', NULL, 'solicitation_blocked tag_along'], 'nobody receives it, and it counts once');
+  ARRAY['0', NULL, 'solicitation_blocked reach_note'], 'nobody receives it, and it counts once, as it does there');
 SELECT is(ARRAY[pg_temp.says('bola', format($$SELECT public.meet_ask_tag_along('key-183-the-same-key', %L, 'call me on 0803 123 4567')$$, pg_temp.id('park'))),
                 pg_temp.says('bola', format($$SELECT public.meet_ask_tag_along('key-183-the-same-key', %L, 'call me on 0803 123 4567')$$, pg_temp.id('park')))],
   array_fill('{"reason": "contact", "status": "blocked", "request_id": null, "restricted_until": null}'::text, ARRAY[2]),

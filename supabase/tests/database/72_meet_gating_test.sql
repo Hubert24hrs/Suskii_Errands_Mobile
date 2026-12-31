@@ -118,7 +118,7 @@ BEGIN
                             'meet_create_tag_along', 'meet_tag_alongs', 'meet_get_tag_along',
                             'meet_my_tag_alongs', 'meet_ask_tag_along',
                             'meet_withdraw_tag_along_request', 'meet_respond_tag_along_request',
-                            'meet_cancel_tag_along',
+                            'meet_cancel_tag_along', 'meet_tag_along_count',
                             -- ADR-0035 (20261206120000), tested in 99_meet_vip_revenuecat.
                             'meet_billing_customer_ref')
     ORDER BY 1
@@ -238,7 +238,7 @@ SELECT set_eq(
     'meet_set_basics', 'meet_set_mood', 'meet_explore', 'meet_featured', 'meet_activity_counts',
     'meet_create_tag_along', 'meet_tag_alongs', 'meet_get_tag_along', 'meet_my_tag_alongs',
     'meet_ask_tag_along', 'meet_withdraw_tag_along_request', 'meet_respond_tag_along_request',
-    'meet_cancel_tag_along'],
+    'meet_cancel_tag_along', 'meet_tag_along_count'],
   'every M1 client and admin RPC in design 4.2 and 4.3 exists, and no other');
 SELECT is(
   (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')

@@ -1,6 +1,6 @@
--- Tag along, "Come with me" (ADR-0071). Somebody says where they are going and when, and one other
--- member goes along. It has its own tables and its own functions: Events, matches, chats and message
--- requests stay as they are, and nothing here is open before the switch `meet.tag_along` is on.
+-- Tag along (ADR-0071). Somebody says where they are going and when, and one other member goes along.
+-- It has its own tables and its own functions: Events, matches, chats and message requests stay as
+-- they are, and nothing here is open before the switch `meet.tag_along` is on.
 --
 --   Who     The same questions are asked of both people at every step, and again whenever something is
 --           read: Meet itself, a finished profile that is not paused, the photo tick, then the plan.
@@ -130,103 +130,19 @@ ALTER TABLE public.meet_reports ADD CONSTRAINT meet_reports_subject_kind_check
 -- ---------------------------------------------------------------------------
 -- What somebody may write.
 -- ---------------------------------------------------------------------------
--- The step a refused message or request has always taken (20261126120300, `meet_screen_outgoing`),
--- word for word and by itself, so a rule that only Tag along has can take it too: the refusal is
--- recorded, three in a day stop messages and new conversations, five in a week open a case. Nothing
--- may raise after it, or the record is lost with the refusal (D24).
-CREATE FUNCTION private.meet_note_strike(
-  p_profile uuid, p_category text, p_surface text, p_rule_keys text[])
-RETURNS timestamptz
-LANGUAGE plpgsql
-SET search_path = ''
-AS $$
-DECLARE
-  v_conf    jsonb := coalesce(private.remote_config_json('meet.contact_filter'), '{}'::jsonb);
-  v_user    uuid;
-  v_strikes integer;
-  v_week    integer;
-BEGIN
-  SELECT mp.user_id INTO v_user FROM public.meet_profiles mp WHERE mp.id = p_profile;
-  PERFORM private.meet_note_safety_event(v_user,
-    CASE WHEN p_category = 'contact' THEN 'contact_blocked'
-         ELSE 'solicitation_blocked' END,
-    p_surface, p_rule_keys);
-
-  SELECT count(*) FILTER (WHERE e.created_at > now() - make_interval(hours => greatest(coalesce(
-           (v_conf ->> 'strike_window_hours')::integer, 24), 1)))::integer,
-         count(*)::integer
-  INTO v_strikes, v_week
-  FROM public.meet_safety_events e
-  WHERE e.user_id = v_user AND e.kind IN ('contact_blocked', 'solicitation_blocked')
-    AND e.created_at > now() - interval '7 days';
-
-  IF v_strikes >= greatest(coalesce((v_conf ->> 'restrict_after')::integer, 3), 1)
-     AND private.meet_restricted_until(v_user, 'messages') IS NULL THEN
-    INSERT INTO public.meet_restrictions (user_id, scope, source, reason_code, ends_at)
-    SELECT v_user, s.scope, 'auto_contact', 'filter_strikes',
-           now() + make_interval(hours => greatest(coalesce(
-             (v_conf ->> 'restrict_hours')::integer, 24), 1))
-    FROM unnest(ARRAY['messages', 'new_conversations']) s (scope);
-    PERFORM private.meet_note_safety_event(v_user, 'restricted', p_surface,
-      ARRAY['filter_strikes']);
-  END IF;
-
-  IF v_week >= greatest(coalesce((v_conf ->> 'review_after_7d')::integer, 5), 1)
-     AND NOT EXISTS (SELECT 1 FROM public.moderation_cases c
-                     WHERE c.subject_kind = 'meet_profile' AND c.subject_id = p_profile::text
-                       AND c.status = 'open' AND c.labels @> '[{"review": "strikes"}]') THEN
-    PERFORM private.open_moderation_case('meet_profile', p_profile::text, v_user,
-      jsonb_build_object('action', 'hold', 'labels', jsonb_build_array(
-        jsonb_build_object('review', 'strikes', 'category', p_category,
-                           'strikes_7d', v_week))));
-  END IF;
-  RETURN private.meet_restricted_until(v_user, 'messages');
-END $$;
-
--- Restated from 20261126120300 with that step called instead of written out.
-CREATE OR REPLACE FUNCTION private.meet_screen_outgoing(
-  p_sender_profile uuid, p_conversation_id uuid, p_text text, p_surface text)
-RETURNS jsonb
-LANGUAGE plpgsql
-SET search_path = ''
-AS $$
-DECLARE
-  v_user    uuid;
-  v_country char(2);
-  v_screen  jsonb;
-  v_until   timestamptz;
-BEGIN
-  IF p_sender_profile IS NULL OR p_surface IS NULL OR p_surface NOT IN ('message', 'reach_note') THEN
-    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
-  END IF;
-  SELECT mp.user_id, mp.country_code INTO v_user, v_country
-  FROM public.meet_profiles mp WHERE mp.id = p_sender_profile;
-  IF v_user IS NULL THEN
-    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'sender';
-  END IF;
-
-  v_screen := private.meet_screen_text(p_text, v_country, p_surface, p_conversation_id,
-                                       CASE WHEN p_conversation_id IS NULL THEN NULL
-                                            ELSE p_sender_profile END);
-  IF v_screen ->> 'action' = 'block' THEN
-    v_until := private.meet_note_strike(p_sender_profile, v_screen ->> 'category', p_surface,
-      ARRAY(SELECT jsonb_array_elements_text(v_screen -> 'rule_keys')));
-  ELSIF v_screen ->> 'category' = 'platform' THEN
-    PERFORM private.meet_note_safety_event(v_user, 'platform_mention', p_surface,
-      ARRAY['platform_mention']);
-  END IF;
-  RETURN v_screen || jsonb_build_object('restricted_until', v_until);
-END $$;
-
--- A note that says its writer is under 18, by the same rules as a profile.
+-- A note that says its writer is under 18, by the same rules as a profile. "I'm 15 mins from there" is
+-- what people write about an outing, and no age.
 CREATE FUNCTION private.meet_says_under_18(p_text text, p_country char(2))
 RETURNS text[]
 LANGUAGE sql STABLE
 SET search_path = ''
 AS $$
   SELECT coalesce(array_agg(r.key ORDER BY r.key), '{}')
-  FROM (SELECT ' ' || btrim(regexp_replace(private.meet_normalise_text(p_text), '[^a-z0-9]+', ' ',
-                                           'g')) || ' ' AS words) t
+  FROM (SELECT regexp_replace(
+                 ' ' || btrim(regexp_replace(private.meet_normalise_text(p_text), '[^a-z0-9]+', ' ',
+                                             'g')) || ' ',
+                 ' im [0-9]+ (?=(min|mins|minutes?|hrs?|hours?|km|kms|metres?|meters?|miles?|streets?|stops?) )',
+                 ' ', 'g') AS words) t
   JOIN public.meet_text_rules r
     ON r.active AND r.category = 'underage' AND r.match_kind = 'term'
    AND (r.country_code IS NULL OR r.country_code = p_country)
@@ -240,9 +156,9 @@ $$;
 -- Tag along, where the whole question is why somebody goes along. English and Pidgin, some French and
 -- Kinyarwanda for Rwanda, and a few words of Yoruba, Igbo and Hausa.
 -- 'about_money' is the wide net under the rest: a turn of phrase that need not mean it, and any talk
--- of money that is about neither the door nor everybody paying for themselves. It can be wrong about a
--- harmless sentence, so it refuses, and unlike the others it never counts against the writer. No list
--- of words is ever complete; what gets through is what reporting is for.
+-- of money that is about neither the door nor everybody paying for themselves.
+-- What only this rule refuses never counts against its writer: "I will pay for your ticket" can be
+-- meant kindly. No list of words is ever complete; what gets through is what reporting is for.
 CREATE FUNCTION private.meet_paid_company(p_text text)
 RETURNS text[]
 LANGUAGE plpgsql STABLE
@@ -433,8 +349,7 @@ BEGIN
     CROSS JOIN LATERAL regexp_split_to_table(v, '\|') s
     WHERE s ~ replace(r.hit, '~', '( [^ |,]+){0,3}') AND (r.unless IS NULL OR s !~ r.unless)
     UNION
-    -- Any other talk of money that is about neither the door nor a price somewhere. This one can be
-    -- wrong about a harmless sentence, so it only refuses and never counts against anybody.
+    -- Any other talk of money that is about neither the door nor a price somewhere.
     SELECT 'about_money'
     FROM regexp_split_to_table(v, '\|') s
     CROSS JOIN LATERAL regexp_split_to_table(s, ',') p
@@ -860,20 +775,47 @@ END $$;
 -- ---------------------------------------------------------------------------
 -- A notice says what happened and links to it: never where, when or who. `request` counts with likes
 -- and winks and comes at most once an hour for each post; the rest is about plans somebody has made.
-CREATE FUNCTION private.meet_tag_along_tell(p_profile uuid, p_event text, p_tag_along uuid)
+-- `p_agreed` says that the two had agreed to go together. When that is off less than twelve hours
+-- before the start, or during the outing, somebody may be on their way, so the notice also comes in
+-- quiet hours, like news of an errand; a push that is switched off stays off. `meet_notify` asks only
+-- the kind, and no other notice of this kind has to come at night: so this one is written here.
+CREATE FUNCTION private.meet_tag_along_tell(
+  p_profile uuid, p_event text, p_tag_along uuid, p_agreed boolean DEFAULT false)
 RETURNS void
-LANGUAGE sql
+LANGUAGE plpgsql
 SET search_path = ''
 AS $$
-  SELECT private.meet_notify(mp.user_id,
-    (CASE p_event WHEN 'request' THEN 'meet_request' ELSE 'meet_account' END)::public.notification_kind,
-    'notification.meet.tag_along.' || p_event || '.title',
-    'notification.meet.tag_along.' || p_event || '.body',
-    jsonb_build_object('tag_along_id', p_tag_along), '/meet/tag-along/' || p_tag_along::text,
-    'tag_along_' || p_event || ':' || p_tag_along::text,
-    CASE p_event WHEN 'request' THEN interval '1 hour' END)
-  FROM public.meet_profiles mp WHERE mp.id = p_profile;
-$$;
+DECLARE
+  v_kind   public.notification_kind := CASE p_event WHEN 'request' THEN 'meet_request'
+                                                    ELSE 'meet_account' END;
+  v_words  text := 'notification.meet.tag_along.' || p_event;
+  v_link   text := '/meet/tag-along/' || p_tag_along::text;
+  v_key    text := 'tag_along_' || p_event || ':' || p_tag_along::text;
+  v_params jsonb := jsonb_build_object('tag_along_id', p_tag_along);
+  v_user   uuid;
+  v_id     bigint;
+BEGIN
+  SELECT mp.user_id INTO v_user FROM public.meet_profiles mp WHERE mp.id = p_profile;
+  IF v_user IS NULL THEN
+    RETURN;
+  END IF;
+  IF NOT (p_agreed AND EXISTS (SELECT 1 FROM public.meet_tag_alongs p
+                               WHERE p.id = p_tag_along
+                                 AND p.starts_at <= now() + interval '12 hours')) THEN
+    PERFORM private.meet_notify(v_user, v_kind, v_words || '.title', v_words || '.body', v_params,
+      v_link, v_key, CASE p_event WHEN 'request' THEN interval '1 hour' END);
+    RETURN;
+  END IF;
+  v_params := v_params || jsonb_build_object('coalesce', v_key);
+  INSERT INTO public.notifications (user_id, kind, title_key, body_key, params, deep_link)
+  VALUES (v_user, v_kind, v_words || '.title', v_words || '.body', v_params, v_link)
+  RETURNING id INTO v_id;
+  PERFORM private.emit_event('user', v_user::text, 'notification.created',
+    jsonb_build_object('notification_id', v_id, 'kind', v_kind, 'title_key', v_words || '.title',
+                       'body_key', v_words || '.body', 'params', v_params, 'deep_link', v_link,
+                       'channels', to_jsonb(private.notification_channels(v_user, 'job_status')),
+                       'urgent', true));
+END $$;
 
 -- One request ends. By the author's side: a waiting one is closed without a word, and the person who
 -- was accepted reads that it was called off. By the side of the person who asked: a waiting one is
@@ -906,9 +848,9 @@ BEGIN
         unseen = NOT p_by_author
     WHERE p.id = v_post.id;
     IF p_by_author THEN
-      PERFORM private.meet_tag_along_tell(v_req.from_profile_id, 'called_off', v_post.id);
+      PERFORM private.meet_tag_along_tell(v_req.from_profile_id, 'called_off', v_post.id, true);
     ELSE
-      PERFORM private.meet_tag_along_tell(v_post.profile_id, 'left', v_post.id);
+      PERFORM private.meet_tag_along_tell(v_post.profile_id, 'left', v_post.id, true);
     END IF;
   END IF;
 END $$;
@@ -927,7 +869,8 @@ BEGIN
 END $$;
 
 -- A post is called off, and everybody who asked or was accepted is told. One whose time has passed
--- has ended instead: there is nothing left to call off.
+-- has ended instead: there is nothing left to call off. A filled one has one request left, the
+-- accepted one.
 CREATE FUNCTION private.meet_call_off_tag_along(p_tag_along uuid)
 RETURNS text
 LANGUAGE plpgsql
@@ -953,7 +896,7 @@ BEGIN
     WHERE r.tag_along_id = v_post.id AND r.status IN ('pending', 'accepted')
     RETURNING r.from_profile_id
   LOOP
-    PERFORM private.meet_tag_along_tell(v_from, 'called_off', v_post.id);
+    PERFORM private.meet_tag_along_tell(v_from, 'called_off', v_post.id, v_post.status = 'filled');
   END LOOP;
   RETURN 'cancelled';
 END $$;
@@ -1094,49 +1037,110 @@ BEGIN
 END $$;
 
 -- Other people's open posts, soonest day first. The order is by what a reader may know (day, part of
--- the day, distance), so it says nothing about the exact hour either.
-CREATE FUNCTION public.meet_tag_alongs(p_limit integer DEFAULT 30)
+-- the day, distance), so it says nothing about the exact hour either. `p_after` goes on after the last
+-- row of the page before: that row as it came, or only its `day`, `part_of_day`, `km` and
+-- `tag_along_id`. They are its place in the order, so nothing is skipped or comes twice when the post
+-- itself is gone by then. Fewer rows than asked for: that was the end.
+CREATE FUNCTION public.meet_tag_alongs(p_limit integer DEFAULT 30, p_after jsonb DEFAULT NULL)
 RETURNS SETOF jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_uid    uuid := private.require_user();
-  v_me     public.meet_profiles%ROWTYPE;
-  v_stands boolean;
-  v_post   public.meet_tag_alongs%ROWTYPE;
-  v_view   jsonb;
-  v_count  integer := 0;
+  c_parts constant text[] := ARRAY['morning', 'afternoon', 'evening', 'night'];
+  c_last  constant integer := 2147483647;  -- where a post without a distance stands
+  v_uid   uuid := private.require_user();
+  v_me    public.meet_profiles%ROWTYPE;
+  v_day   date;
+  v_part  integer;
+  v_km    integer;
+  v_id    uuid;
+  v_post  public.meet_tag_alongs%ROWTYPE;
+  v_view  jsonb;
+  v_count integer := 0;
 BEGIN
   PERFORM private.meet_require_tag_along(v_uid);
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'limit';
   END IF;
+  IF p_after <> 'null'::jsonb THEN
+    v_day := CASE WHEN p_after ->> 'day' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                       AND pg_input_is_valid(p_after ->> 'day', 'date')
+                  THEN (p_after ->> 'day')::date END;
+    v_part := array_position(c_parts, p_after ->> 'part_of_day');
+    v_km := CASE WHEN p_after ->> 'km' IS NULL THEN c_last
+                 WHEN p_after ->> 'km' ~ '^[0-9]{1,6}$' THEN (p_after ->> 'km')::integer END;
+    v_id := private.try_uuid(p_after ->> 'tag_along_id');
+    IF v_day IS NULL OR v_part IS NULL OR v_km IS NULL OR v_id IS NULL THEN
+      RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'after';
+    END IF;
+  END IF;
   SELECT * INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
-  v_stands := private.meet_tag_along_standing(v_me.id);
+  IF NOT private.meet_tag_along_standing(v_me.id) THEN
+    RETURN;
+  END IF;
   FOR v_post IN
     SELECT p.*
     FROM public.meet_tag_alongs p
     JOIN public.meet_profiles a ON a.id = p.profile_id
     JOIN public.cities c ON c.country_code = p.country_code AND c.code = p.city_code
+    CROSS JOIN LATERAL (
+      SELECT private.meet_tag_along_day(p.starts_at AT TIME ZONE c.timezone) AS day,
+             array_position(c_parts,
+               private.meet_tag_along_part(p.starts_at AT TIME ZONE c.timezone)) AS part,
+             coalesce(private.meet_tag_along_km(v_me.id, p.place_point), c_last) AS km) o
     WHERE p.country_code = v_me.country_code AND p.status = 'open' AND p.moderation = 'clean'
       AND p.starts_at > now() AND p.profile_id <> v_me.id
       AND a.status = 'active' AND a.paused_at IS NULL AND a.hold_reason IS NULL
       AND a.photo_verified_at IS NOT NULL
-    ORDER BY private.meet_tag_along_day(p.starts_at AT TIME ZONE c.timezone),
-             array_position(ARRAY['morning', 'afternoon', 'evening', 'night'],
-                            private.meet_tag_along_part(p.starts_at AT TIME ZONE c.timezone)),
-             private.meet_tag_along_km(v_me.id, p.place_point), p.id
-    LIMIT 500
+      AND (v_id IS NULL OR (o.day, o.part, o.km, p.id) > (v_day, v_part, v_km, v_id))
+    ORDER BY o.day, o.part, o.km, p.id
   LOOP
-    v_view := private.meet_tag_along_view(v_me.id, v_post, v_stands);
+    v_view := private.meet_tag_along_view(v_me.id, v_post, true);
     IF jsonb_typeof(v_view -> 'person') = 'object' AND v_view ->> 'status' = 'open' THEN
       RETURN NEXT v_view;
       v_count := v_count + 1;
       EXIT WHEN v_count >= p_limit;
     END IF;
   END LOOP;
+END $$;
+
+-- The one thing that is said to somebody who does not take part yet: how many people here are looking
+-- for company right now. People and not posts, each of them somebody whom the list would show to a
+-- member; whoever asks is not counted, and blocks are not looked at, or the number would tell who has
+-- made one. It stops at 100, which then means "at least 100": each of them is asked everything that
+-- lets somebody take part. It has a function of its own, because `meet_get_state()` is asked at every
+-- start of the app.
+CREATE FUNCTION public.meet_tag_along_count()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid     uuid := private.require_user();
+  v_country char(2);
+BEGIN
+  PERFORM private.meet_require_access(v_uid, 'meet.tag_along', false);
+  SELECT coalesce(mp.country_code, p.country_code) INTO v_country
+  FROM public.profiles p LEFT JOIN public.meet_profiles mp ON mp.user_id = p.user_id
+  WHERE p.user_id = v_uid;
+  IF NOT private.meet_tag_along_listed(v_uid, v_country) THEN
+    RAISE EXCEPTION 'ERR_FEATURE_UNAVAILABLE' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN (
+    SELECT count(*)::integer
+    FROM (SELECT w.id
+          FROM (SELECT DISTINCT a.id
+                FROM public.meet_tag_alongs p
+                JOIN public.meet_profiles a ON a.id = p.profile_id
+                WHERE p.country_code = v_country AND p.status = 'open' AND p.moderation = 'clean'
+                  AND p.starts_at > now() AND a.user_id <> v_uid
+                  AND a.status = 'active' AND a.paused_at IS NULL AND a.hold_reason IS NULL
+                  AND a.photo_verified_at IS NOT NULL) w
+          WHERE private.meet_tag_along_standing(w.id)
+          LIMIT 100) counted);
 END $$;
 
 -- One post. Opening it marks its news as seen.
@@ -1249,7 +1253,6 @@ DECLARE
   v_screen  jsonb;
   v_reason  text;
   v_until   timestamptz;
-  v_keys    text[];
   v_result  jsonb;
 BEGIN
   -- As for a new post: one at a time for each person.
@@ -1286,22 +1289,17 @@ BEGIN
   END IF;
 
   IF v_request IS NULL THEN
-    -- From here nothing raises on purpose: the screen may have recorded a strike.
+    -- What Meet refuses in a message request is refused here and counts as it does there. From here
+    -- nothing raises on purpose, or that record would be lost with the refusal.
     IF v_note IS NOT NULL THEN
       v_screen := private.meet_screen_outgoing(v_me.id, NULL, v_note, 'reach_note');
       IF v_screen ->> 'action' <> 'allow' THEN
         v_reason := coalesce(v_screen ->> 'category', 'not_allowed');
         v_until := (v_screen ->> 'restricted_until')::timestamptz;
-      ELSE
-        v_keys := private.meet_paid_company(v_note);
-        IF cardinality(v_keys) > 0 THEN
-          v_reason := 'solicitation';
-          IF v_keys <> '{about_money}' THEN
-            v_until := private.meet_note_strike(v_me.id, 'solicitation', 'tag_along', v_keys);
-          END IF;
-        ELSIF private.moderate_text(v_note, v_me.country_code) ->> 'action' <> 'allow' THEN
-          v_reason := 'not_allowed';
-        END IF;
+      ELSIF cardinality(private.meet_paid_company(v_note)) > 0 THEN
+        v_reason := 'solicitation';
+      ELSIF private.moderate_text(v_note, v_me.country_code) ->> 'action' <> 'allow' THEN
+        v_reason := 'not_allowed';
       END IF;
     END IF;
     IF v_reason IS NULL THEN
@@ -1514,9 +1512,10 @@ END $$;
 -- ---------------------------------------------------------------------------
 -- What the rest of Meet says about it.
 -- ---------------------------------------------------------------------------
--- Whether the app shows the feature: the switch and chats are on, and the steps on the way in can be
--- taken, or have been. Whoever passes the gate is always shown it. The app sells nothing for it
--- before this says so.
+-- Whether the app shows the feature: the switch and chats are on, Meet has neither turned the person
+-- away nor suspended them (the answers `refused`, `unavailable` and `suspension` below), and the steps
+-- on the way in can be taken, or have been. Whoever passes the gate is always shown it. The app sells
+-- nothing for it before this says so.
 CREATE FUNCTION private.meet_tag_along_listed(p_user uuid, p_country char(2))
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -1524,6 +1523,11 @@ SET search_path = ''
 AS $$
   SELECT private.meet_flag_on('meet.tag_along', p_user, p_country)
      AND private.meet_flag_on('meet.chat', p_user, p_country)
+     AND private.meet_suspended_until(p_user) IS NULL
+     AND NOT private.meet_device_refused(p_user)
+     AND NOT EXISTS (SELECT 1 FROM public.meet_eligibility e
+                     WHERE e.user_id = p_user AND e.status IN ('refused_minor', 'revoked')
+                       AND NOT private.meet_age_refusal_lapsed(e))
      AND (private.meet_flag_on('meet.photo_verification', p_user, p_country)
           OR EXISTS (SELECT 1 FROM public.meet_profiles mp
                      WHERE mp.user_id = p_user AND mp.photo_verified_at IS NOT NULL))
@@ -1783,7 +1787,6 @@ END $$;
 -- Nobody calls the helpers from outside, and only somebody signed in the functions.
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION
-  private.meet_note_strike(uuid, text, text, text[]),
   private.meet_says_under_18(text, char),
   private.meet_paid_company(text),
   private.meet_place_has_phone(text),
@@ -1801,7 +1804,7 @@ REVOKE ALL ON FUNCTION
   private.meet_tag_along_part(timestamp),
   private.meet_tag_along_person(uuid, uuid),
   private.meet_tag_along_view(uuid, public.meet_tag_alongs, boolean),
-  private.meet_tag_along_tell(uuid, text, uuid),
+  private.meet_tag_along_tell(uuid, text, uuid, boolean),
   private.meet_end_tag_along_request(uuid, boolean),
   private.meet_close_tag_along(uuid),
   private.meet_call_off_tag_along(uuid),
@@ -1812,7 +1815,8 @@ FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION
   public.meet_create_tag_along(text, text, text, double precision, double precision, timestamptz,
                                timestamptz, text),
-  public.meet_tag_alongs(integer),
+  public.meet_tag_alongs(integer, jsonb),
+  public.meet_tag_along_count(),
   public.meet_get_tag_along(uuid),
   public.meet_my_tag_alongs(),
   public.meet_ask_tag_along(text, uuid, text),
@@ -1823,7 +1827,8 @@ FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION
   public.meet_create_tag_along(text, text, text, double precision, double precision, timestamptz,
                                timestamptz, text),
-  public.meet_tag_alongs(integer),
+  public.meet_tag_alongs(integer, jsonb),
+  public.meet_tag_along_count(),
   public.meet_get_tag_along(uuid),
   public.meet_my_tag_alongs(),
   public.meet_ask_tag_along(text, uuid, text),

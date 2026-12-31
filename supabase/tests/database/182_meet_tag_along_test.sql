@@ -1,12 +1,13 @@
 -- Tag along (migration 20261230220100, ADR-0071): the switch and what it hides; the tables nobody
 -- reads directly; the gate, asked of both people; a post with its limits; what a stranger, somebody
 -- who asked, the companion and the author each read, and that the exact place and time are in no
--- other answer; asking, saying yes and no, taking back, calling off; the numbers; photos and profile.
+-- other answer; the list, page after page; the one number for somebody who does not take part; asking,
+-- saying yes and no, taking back, calling off; the numbers; photos and profile.
 -- The words, the reports and the staff side are 183, the endings from outside 184.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(120);
+SELECT plan(138);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || to_char(n, 'FM00')
@@ -137,14 +138,14 @@ SELECT is((SELECT array_agg(p.proname::text ORDER BY p.proname)
              AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
              AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND p.prosecdef),
   ARRAY['meet_ask_tag_along', 'meet_cancel_tag_along', 'meet_create_tag_along', 'meet_get_tag_along',
-        'meet_my_tag_alongs', 'meet_respond_tag_along_request', 'meet_tag_alongs',
-        'meet_withdraw_tag_along_request'],
-  'eight functions, for somebody who is signed in');
+        'meet_my_tag_alongs', 'meet_respond_tag_along_request', 'meet_tag_along_count',
+        'meet_tag_alongs', 'meet_withdraw_tag_along_request'],
+  'nine functions, for somebody who is signed in');
 SELECT is((SELECT array_agg(p.oid::regprocedure::text)
            FROM pg_proc p, unnest(ARRAY['anon', 'authenticated', 'service_role']) r (role_name)
            WHERE p.pronamespace = 'private'::regnamespace
-             AND (p.proname LIKE '%tag\_along%' OR p.proname IN ('meet_paid_company', 'meet_note_strike',
-                                                                 'meet_says_under_18'))
+             AND (p.proname LIKE '%tag\_along%' OR p.proname IN ('meet_paid_company', 'meet_says_under_18',
+                                                                 'meet_area_waits'))
              AND has_function_privilege(r.role_name, p.oid, 'EXECUTE')), NULL,
   'and no helper for anybody');
 
@@ -175,11 +176,12 @@ SELECT is((SELECT array_agg(k ORDER BY k) FROM got, jsonb_object_keys(val -> 'un
   ARRAY['chats', 'likes', 'matches', 'requests'], 'and the numbers are the ones every app knows');
 SELECT is(ARRAY[pg_temp.create_post('000000000001', pg_temp.evening(3)),
                 pg_temp.answer('SELECT count(*) FROM public.meet_tag_alongs()'),
+                pg_temp.answer('SELECT public.meet_tag_along_count()'),
                 pg_temp.answer('SELECT public.meet_get_tag_along(gen_random_uuid())'),
                 pg_temp.answer('SELECT public.meet_my_tag_alongs()'),
                 pg_temp.answer($$SELECT public.meet_ask_tag_along('c1820000-0000-4000-8000-000000000002', gen_random_uuid(), NULL)$$),
                 pg_temp.answer($$SELECT public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000003', gen_random_uuid(), true)$$)],
-  array_fill('P0001 ERR_FEATURE_UNAVAILABLE'::text, ARRAY[6]), 'and every way in is shut');
+  array_fill('P0001 ERR_FEATURE_UNAVAILABLE'::text, ARRAY[7]), 'and every way in is shut, the number too');
 SELECT is(ARRAY[pg_temp.answer($$SELECT public.meet_cancel_tag_along('c1820000-0000-4000-8000-000000000004', gen_random_uuid())$$),
                 pg_temp.answer($$SELECT public.meet_withdraw_tag_along_request('c1820000-0000-4000-8000-000000000005', gen_random_uuid())$$),
                 pg_temp.answer($$SELECT public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000006', gen_random_uuid(), false)$$)],
@@ -243,9 +245,48 @@ SELECT is((public.meet_get_state() -> 'features') ? 'tag_along', true,
 RESET ROLE;
 SELECT set_config('request.jwt.claims', '{"role": "authenticated"}', true);
 SET LOCAL ROLE authenticated;
-SELECT matches(pg_temp.answer('SELECT count(*) FROM public.meet_tag_alongs()'), 'ERR_UNAUTHENTICATED',
-  'nobody without a sign-in');
+SELECT is(ARRAY[pg_temp.answer('SELECT count(*) FROM public.meet_tag_alongs()'), pg_temp.answer('SELECT public.meet_tag_along_count()')]::text
+            ~ '^.*ERR_UNAUTHENTICATED.*ERR_UNAUTHENTICATED.*$', true, 'nobody without a sign-in');
 RESET ROLE;
+
+-- What somebody is answered after a change that is undone again.
+CREATE FUNCTION pg_temp.if_so(p_change text, p_name text, p_sql text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_out text;
+BEGIN
+  EXECUTE replace(p_change, '$me', quote_literal(pg_temp.uid(p_name)));
+  PERFORM pg_temp.act(p_name);
+  SET LOCAL ROLE authenticated;
+  v_out := pg_temp.answer(p_sql);
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'UNDO1';
+EXCEPTION WHEN SQLSTATE 'UNDO1' THEN
+  RETURN v_out;
+END $fn$;
+-- Somebody who can never take part, or not now, is not shown a door that is shut. One whom Meet holds
+-- after a report is, or it would tell them.
+CREATE FUNCTION pg_temp.shown_if(p_change text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.if_so(p_change, 'dayo', $$SELECT (public.meet_get_state() -> 'features') ? 'tag_along'$$);
+$fn$;
+SELECT is(ARRAY[
+    pg_temp.shown_if($$SELECT 1$$),
+    pg_temp.shown_if($$UPDATE public.meet_eligibility SET status = 'refused_minor', birth_date = NULL WHERE user_id = $me$$),
+    pg_temp.shown_if($$UPDATE public.meet_eligibility SET status = 'revoked', birth_date = NULL WHERE user_id = $me$$),
+    pg_temp.shown_if($$INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash) VALUES ($me, 'android', '\x82');
+                       INSERT INTO public.meet_age_refusal_devices (device_fingerprint_hash, expires_at) VALUES ('\x82', now() + interval '1 day')$$),
+    pg_temp.shown_if($$INSERT INTO public.meet_suspensions (user_id, reason_code, decided_by, ends_at) VALUES ($me, 'harassment', $me, now() + interval '7 days')$$),
+    pg_temp.shown_if($$INSERT INTO public.meet_suspensions (user_id, reason_code, decided_by, ends_at) VALUES ($me, 'harassment', $me, now() + interval '7 days');
+                       UPDATE public.remote_config SET value = '2' WHERE key = 'meet.guidelines_version'$$)],
+  ARRAY['true', 'false', 'false', 'false', 'false', 'false'],
+  'nobody whom Meet has turned away, or has suspended, is shown the feature');
+SELECT is(ARRAY[
+    pg_temp.shown_if($$UPDATE public.meet_eligibility SET status = 'refused_minor', birth_date = NULL, attested_at = now() - interval '31 days' WHERE user_id = $me$$),
+    pg_temp.shown_if($$DELETE FROM public.meet_eligibility WHERE user_id = $me$$),
+    pg_temp.shown_if($$INSERT INTO public.meet_suspensions (user_id, reason_code, decided_by, starts_at, ends_at)
+                       VALUES ($me, 'harassment', $me, now() - interval '9 days', now() - interval '2 days')$$),
+    pg_temp.shown_if($$UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE user_id = $me$$),
+    pg_temp.shown_if($$UPDATE public.meet_profiles SET paused_at = now() WHERE user_id = $me$$)],
+  array_fill('true'::text, ARRAY[5]),
+  'whoever may begin again, has not begun, or whose suspension is over is, and whoever is held is not told by it');
 
 -- The two answers about who may take part never disagree: whoever passes the gate sees the feature.
 UPDATE public.feature_flags SET enabled = false
@@ -409,7 +450,134 @@ SELECT is((SELECT array_agg((l ->> 'title') || ' ' || ((l ->> 'day')::date - (no
   'one in the morning belongs to the night before, and the nearer of two evenings comes first');
 SELECT is((SELECT count(*)::integer FROM public.meet_tag_alongs(2)), 2, 'as many as asked for');
 RESET ROLE;
-DELETE FROM public.meet_tag_alongs WHERE profile_id = pg_temp.id('chi');
+
+-- Page after page: everything once and in the same order, also two posts that differ in nothing a
+-- reader may know, and whatever becomes of the last one of a page.
+SELECT pg_temp.act('ike');
+SET LOCAL ROLE authenticated;
+SELECT is(ARRAY[left(pg_temp.create_post('000000000311', pg_temp.evening(4), p_title => 'food'), 15),
+                left(pg_temp.create_post('000000000312', pg_temp.evening(4), p_title => 'food'), 15)],
+  array_fill('{"tag_along_id"'::text, ARRAY[2]), 'two dinners on the same evening');
+RESET ROLE;
+CREATE FUNCTION pg_temp.page(p_size integer, p_after jsonb DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $fn$
+  SELECT coalesce(jsonb_agg(l ORDER BY n), '[]') FROM public.meet_tag_alongs(p_size, p_after) WITH ORDINALITY t (l, n);
+$fn$;
+CREATE FUNCTION pg_temp.walk(p_size integer) RETURNS jsonb LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_page jsonb := pg_temp.page(p_size);
+  v_all  jsonb := v_page;
+BEGIN
+  WHILE jsonb_array_length(v_page) = p_size LOOP
+    v_page := pg_temp.page(p_size, v_page -> -1);
+    v_all := v_all || v_page;
+  END LOOP;
+  RETURN v_all;
+END $fn$;
+SELECT pg_temp.act('bola');
+SET LOCAL ROLE authenticated;
+INSERT INTO got SELECT 'whole', pg_temp.page(50);
+SELECT is((SELECT jsonb_array_length(val) FROM got WHERE name = 'whole'), 6, 'six posts');
+SELECT is(ARRAY[pg_temp.walk(1), pg_temp.walk(2), pg_temp.walk(4)], (SELECT array_fill(val, ARRAY[3]) FROM got WHERE name = 'whole'),
+  'one by one, two by two or four by four, it is the same list');
+INSERT INTO got SELECT 'last', (SELECT val -> 1 FROM got WHERE name = 'whole');
+INSERT INTO got SELECT 'rest', (SELECT val - 1 - 0 FROM got WHERE name = 'whole');
+SELECT is((SELECT pg_temp.page(50, jsonb_build_object('day', val -> 'day', 'part_of_day', val -> 'part_of_day', 'km', val -> 'km',
+                                                      'tag_along_id', val -> 'tag_along_id')) FROM got WHERE name = 'last'),
+  (SELECT val FROM got WHERE name = 'rest'), 'four things say where to go on');
+SELECT is(pg_temp.page(50, 'null'), (SELECT val FROM got WHERE name = 'whole'), 'and nothing is the beginning');
+SELECT is((SELECT array_agg(DISTINCT pg_temp.answer(format('SELECT count(*) FROM public.meet_tag_alongs(30, %L)', g.val || b)))
+           FROM got g, unnest(ARRAY['{"day": "2026-13-40"}', '{"day": "tomorrow"}', '{"day": null}', '{"part_of_day": "noon"}',
+                                    '{"part_of_day": null}', '{"km": -1}', '{"km": 1.5}', '{"km": "near"}', '{"km": 12345678901}',
+                                    '{"tag_along_id": "x"}', '{"tag_along_id": null}']::jsonb[]) b
+           WHERE g.name = 'last')
+          || ARRAY[pg_temp.answer($$SELECT count(*) FROM public.meet_tag_alongs(30, '{}')$$),
+                   pg_temp.answer($$SELECT count(*) FROM public.meet_tag_alongs(30, '[]')$$),
+                   pg_temp.answer($$SELECT count(*) FROM public.meet_tag_alongs(30, '"x"')$$)],
+  array_fill('22023 ERR_INVALID_ARGUMENT after'::text, ARRAY[4]), 'anything else is refused');
+RESET ROLE;
+UPDATE public.meet_tag_alongs SET status = 'cancelled', cancelled_at = now()
+WHERE id = (SELECT (val ->> 'tag_along_id')::uuid FROM got WHERE name = 'last');
+SELECT pg_temp.act('bola');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT pg_temp.page(50, val) FROM got WHERE name = 'last'), (SELECT val FROM got WHERE name = 'rest'),
+  'a post that is gone by then makes nothing skip or come twice');
+RESET ROLE;
+UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('bola');
+SELECT pg_temp.act('bola');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.page(50), '[]'::jsonb, 'whom nobody sees at the moment sees nobody, and is not told why');
+RESET ROLE;
+UPDATE public.meet_profiles SET hold_reason = NULL, hold_at = NULL WHERE id = pg_temp.id('bola');
+DELETE FROM public.meet_tag_alongs WHERE profile_id IN (pg_temp.id('chi'), pg_temp.id('ike'));
+
+-- ---------------------------------------------------------------------------
+-- How many people are looking for company: the one thing that is said to somebody who does not take
+-- part. People and not posts, and only those whom a member would meet in the list.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.act('joy');
+SET LOCAL ROLE authenticated;
+SELECT is(ARRAY[left(pg_temp.create_post('000000000321', pg_temp.evening(3)), 15), left(pg_temp.create_post('000000000322', pg_temp.evening(4)), 15)],
+  array_fill('{"tag_along_id"'::text, ARRAY[2]), 'one person, two posts');
+RESET ROLE;
+CREATE FUNCTION pg_temp.number_if(p_change text, p_name text DEFAULT 'dayo') RETURNS text LANGUAGE sql AS $fn$
+  SELECT pg_temp.if_so(replace(p_change, '$joy', quote_literal(pg_temp.id('joy'))), p_name, 'SELECT public.meet_tag_along_count()');
+$fn$;
+SELECT is((SELECT array_agg(pg_temp.number_if('SELECT 1', n) ORDER BY o) FROM unnest(ARRAY['dayo', 'efe', 'gozi', 'femi', 'bola']) WITH ORDINALITY u (n, o)),
+  array_fill('2'::text, ARRAY[5]),
+  'somebody without a plan, without the tick, without a profile, with a paused one, and a member: all read of two people');
+SELECT is((SELECT array_agg(pg_temp.number_if('SELECT 1', n) ORDER BY o) FROM unnest(ARRAY['ada', 'joy', 'hassan']) WITH ORDINALITY u (n, o)),
+  ARRAY['1', '1', '0'], 'nobody is counted for themselves, and every country has its own number');
+SELECT is((SELECT array_agg(pg_temp.number_if(c) ORDER BY o) FROM unnest(ARRAY[
+    $$UPDATE public.meet_profiles SET paused_at = now() WHERE id = $joy$$,
+    $$UPDATE public.meet_profiles SET photo_verified_at = NULL WHERE id = $joy$$,
+    $$UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = $joy$$,
+    $$UPDATE public.meet_subscriptions s SET gives_access = false FROM public.meet_profiles mp WHERE mp.user_id = s.user_id AND mp.id = $joy$$,
+    $$INSERT INTO public.meet_suspensions (user_id, reason_code, decided_by, ends_at) SELECT mp.user_id, 'harassment', mp.user_id, now() + interval '7 days' FROM public.meet_profiles mp WHERE mp.id = $joy$$,
+    $$UPDATE public.meet_tag_alongs SET moderation = 'held' WHERE profile_id = $joy$$,
+    $$UPDATE public.meet_tag_alongs SET starts_at = now() - interval '1 minute' WHERE profile_id = $joy$$,
+    $$UPDATE public.meet_tag_alongs SET status = 'filled' WHERE profile_id = $joy$$,
+    $$UPDATE public.meet_tag_alongs SET status = 'cancelled', cancelled_at = now() WHERE profile_id = $joy$$]) WITH ORDINALITY u (c, o)),
+  array_fill('1'::text, ARRAY[9]),
+  'not somebody who is paused, has no tick, is held, whose plan has ended or who is suspended, and not for a post that is held, has begun, is taken or called off');
+SELECT is(pg_temp.number_if($$UPDATE public.meet_tag_alongs SET status = 'filled' WHERE id = (SELECT p.id FROM public.meet_tag_alongs p WHERE p.profile_id = $joy LIMIT 1)$$),
+  '2', 'one post that is still open is enough');
+SELECT is(ARRAY[
+    pg_temp.number_if($$INSERT INTO public.blocks (blocker_id, blocked_id, source) SELECT mp.user_id, $me, 'meet' FROM public.meet_profiles mp WHERE mp.id = $joy$$),
+    pg_temp.number_if($$INSERT INTO public.blocks (blocker_id, blocked_id, source) SELECT $me, mp.user_id, 'meet' FROM public.meet_profiles mp WHERE mp.id = $joy$$)],
+  ARRAY['2', '2'], 'a block does not show in it, whoever made it');
+SELECT is(ARRAY[
+    pg_temp.number_if($$UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.tag_along'$$),
+    pg_temp.number_if($$UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.vip'$$),
+    pg_temp.number_if($$DELETE FROM public.meet_eligibility WHERE user_id = $me$$),
+    pg_temp.number_if($$UPDATE public.meet_eligibility SET status = 'refused_minor', birth_date = NULL WHERE user_id = $me$$),
+    pg_temp.number_if($$INSERT INTO public.meet_suspensions (user_id, reason_code, decided_by, ends_at) VALUES ($me, 'harassment', $me, now() + interval '7 days')$$)],
+  ARRAY['P0001 ERR_FEATURE_UNAVAILABLE', 'P0001 ERR_FEATURE_UNAVAILABLE', 'P0001 ERR_MEET_ELIGIBILITY_REQUIRED',
+        'P0001 ERR_MEET_UNAVAILABLE', 'P0001 ERR_MEET_SUSPENDED'],
+  'switched off there is none, and none for somebody who is not shown the feature or not in Meet');
+-- A hundred and one more people, each with a post.
+INSERT INTO auth.users (id, phone)
+SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || n FROM generate_series(200, 300) n;
+CREATE TEMP TABLE crowd AS
+SELECT u.id AS user_id, gen_random_uuid() AS photo_id FROM auth.users u WHERE u.id::text ~ '^c8200[23][0-9]{2}-.*182182182182$';
+UPDATE public.profiles p SET country_code = 'NG' FROM crowd c WHERE p.user_id = c.user_id;
+INSERT INTO private.meet_testers (user_id) SELECT user_id FROM crowd;
+INSERT INTO public.meet_eligibility (user_id, status, birth_date, guidelines_version) SELECT user_id, 'eligible', '1994-02-02', 1 FROM crowd;
+INSERT INTO public.meet_subscriptions (user_id, entitlement, gives_access) SELECT user_id, 'premium', true FROM crowd;
+INSERT INTO public.meet_profiles (user_id, country_code, first_name, gender, area_geohash, area_point, area_set_at, area_city_code, last_active_on, photo_verified_at)
+SELECT c.user_id, 'NG', 'Ola', 'woman', mp.area_geohash, mp.area_point, mp.area_set_at, mp.area_city_code, mp.last_active_on, now()
+FROM crowd c, public.meet_profiles mp WHERE mp.id = pg_temp.id('ada');
+INSERT INTO public.meet_photos (id, profile_id, position, media_path, thumb_path, sha256, width, height, mime, status)
+SELECT c.photo_id, mp.id, 0, mp.id || '/p/' || c.photo_id || '.jpg', mp.id || '/pt/' || c.photo_id || '.jpg',
+       sha256(convert_to(c.user_id::text, 'UTF8')), 1080, 1350, 'image/jpeg', 'approved'
+FROM crowd c JOIN public.meet_profiles mp ON mp.user_id = c.user_id;
+SELECT count(private.meet_refresh_profile(mp.id)) FROM crowd c JOIN public.meet_profiles mp ON mp.user_id = c.user_id;
+INSERT INTO public.meet_tag_alongs (profile_id, country_code, title, place_name, place_point, city_code, starts_at, ends_at)
+SELECT mp.id, 'NG', 'cinema', 'Freedom Park', extensions.ST_SetSRID(extensions.ST_MakePoint(3.3963, 6.4487), 4326)::extensions.geography,
+       'lagos', pg_temp.evening(3), pg_temp.evening(3) + interval '3 hours'
+FROM crowd c JOIN public.meet_profiles mp ON mp.user_id = c.user_id;
+SELECT is(pg_temp.number_if('SELECT 1'), '100', 'it stops at a hundred');
+DELETE FROM public.meet_tag_alongs p USING public.meet_profiles mp, crowd c WHERE mp.id = p.profile_id AND mp.user_id = c.user_id;
+DELETE FROM public.meet_tag_alongs WHERE profile_id = pg_temp.id('joy');
 
 -- ---------------------------------------------------------------------------
 -- Asking.
