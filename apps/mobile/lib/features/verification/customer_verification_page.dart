@@ -10,6 +10,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../shared/face_check_unavailable.dart';
 
 final _customerVerificationProvider = StreamProvider<VerificationSession?>(
   (ref) =>
@@ -112,6 +113,7 @@ class _CustomerVerificationPageState
     });
     try {
       final adapter = ref.read(identityVerificationAdapterProvider);
+      if (adapter == null) return;
       final session = await adapter.startLivenessSession();
       final result = await adapter.captureLiveness(session.sessionId);
       if (!mounted) return;
@@ -180,6 +182,8 @@ class _CustomerVerificationPageState
 
   Widget _buildStage(AppLocalizations l10n, VerificationSession? session) {
     final status = session?.status;
+    // Before the consent: nobody agrees to a check that cannot be made.
+    final unavailable = ref.watch(identityVerificationAdapterProvider) == null;
     return ListView(
       padding: const EdgeInsets.all(SSpacing.xl),
       children: <Widget>[
@@ -193,7 +197,12 @@ class _CustomerVerificationPageState
           ),
           const SizedBox(height: SSpacing.md),
         ],
-        if (session == null || status == KycStepStatus.consentPending)
+        if (unavailable &&
+            (session == null ||
+                status == KycStepStatus.consentPending ||
+                status == KycStepStatus.inProgress))
+          const FaceCheckUnavailable()
+        else if (session == null || status == KycStepStatus.consentPending)
           _buildConsent(l10n)
         else if (status == KycStepStatus.inProgress)
           _livenessDone ? _buildIdForm(l10n, session.id) : _buildLiveness(l10n)
@@ -211,7 +220,7 @@ class _CustomerVerificationPageState
             body: l10n.verifySuccessBody,
           )
         else
-          _buildRejected(l10n, session),
+          _buildRejected(l10n, session, unavailable: unavailable),
       ],
     );
   }
@@ -349,7 +358,11 @@ class _CustomerVerificationPageState
     );
   }
 
-  Widget _buildRejected(AppLocalizations l10n, VerificationSession session) {
+  Widget _buildRejected(
+    AppLocalizations l10n,
+    VerificationSession session, {
+    required bool unavailable,
+  }) {
     return Column(
       children: <Widget>[
         _StageMessage(
@@ -358,11 +371,14 @@ class _CustomerVerificationPageState
           body: kycRejectionReasonLabel(l10n, session.rejectionReasonKey),
         ),
         const SizedBox(height: SSpacing.xl),
-        SButton(
-          label: l10n.actionRetry,
-          loading: _busy,
-          onPressed: () => unawaited(_retryFlow()),
-        ),
+        if (unavailable)
+          const FaceCheckUnavailable()
+        else
+          SButton(
+            label: l10n.actionRetry,
+            loading: _busy,
+            onPressed: () => unawaited(_retryFlow()),
+          ),
       ],
     );
   }

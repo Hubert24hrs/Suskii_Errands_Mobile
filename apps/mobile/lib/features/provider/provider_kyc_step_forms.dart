@@ -11,6 +11,7 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
+import '../shared/face_check_unavailable.dart';
 
 /// Per-step KYC form, shown in a modal sheet from the checklist. Builds the
 /// typed input for [kind] and submits via the KYC repository — the mock
@@ -185,6 +186,7 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
     });
     try {
       final adapter = ref.read(identityVerificationAdapterProvider);
+      if (adapter == null) return;
       final session = await adapter.startLivenessSession();
       final result = await adapter.captureLiveness(session.sessionId);
       if (!mounted) return;
@@ -405,6 +407,9 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   }
 
   Widget _providerFacialFields(AppLocalizations l10n) {
+    if (ref.watch(identityVerificationAdapterProvider) == null) {
+      return const FaceCheckUnavailable();
+    }
     final theme = Theme.of(context);
     final failureKey = _livenessFailureKey;
     return Column(
