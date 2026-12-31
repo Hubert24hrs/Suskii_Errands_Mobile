@@ -54,6 +54,11 @@ abstract class Offer with _$Offer {
 
     /// How many ratings [providerRating] is the average of; null as above.
     int? providerRatingCount,
+
+    /// Whether Suskii has approved this provider's ID (`verified` on their
+    /// card). It speaks of the person, also where a business name stands on
+    /// the offer. False where the source does not say.
+    @Default(false) bool providerVerified,
   }) = _Offer;
 
   factory Offer.fromJson(Map<String, dynamic> json) => _$OfferFromJson(json);

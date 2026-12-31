@@ -308,4 +308,145 @@ void main() {
       expect(sent('passport').idState(pack)?.stage, IdStage.photoMissing);
     });
   });
+
+  group('what is sent next', () {
+    final noon = DateTime.utc(2026, 12, 31, 12);
+
+    KycStep sent(KycStep step, DateTime? at) => step.copyWith(submittedAt: at);
+
+    ProviderKycProfile profile(
+      List<KycStep> steps, {
+      KycStepStatus overall = KycStepStatus.inProgress,
+      DateTime? told,
+    }) => ProviderKycProfile(
+      userId: 'user-1',
+      kind: ProviderKind.individual,
+      serviceCategoryIds: const <String>[],
+      serviceAreaIds: const <String>[],
+      steps: steps,
+      overallStatus: overall,
+      submittedForReviewAt: told,
+    );
+
+    /// Both halves with staff, the photo a minute after the number.
+    List<KycStep> bothSent() => <KycStep>[
+      sent(_number(KycStepStatus.inReview, idType: 'nin'), noon),
+      sent(
+        _photo(KycStepStatus.inReview),
+        noon.add(const Duration(minutes: 1)),
+      ),
+    ];
+
+    test('the ID counts once, also when only its photo is missing', () {
+      expect(
+        profile(<KycStep>[
+          _number(KycStepStatus.notStarted),
+          _photo(KycStepStatus.notStarted),
+        ]).nextToSend(null),
+        KycStepKind.governmentId,
+      );
+      expect(
+        profile(<KycStep>[
+          _number(KycStepStatus.inProgress, idType: 'nin'),
+          _photo(KycStepStatus.notStarted),
+        ]).nextToSend(null),
+        KycStepKind.governmentId,
+      );
+      expect(
+        profile(<KycStep>[
+          _number(KycStepStatus.verified, idType: 'nin'),
+          _photo(KycStepStatus.rejected),
+        ]).nextToSend(null),
+        KycStepKind.governmentId,
+      );
+      expect(profile(bothSent()).nextToSend(null), isNull);
+    });
+
+    test('then the other steps in the order of the list', () {
+      final steps = <KycStep>[
+        ...bothSent(),
+        _step(
+          KycStepKind.credentials,
+          KycStepStatus.notStarted,
+        ).copyWith(isRequired: false),
+        _step(KycStepKind.policeClearance, KycStepStatus.notStarted),
+        _step(KycStepKind.address, KycStepStatus.rejected),
+      ];
+      expect(profile(steps).nextToSend(null), KycStepKind.policeClearance);
+      expect(
+        profile(<KycStep>[
+          ...steps.take(3),
+          _step(KycStepKind.policeClearance, KycStepStatus.inReview),
+          _step(KycStepKind.address, KycStepStatus.rejected),
+        ]).nextToSend(null),
+        KycStepKind.address,
+      );
+    });
+
+    test('a country that asks for one half counts the steps themselves', () {
+      expect(
+        profile(<KycStep>[_number(KycStepStatus.inProgress, idType: 'nin')])
+            .nextToSend(null),
+        isNull,
+      );
+      expect(
+        profile(<KycStep>[_photo(KycStepStatus.expired)]).nextToSend(null),
+        KycStepKind.idDocumentCapture,
+      );
+    });
+
+    test('everything is there and the server has not been told', () {
+      final sentAt = noon.add(const Duration(minutes: 1));
+      expect(profile(bothSent()).needsHandOver(null), isTrue);
+      expect(profile(bothSent()).lastSentAt, sentAt);
+      // It was told of an earlier form, and one was sent again since.
+      expect(profile(bothSent(), told: noon).needsHandOver(null), isTrue);
+      expect(
+        profile(
+          bothSent(),
+          told: sentAt.add(const Duration(seconds: 1)),
+        ).needsHandOver(null),
+        isFalse,
+      );
+      // In the same moment: it has everything.
+      expect(profile(bothSent(), told: sentAt).needsHandOver(null), isFalse);
+    });
+
+    test('nothing to hand over while something is missing, before anything '
+        'was sent, or for somebody verified', () {
+      expect(
+        profile(<KycStep>[bothSent().first, _photo(KycStepStatus.notStarted)])
+            .needsHandOver(null),
+        isFalse,
+      );
+      // A profile without times says nothing was sent.
+      expect(
+        profile(<KycStep>[
+          _number(KycStepStatus.inReview, idType: 'nin'),
+          _photo(KycStepStatus.inReview),
+        ]).needsHandOver(null),
+        isFalse,
+      );
+      expect(profile(const <KycStep>[]).needsHandOver(null), isFalse);
+      expect(
+        profile(
+          bothSent(),
+          overall: KycStepStatus.verified,
+        ).needsHandOver(null),
+        isFalse,
+      );
+    });
+
+    test('what the country does not ask for does not count as sent', () {
+      final optional = sent(
+        _step(KycStepKind.credentials, KycStepStatus.inReview),
+        noon.add(const Duration(days: 1)),
+      ).copyWith(isRequired: false);
+      expect(
+        profile(<KycStep>[...bothSent(), optional]).lastSentAt,
+        noon.add(const Duration(minutes: 1)),
+      );
+      expect(profile(<KycStep>[optional]).needsHandOver(null), isFalse);
+    });
+  });
 }

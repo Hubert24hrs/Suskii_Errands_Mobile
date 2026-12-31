@@ -1574,6 +1574,7 @@ class MockDatabase {
           providerName: 'Musa Bello',
           providerRating: 4.7,
           providerTrustLevel: TrustLevel.verified,
+          providerVerified: true,
           amount: const Money(650000, 'NGN'),
           status: OfferStatus.pending,
           round: 1,
@@ -1593,6 +1594,7 @@ class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: TrustLevel.elite,
+          providerVerified: true,
           amount: const Money(580000, 'NGN'),
           // Round 3 of a negotiation: Swift asked 6,200, the customer
           // countered 5,500 (both rows below, now `countered` history), and
@@ -1630,6 +1632,7 @@ class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: TrustLevel.elite,
+          providerVerified: true,
           amount: const Money(620000, 'NGN'),
           status: OfferStatus.countered,
           round: 1,
@@ -1643,12 +1646,29 @@ class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: TrustLevel.elite,
+          providerVerified: true,
           amount: const Money(550000, 'NGN'),
           status: OfferStatus.countered,
           authorSide: UserMode.customer,
           round: 2,
           createdAt: now.subtract(const Duration(minutes: 7)),
           distanceMeters: 2400,
+        ),
+      ],
+      // The offer by which Musa has this errand.
+      'req-2': <Offer>[
+        Offer(
+          id: 'offer-2a',
+          requestId: 'req-2',
+          providerId: 'provider-musa',
+          providerName: 'Musa Bello',
+          providerRating: 4.7,
+          providerTrustLevel: TrustLevel.verified,
+          providerVerified: true,
+          amount: const Money(320000, 'NGN'),
+          status: OfferStatus.accepted,
+          round: 1,
+          createdAt: now.subtract(const Duration(minutes: 38)),
         ),
       ],
     };

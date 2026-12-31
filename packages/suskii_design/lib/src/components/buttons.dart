@@ -22,9 +22,13 @@ class SButton extends StatelessWidget {
     this.icon,
     this.leading,
     this.expand = true,
+    this.maxLines = 1,
   });
 
   final String label;
+
+  /// How many lines [label] may take before it ends in an ellipsis.
+  final int maxLines;
   final VoidCallback? onPressed;
   final SButtonVariant variant;
   final bool loading;
@@ -118,8 +122,9 @@ class SButton extends StatelessWidget {
                 Flexible(
                   child: Text(
                     label,
+                    textAlign: TextAlign.center,
                     overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                    maxLines: maxLines,
                   ),
                 ),
               ],

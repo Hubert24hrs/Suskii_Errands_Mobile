@@ -517,6 +517,8 @@ Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
     providerRatingCount: (card?['rating_count'] as num?)?.toInt(),
     providerJobsCompleted: (card?['jobs_completed'] as num?)?.toInt(),
     providerTrustLevel: trustLevelFromWire(card?['trust_level']),
+    // Only a clear yes: a card that does not say so gives no badge.
+    providerVerified: card?['verified'] == true,
     amount: Money(SupabaseGateway.asMinorUnits(row['amount_minor']), currency),
     status: offerStatusFromWire(row['status']),
     round: round,

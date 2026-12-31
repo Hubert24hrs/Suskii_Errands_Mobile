@@ -539,6 +539,28 @@ void requestMapperTests() {
       expect(offer.providerRatingCount, isNull);
     });
 
+    test('only a card that says so makes a provider verified', () {
+      Offer said(Object? verified) => offerFromRow(
+        offerRow(),
+        card: <String, dynamic>{'display_name': 'Musa', 'verified': verified},
+      );
+      expect(said(true).providerVerified, isTrue);
+      expect(said(false).providerVerified, isFalse);
+      expect(said(null).providerVerified, isFalse);
+      expect(
+        offerFromRow(
+          offerRow(),
+          card: <String, dynamic>{
+            'display_name': 'Musa',
+            // Another word, which the staff set by hand.
+            'trust_level': 'verified',
+          },
+        ).providerVerified,
+        isFalse,
+      );
+      expect(offerFromRow(offerRow()).providerVerified, isFalse);
+    });
+
     test('author_side says whose turn it is', () {
       final customerCounter = offerFromRow(
         offerRow()..['author_side'] = 'customer',

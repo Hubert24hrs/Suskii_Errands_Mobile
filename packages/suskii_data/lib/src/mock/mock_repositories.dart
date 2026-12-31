@@ -806,6 +806,9 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
                   providerName: c.$2,
                   providerRating: c.$3,
                   providerTrustLevel: c.$4,
+                  providerVerified:
+                      db.providers[c.$1]?.verificationStatus ==
+                      VerificationStatus.verified,
                   amount: amount,
                   status: OfferStatus.pending,
                   round: 1,
@@ -1383,6 +1386,8 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
           providerName: user.displayName,
           providerRating: 4.5,
           providerTrustLevel: user.trustLevel,
+          providerVerified:
+              user.providerVerification == VerificationStatus.verified,
           amount: amount,
           status: OfferStatus.pending,
           round: 1,

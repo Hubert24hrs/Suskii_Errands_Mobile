@@ -6,6 +6,12 @@ import 'verification.dart';
 
 part 'id_state.freezed.dart';
 
+/// The two steps that make one ID where the country asks for both.
+const Set<KycStepKind> idSteps = <KycStepKind>{
+  KycStepKind.governmentId,
+  KycStepKind.idDocumentCapture,
+};
+
 /// How far an ID has come. It has two halves, the number (`government_id`)
 /// and the photo of it (`id_document_capture`), and people see one ID.
 enum IdStage {
@@ -203,5 +209,56 @@ extension IdInOneForm on ProviderKycProfile {
       photo: photo,
       photoNeeded: kind == null || (pack?.idTypeNeedsPhoto(kind) ?? true),
     );
+  }
+
+  /// What the person has to send next, in the order of the server's list, or
+  /// null once staff have everything the country asks for. An ID that is sent
+  /// in one form counts once, as [KycStepKind.governmentId].
+  KycStepKind? nextToSend(CountryPack? pack) {
+    final id = idState(pack);
+    for (final step in steps) {
+      if (!step.isRequired) continue;
+      if (id != null && idSteps.contains(step.kind)) {
+        if (id.sending != IdSending.nothing) return KycStepKind.governmentId;
+        continue;
+      }
+      switch (step.status) {
+        case KycStepStatus.notStarted ||
+            KycStepStatus.consentPending ||
+            KycStepStatus.rejected ||
+            KycStepStatus.expired:
+          return step.kind;
+        case KycStepStatus.inProgress ||
+            KycStepStatus.inReview ||
+            KycStepStatus.verified:
+          break;
+      }
+    }
+    return null;
+  }
+
+  /// When the person last sent something the country asks for.
+  DateTime? get lastSentAt {
+    DateTime? last;
+    for (final step in steps) {
+      final sent = step.submittedAt;
+      if (!step.isRequired || sent == null) continue;
+      if (last == null || sent.isAfter(last)) last = sent;
+    }
+    return last;
+  }
+
+  /// Whether everything is there and the server does not know yet that it is
+  /// all (`submit_kyc_for_review`): that call got lost, or an older app left
+  /// it to a button.
+  ///
+  /// Never for somebody verified. The server works their standing out again
+  /// on every such call.
+  bool needsHandOver(CountryPack? pack) {
+    if (overallStatus == KycStepStatus.verified) return false;
+    final sent = lastSentAt;
+    if (sent == null || nextToSend(pack) != null) return false;
+    final told = submittedForReviewAt;
+    return told == null || sent.isAfter(told);
   }
 }
