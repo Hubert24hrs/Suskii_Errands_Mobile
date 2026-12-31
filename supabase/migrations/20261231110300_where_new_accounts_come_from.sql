@@ -2,8 +2,8 @@
 --
 -- People in countries Suskii does not work in open an account for an errand at home. How many, and
 -- from where, says which country to prepare next. What is wanted is the demand and not the people,
--- so all that is kept is a number: on this day, so many accounts chose this country from a phone
--- that was in that one. Nothing says which accounts, neither here nor in the audit log.
+-- so what is kept is a number: on this day, so many accounts chose this country from a phone that
+-- was in that one. No row, here or in the audit log, holds an account and where its phone was.
 --
 -- `set_first_country` is `set_initial_country` with the phone's country beside it, and an account
 -- counts once: when it had no country yet, or in its first week, since an account made by email

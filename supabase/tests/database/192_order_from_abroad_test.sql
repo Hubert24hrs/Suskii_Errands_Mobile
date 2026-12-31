@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(85);
+SELECT plan(88);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 UPDATE public.countries SET status = 'disabled' WHERE code = 'KE';
@@ -300,11 +300,12 @@ INSERT INTO auth.users (id, email, raw_user_meta_data, created_at) VALUES
   ('91922222-0024-4000-8000-000000000024', 'd@example.test', '{"country_code": "NG"}', now() - interval '8 days'),
   ('91922222-0025-4000-8000-000000000025', 'e@example.test', '{}', now() - interval '8 days'),
   ('91922222-0026-4000-8000-000000000026', 'f@example.test', '{}', now());
-CREATE FUNCTION pg_temp.choose(p_user integer, p_key text, p_country text, p_phone text DEFAULT NULL)
+CREATE FUNCTION pg_temp.choose(p_user integer, p_key text, p_country text, p_phone text DEFAULT NULL,
+                               p_language text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql AS $fn$
 BEGIN
   PERFORM pg_temp.act(p_user);
-  RETURN public.set_first_country('key-ab-first-000' || p_key, p_country, p_phone);
+  RETURN public.set_first_country('key-ab-first-000' || p_key, p_country, p_phone, p_language);
 EXCEPTION WHEN OTHERS THEN
   RETURN SQLERRM;
 END $fn$;
@@ -335,6 +336,19 @@ SET LOCAL ROLE authenticated;
 SELECT is(public.set_initial_country('NG'), 'NG'::char(2), 'the call of the older apps still sets it');
 RESET ROLE;
 SELECT is(pg_temp.counted(), 'AE>NG=1 AE>RW=1 other>NG=1', 'and counts nothing');
+
+-- Six days later, in an account's first week still, with the hourly clean-up of old keys behind it.
+UPDATE auth.users SET created_at = created_at - interval '6 days'
+WHERE id = '91922222-0021-4000-8000-000000000021';
+UPDATE private.idempotency_keys
+SET created_at = created_at - interval '6 days', expires_at = expires_at - interval '6 days'
+WHERE user_id = '91922222-0021-4000-8000-000000000021';
+DELETE FROM private.idempotency_keys WHERE expires_at < now();
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.choose(21, '1', 'NG', 'GB') || ' ' || pg_temp.choose(21, '4', 'NG', 'GB'), 'NG NG',
+  'the first account answers the same six days later');
+RESET ROLE;
+SELECT is(pg_temp.counted(), 'AE>NG=1 AE>RW=1 other>NG=1', 'and is not counted a second time');
 SELECT is((SELECT bool_or(x.kind = 'audit') || ' ' || bool_or(x.kind = 'key') || ' '
                   || count(*) FILTER (WHERE x.t ~* '\m(ae|gb|atlantis)\M|phone')
            FROM (SELECT 'audit' AS kind, to_jsonb(l)::text AS t FROM audit.log l
@@ -353,6 +367,16 @@ SELECT is((SELECT count(*)::int FROM unnest(ARRAY['anon', 'authenticated', 'serv
               OR (r <> 'authenticated'
                   AND has_function_privilege(r, 'public.set_first_country(text, text, text, text)', 'EXECUTE'))), 0,
   'the numbers are open to no role, and only somebody signed in can add to them');
+
+UPDATE public.countries SET supported_languages = ARRAY['en', 'fr'] WHERE code = 'RW';
+INSERT INTO auth.users (id, email, created_at) VALUES
+  ('91922222-0027-4000-8000-000000000027', 'g@example.test', now());
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.choose(27, '1', 'RW', 'FR', 'FR');
+RESET ROLE;
+SELECT is((SELECT p.country_code || ' ' || p.language FROM public.profiles p
+           WHERE p.user_id = '91922222-0027-4000-8000-000000000027'), 'RW fr',
+  'the language somebody picked with the country is kept');
 
 -- The report. Last month is complete, this one is running.
 DELETE FROM private.first_country_counts;
