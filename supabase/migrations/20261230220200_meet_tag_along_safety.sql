@@ -55,8 +55,8 @@ END $$;
 
 -- Two people have nothing to do with each other any more, and p_by is the one who said so: their
 -- requests to each other end. Whoever was coming, or was counting on it, is told what they are always
--- told, and never why. The posts are locked first, so a yes at the same moment is either seen here or
--- finds the request closed.
+-- told, and never why. All their posts are locked first, also those with no request between the two:
+-- what is asked or answered at the same moment is then either seen here or refused there.
 CREATE FUNCTION private.meet_end_tag_alongs_between(p_by uuid, p_other uuid)
 RETURNS void
 LANGUAGE plpgsql
@@ -68,9 +68,6 @@ BEGIN
   FOR v_post IN
     SELECT p.id, p.profile_id FROM public.meet_tag_alongs p
     WHERE p.status IN ('open', 'filled') AND p.profile_id IN (p_by, p_other)
-      AND EXISTS (SELECT 1 FROM public.meet_tag_along_requests r
-                  WHERE r.tag_along_id = p.id AND r.from_profile_id IN (p_by, p_other)
-                    AND r.status IN ('pending', 'accepted'))
     ORDER BY p.id
     FOR UPDATE
   LOOP
@@ -168,7 +165,7 @@ BEGIN
 
   SELECT mp.id INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
   -- Locked in the order everything else uses, because a report can put its subject on hold: an open
-  -- case, then the Tag alongs that are hidden or end below, and people last.
+  -- case, then the Tag alongs that may be hidden or end below, and people last.
   IF p_subject_kind = 'meet_tag_along' THEN
     PERFORM 1 FROM public.moderation_cases c
     WHERE c.subject_kind = p_subject_kind AND c.subject_id = p_subject_id AND c.status = 'open'
@@ -179,10 +176,7 @@ BEGIN
          AND (p.id = private.try_uuid(p_subject_id)
               OR p.id = (SELECT r.tag_along_id FROM public.meet_tag_along_requests r
                          WHERE r.id = private.try_uuid(p_subject_id))))
-     OR (p_block AND p.status IN ('open', 'filled') AND p.profile_id IN (v_me, v_su_prof)
-         AND EXISTS (SELECT 1 FROM public.meet_tag_along_requests r
-                     WHERE r.tag_along_id = p.id AND r.from_profile_id IN (v_me, v_su_prof)
-                       AND r.status IN ('pending', 'accepted')))
+     OR (p_block AND p.status IN ('open', 'filled') AND p.profile_id IN (v_me, v_su_prof))
   ORDER BY p.id
   FOR UPDATE;
 

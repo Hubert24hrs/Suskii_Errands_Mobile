@@ -13,6 +13,11 @@ AS $$
 DECLARE
   v_post record;
 BEGIN
+  -- Where nobody can have begun there is nothing to end, and nothing to wait for either.
+  IF NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.key = 'meet.tag_along' AND f.enabled)
+     AND NOT EXISTS (SELECT 1 FROM public.meet_tag_alongs p WHERE p.status IN ('open', 'filled')) THEN
+    RETURN;
+  END IF;
   -- The audit log before the posts, because staff who decide a case about a post have written it
   -- down first (`private.audit_write` keeps this lock to the end), and most of what comes here
   -- writes it down last. The other way round the two would wait for each other.

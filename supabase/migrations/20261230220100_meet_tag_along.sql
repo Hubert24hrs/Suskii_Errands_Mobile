@@ -1129,7 +1129,8 @@ BEGIN
       ORDER BY EXISTS (SELECT 1 FROM public.meet_tag_along_requests r
                        WHERE r.tag_along_id = p.id AND r.from_profile_id = v_me
                          AND r.status IN ('pending', 'accepted')) AND p.ends_at > now() DESC,
-               abs(private.meet_tag_along_day(p.starts_at AT TIME ZONE c.timezone) - current_date), p.id
+               abs(private.meet_tag_along_day(p.starts_at AT TIME ZONE c.timezone)
+                   - private.meet_tag_along_day(now() AT TIME ZONE c.timezone)), p.id
       LIMIT 50
     LOOP
       v_asked := v_asked || private.meet_tag_along_view(v_me, v_post, v_stands);

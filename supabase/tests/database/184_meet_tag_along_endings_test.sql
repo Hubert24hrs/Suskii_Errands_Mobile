@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(69);
+SELECT plan(71);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c84' || to_char(n, 'FM00000') || '-0000-4000-8000-184184184184')::uuid, '23480001840' || to_char(n, 'FM00')
@@ -151,6 +151,20 @@ CREATE FUNCTION pg_temp.news(p_name text) RETURNS text LANGUAGE sql AS $fn$
 $fn$;
 
 -- ---------------------------------------------------------------------------
+-- As long as it is switched off, none of this is in the way of what Meet did before.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.locks() RETURNS bigint LANGUAGE sql AS $fn$
+  SELECT count(*) FROM pg_locks l WHERE l.pid = pg_backend_pid() AND l.locktype = 'advisory';
+$fn$;
+UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.tag_along';
+INSERT INTO got VALUES ('locks', to_jsonb(pg_temp.locks()));
+SELECT private.meet_end_tag_alongs_of(pg_temp.id('ada'));
+SELECT is(to_jsonb(pg_temp.locks()), (SELECT val FROM got WHERE name = 'locks'), 'switched off, whoever leaves waits for nothing new');
+UPDATE public.feature_flags SET enabled = true WHERE key = 'meet.tag_along';
+SELECT private.meet_end_tag_alongs_of(pg_temp.id('ada'));
+SELECT ok(pg_temp.locks() > (SELECT val::bigint FROM got WHERE name = 'locks'), 'switched on, for what they are writing at that moment');
+
+-- ---------------------------------------------------------------------------
 -- A suspension.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.plans('ada', 'bola', 'chi', 'dayo');
@@ -182,8 +196,11 @@ SELECT is(ARRAY[pg_temp.says('ada', format('SELECT public.meet_cancel_tag_along(
 -- A birth date that turns out to be under 18.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.plans('chi', 'dayo', 'efe', 'femi');
+-- And it has been switched off again in the meantime.
+UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.tag_along';
 SELECT matches(pg_temp.says('staff', format($$SELECT public.admin_meet_correct_birth_date($key, %L, %L, 'A document')$$, pg_temp.uid('chi'), current_date - 6000)),
   'refused_minor', 'staff correct a birth date');
+UPDATE public.feature_flags SET enabled = true WHERE key = 'meet.tag_along';
 SELECT is(ARRAY[pg_temp.states('chi open'), pg_temp.states('chi filled'), pg_temp.states('dayo asked'), pg_temp.states('dayo going')]::text,
   ARRAY[ARRAY['cancelled', 'efe called_off'], ARRAY['cancelled', 'femi called_off'], ARRAY['open', 'chi withdrawn'], ARRAY['open', 'chi withdrawn']]::text,
   'all four plans end');
