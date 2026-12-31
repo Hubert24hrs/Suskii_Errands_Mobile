@@ -23,7 +23,14 @@ const nextConfig: NextConfig = {
     // is there. The title is then empty for a moment, and a screen reader hears the heading of the
     // page that is being left.
     optimisticRouting: false,
+    // A link is loaded ahead in one answer that holds the page and what stands around it, as in
+    // version 15. By itself version 16 asks for the two apart, and the texts of the site, which
+    // both of them carry, come twice.
+    prefetchInlining: { maxSize: Infinity, maxBundleSize: Infinity },
   },
+  // How long a browser keeps a picture without asking again, in seconds: the minute of version 15.
+  // Version 16 makes it four hours.
+  images: { minimumCacheTTL: 60 },
   // Nigerian Pidgin (/pcm) was retired on 2026-12-01: the platform is English
   // only. Old links and bookmarks keep working, permanently moved to /en with
   // the rest of the path and the query string carried over.

@@ -37,11 +37,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Pinned at releases at least two weeks old; raise together (the adapter names its wrangler range).
-  # The adapter also follows Next.js: before 1.20.20 it builds a Next.js 16.5 site without a word, and
-  # then every request answers 500. Start the Worker once before a new pair of versions goes out
-  # (infra/web/README.md, "Trying a build without deploying").
-  OPENNEXT_CLOUDFLARE_VERSION: 1.21.1
+  # Pinned at releases that are two weeks old by the time they go out; raise together (the adapter
+  # names its wrangler range). The adapter also follows Next.js: before 1.20.20 it builds a Next.js
+  # 16.5 site without a word, and then every request answers 500. Start the Worker once before a new
+  # pair of versions goes out (infra/web/README.md, "Trying a build without deploying").
+  OPENNEXT_CLOUDFLARE_VERSION: 1.21.2
   WRANGLER_VERSION: 4.173.1
 
 jobs:

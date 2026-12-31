@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
+import { signIn as signInToConsole, SUPER_ADMIN } from './console';
 import { apps } from './playwright.config';
 
 /**
@@ -165,6 +166,12 @@ for (const [app, { port }] of Object.entries(apps)) {
       expect(headers['x-powered-by']).toBeUndefined();
     });
 
+    test('lets a browser keep the picture of its tab', async ({ request }) => {
+      const response = await request.get(`http://127.0.0.1:${port}/icon.png`);
+      expect(response.status()).toBe(200);
+      expect(response.headers()['cache-control']).toContain('max-age=31536000');
+    });
+
     for (const scheme of ['dark', 'light'] as const) {
       test(`paints the ${scheme} token background`, async ({ browser }) => {
         const context = await browser.newContext({ colorScheme: scheme });
@@ -217,6 +224,94 @@ test.describe('retired /pcm locale', () => {
   }
 });
 
+// 2026-12-31 (ADR-0076): Next.js 16 keeps the pages of a tab in its history in another form than 15
+// did, and cannot go back to one of the old form by itself: the address changed and the page stayed.
+// A tab that was open while the sites moved over still has such pages (instrumentation-client.ts).
+test.describe('Back in a tab that was open before Next.js 16', () => {
+  const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
+
+  const go = (page: Page, path: string) =>
+    page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+
+  /** Keeps the page that is open the way version 15 did: the router's list with nothing around it. */
+  async function keepAsBefore(page: Page) {
+    await page.waitForFunction(() => window.history.state?.__PRIVATE_NEXTJS_INTERNALS_TREE);
+    await page.evaluate(() => {
+      const { tree } = window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE;
+      if (!Array.isArray(tree)) throw new Error('Next.js keeps the pages of a tab in a new form');
+      window.history.replaceState({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: tree }, '');
+    });
+  }
+
+  const cases: Array<[keyof typeof apps, [string, string], [string, string]]> = [
+    ['customer', ['/en/support', 'Help & support'], ['/en/settings', 'Settings']],
+    ['marketing', ['/en/services', 'Services'], ['/en/faq', 'Frequently asked questions']],
+  ];
+
+  for (const [app, [from, first], [to, second]] of cases) {
+    test(`${app}: shows the page before`, async ({ page }) => {
+      const errors = watchErrors(page);
+      const base = `http://127.0.0.1:${apps[app].port}`;
+      await page.goto(`${base}${from}`);
+      await expect(title(page, first)).toBeVisible();
+      await keepAsBefore(page);
+      await go(page, to);
+      await expect(title(page, second)).toBeVisible();
+      await page.goBack();
+      await expect(title(page, first)).toBeVisible();
+      expect(page.url()).toBe(`${base}${from}`);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  // The demo of the console keeps its session in memory, so a page that is loaded again asks for it.
+  test('admin: loads the page before again', async ({ page }) => {
+    await signInToConsole(page, SUPER_ADMIN);
+    await expect(title(page, 'Dashboard')).toBeVisible();
+    await go(page, '/jobs');
+    await expect(title(page, 'Jobs')).toBeVisible();
+    await keepAsBefore(page);
+    await go(page, '/disputes');
+    await expect(title(page, 'Disputes')).toBeVisible();
+    await page.goBack();
+    await expect(title(page, 'Sign in to Suskii Admin')).toBeVisible();
+  });
+});
+
+// 2026-12-31 (ADR-0076): Safari up to 14.0 puts a mark in front of the first text a TextDecoder with
+// `ignoreBOM` reads, and the React of Next.js 16 reads every page with one. The page came, and a moment
+// later it was "Something went wrong". Here the browser does what that Safari does. Only the public
+// site is asked: the other two need a newer Safari in any case (instrumentation-client.ts).
+test('marketing: a page stays readable in a Safari from before 14.1', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { decode } = TextDecoder.prototype;
+    const used = new WeakSet<TextDecoder>();
+    TextDecoder.prototype.decode = function (...given) {
+      const mark = this.ignoreBOM && !used.has(this) ? '\uFEFF' : '';
+      used.add(this);
+      return mark + decode.apply(this, given);
+    };
+  });
+  const errors = watchErrors(page);
+  await page.goto(`http://127.0.0.1:${apps.marketing.port}/en/legal/privacy`, { waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy policy' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// 2026-12-31 (ADR-0076): what a link loads ahead comes in one answer, as with Next.js 15. Left to
+// itself version 16 asks apart for the page and for what stands around it, and all the texts of the
+// site are in both.
+test('customer: a page loaded ahead comes in one piece', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const part = request.headers()['next-router-segment-prefetch'];
+    if (part && part !== '/_tree') asked.push(part);
+  });
+  await page.goto(`http://127.0.0.1:${apps.customer.port}/en`, { waitUntil: 'networkidle' });
+  expect(asked.length).toBeGreaterThan(5);
+  expect(asked.filter((part) => !part.endsWith('/__PAGE__'))).toEqual([]);
+});
+
 test.describe('marketing app-link files', () => {
   const base = `http://127.0.0.1:${apps.marketing.port}`;
 
@@ -245,8 +340,9 @@ test.describe('marketing: referral invitation and the store link', () => {
 
   test('the page shows the code the link carries, and only a real one', async ({ page }) => {
     const errors = watchErrors(page);
-    // Network idle both times: the first page has finished before it is left, and the second has
-    // hydrated and had its chance to show the text.
+    // Idle before the first page is left, too: Playwright answers the pictures here itself
+    // (serveImagesAsDeployed) and never hears the end of one that the move cuts off, and then the
+    // second page is never idle. The second one has hydrated and had its chance to show the text.
     await page.goto(`${base}/en/referrals?code=k7mnp2qr`, { waitUntil: 'networkidle' });
     await expect(page.getByTestId('referral-invite-code')).toHaveText('K7MNP2QR');
     await expect(page.getByTestId('referral-rewards-note')).toContainText('Referral rewards are not paid');

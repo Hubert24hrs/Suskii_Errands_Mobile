@@ -34,19 +34,23 @@ notice.
 
    | Version 16 by itself | What we set |
    |---|---|
-   | Builds scripts for Chrome 111, Safari 16.4 and newer | `browserslist` in the root `package.json`: the list of version 15 (Chrome 64, Edge 79, Firefox 67, Opera 51, Safari 12), so older phones keep working |
+   | Builds scripts for Chrome 111, Safari 16.4 and newer | `browserslist` in the root `package.json`: the list of version 15 (Chrome 64, Edge 79, Firefox 67, Opera 51, Safari 12) |
    | The tools that write the CSS would read that list too | An entry of their own in it, `css`, and `process.env.BROWSERSLIST_ENV = 'css'` in each `next.config.ts`, so the CSS stays the same |
+   | Its React reads every page with a setting that Safari up to 14.0 gets wrong: the page comes, and a moment later it is "Something went wrong" | `src/instrumentation-client.ts` of the public site gives such a browser the decoder that version 15 used |
+   | Keeps the pages of a tab in a new form and cannot go back to one of the old form: in a tab that was open during the move, Back changes the address and the page stays | `src/instrumentation-client.ts` of all three sites loads such a page again. This part can go in the spring of 2027 |
    | Shows a page that was not loaded ahead before its title is there: the title is empty for a moment, and a screen reader hears the heading of the page being left | `experimental.optimisticRouting: false` |
+   | Loads the page behind a link ahead in two parts, and the texts of the site, which are in both, come twice | `experimental.prefetchInlining` without a limit: one part, as before |
    | Makes the browser ask for the picture in its tab at every visit | A header rule for `/icon.png`: kept for a year, as before |
+   | Lets a browser keep a picture for four hours without asking | `images.minimumCacheTTL: 60`, the minute of version 15. It counts under `next start`; the live sites send the original file either way |
    | `next dev` writes an `AGENTS.md` into the site's folder, and a build started by a coding agent stops to offer an upgrade | `agentRules: false` and `experimental.agentUpgrade: false` |
    | `next dev` and `next build` write different texts into `next-env.d.ts` | The file is no longer in git |
 
 4. **Nothing that is new in version 16 is used**: no Cache Components, no `proxy.ts`, no React Compiler,
    and no cache that was not there before.
-5. **The deployment takes the Cloudflare adapter 1.21.1 with wrangler 4.173.1.** The adapter learned
-   Next.js 16.5 in 1.20.20. The one used until now, 1.20.10, builds a 16.5 site without a word, and the
-   site then answers 500 to everything. Every new pair is started once before it goes out
-   (`infra/web/README.md`, *Trying a build without deploying*).
+5. **The deployment takes the Cloudflare adapter 1.21.2, the newest patch release, with wrangler
+   4.173.1.** The adapter learned Next.js 16.5 in 1.20.20. The one used until now, 1.20.10, builds a
+   16.5 site without a word, and the site then answers 500 to everything. Every new pair is started
+   once before it goes out (`infra/web/README.md`, *Trying a build without deploying*).
 6. **No linter comes with it.** `next lint` is gone in version 16, and none of the three sites had one.
 
 ## Consequences
@@ -67,16 +71,29 @@ machines, version 15.5.31 beside 16.5.3:
 | Scripts of a first visit as sent: public home, customer home, staff sign-in | 125, 358, 304 KB | 157, 390, 336 KB |
 | Worker, compressed: public, customer, staff | 1,103, 1,504, 1,454 KiB | 1,114, 1,403, 1,395 KiB |
 | Processor time for a page on a Worker | 21 to 28 ms | 21 to 24 ms |
+| 31 older browsers, each site opened and used (Chromium 64 to 115, Firefox 78 to 115, WebKit 13 to 17) | | every site works in the same ones as before |
+| 60 links followed on a weak network: lines that break, answers that come late, are cut off or are an error page | | 58 end on the same page as with version 15. What is loaded ahead is cut off: version 15 ends on the error page, version 16 arrives. It is lost, and the answer to the click is cut off as well: the other way round |
+
+**The oldest browsers.** The public site was tried down to Chromium 74, Firefox 78 and WebKit 13 (Safari 13)
+and works in all of them; in Chromium 64 and 69 its pages can be read, but nothing reacts to a tap. The
+customer website and the console need Chrome 85, Firefox 91 or Safari 15, because the library that loads
+their data is written for browsers of that age. All of this was the same with version 15.
 
 **Costs:**
 
 - **A first visit loads about 32 KB more of scripts** on every site. It is version 16's router and React,
-  and no setting takes it away. The browser keeps them for the visits after.
-- **Links are loaded ahead in two steps instead of one**, so a page asks the server more often: the
-  customer website's home page 21 times instead of 9. On Cloudflare each of them is a request to the
+  and no setting takes it away. The text of the public site and of the customer website comes at the same
+  moment as before, and a page reacts to a tap a little later: about 0.2 seconds on slow 4G, 0.3 to 0.6
+  seconds on 3G. The browser keeps the scripts for the visits after.
+- **A page asks the server more often for the pages behind its links.** Version 16 first asks for a list
+  of the parts of each page (about 300 bytes), and it loads the open page ahead as well. The customer
+  website's home page on a phone asks 19 times instead of 9 and gets 268 KB instead of 241 KB; without the
+  setting of decision 3 it would be 20 times and 282 KB. On Cloudflare each of them is a request to the
   Worker, and the free plan counts those.
 - Two addresses answer differently. `/PCM` in capitals leads to `/en` like `/pcm`, instead of to the page
   for a wrong address. A picture 16 pixels wide is refused by `/_next/image`; no page asks for one.
+- **After a way back to version 15** a tab that was opened on version 16 has the same trouble with Back as in
+  decision 3, the other way round, until it is loaded again. Version 15 has no repair for it.
 - The sentences for screen readers and the empty title are known to Next.js (vercel/next.js#102582). The
   setting of decision 3 may go when that is repaired.
 
