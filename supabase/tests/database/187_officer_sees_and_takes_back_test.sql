@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(137);
+SELECT plan(139);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1870000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -61,12 +61,15 @@ RETURNS text LANGUAGE sql AS $fn$
     $$SELECT public.decide_kyc_step(%L, %L, %L, %L)::text$$, 'key-187-decide-' || p_key,
     pg_temp.step(p_user, p_kind), p_decision, p_reason));
 $fn$;
+-- For the approval that stands now. A step nobody decided has none, so any time will do there.
 CREATE FUNCTION pg_temp.take_back(p_officer integer, p_key text, p_step uuid,
                                   p_reason text DEFAULT 'kycRejectMismatch',
                                   p_code_ago interval DEFAULT interval '0')
 RETURNS text LANGUAGE sql AS $fn$
   SELECT pg_temp.call(p_officer, format(
-    $$SELECT public.reopen_kyc_step(%L, %L, %L)::text$$, 'key-187-back-' || p_key, p_step, p_reason),
+    $$SELECT public.reopen_kyc_step(%L, %L, %L, %L)::text$$, 'key-187-back-' || p_key, p_step,
+    p_reason,
+    coalesce((SELECT s.reviewed_at FROM kyc.kyc_steps s WHERE s.id = p_step), now())),
     p_code_ago);
 $fn$;
 -- The same as the console sends it: with the `reviewed_at` its list shows for that approval.
@@ -327,6 +330,11 @@ SELECT is((SELECT array_agg(pg_temp.take_back(20, 'reason' || n, pg_temp.step(1,
                 WITH ORDINALITY AS t(r, n)),
   array_fill('ERR_INVALID_ARGUMENT (reason_key)'::text, ARRAY[5]),
   'and one of the four reasons, which every app has words for');
+SELECT is((SELECT p.pronargdefaults FROM pg_proc p
+           WHERE p.oid = 'public.reopen_kyc_step(text,uuid,text,timestamptz)'::regprocedure),
+  0::smallint, 'nobody can leave out which approval is meant');
+SELECT is(pg_temp.take_back_listed(20, 'no-time', pg_temp.step(1, 'government_id'), NULL),
+  'ERR_INVALID_ARGUMENT (reviewed_at)', 'and saying that one does not know is refused');
 SELECT is(pg_temp.take_back(20, 'unknown', gen_random_uuid()), 'ERR_KYC_STEP_INVALID',
   'a step nobody knows cannot be taken back');
 SELECT is(pg_temp.take_back(20, 'waiting', pg_temp.step(4, 'id_document_capture')),

@@ -16294,8 +16294,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "optional": true,
-          "default": "NULL"
+          "optional": false
         }
       ],
       "returns": {

@@ -21,12 +21,12 @@
 --
 -- A step keeps its id when something else is sent for it. `p_reviewed_at` is the time of the
 -- approval the officer has in front of them, as `kyc_decided_steps` and the officer's page give it:
--- with it, that approval is taken back and no later one. Without it, the one that stands is.
+-- that approval is taken back and no later one. It has no default, so no caller can forget it.
 CREATE FUNCTION public.reopen_kyc_step(
   p_idempotency_key text,
   p_step_id uuid,
   p_reason_key text,
-  p_reviewed_at timestamptz DEFAULT NULL
+  p_reviewed_at timestamptz
 )
 RETURNS public.kyc_step_status
 LANGUAGE plpgsql
@@ -48,6 +48,9 @@ BEGIN
      OR p_reason_key NOT IN ('kycRejectDocUnreadable', 'kycRejectDocExpired',
                              'kycRejectMismatch', 'kycRejectOther') THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'reason_key';
+  END IF;
+  IF p_reviewed_at IS NULL THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'reviewed_at';
   END IF;
 
   v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'reopen_kyc_step',
@@ -81,8 +84,7 @@ BEGIN
                          'guarantor', 'credentials', 'vehicle_documents') THEN
     RAISE EXCEPTION 'ERR_KYC_STEP_INVALID' USING ERRCODE = 'P0001';
   END IF;
-  IF v_step.status <> 'verified'
-     OR (p_reviewed_at IS NOT NULL AND v_step.reviewed_at IS DISTINCT FROM p_reviewed_at) THEN
+  IF v_step.status <> 'verified' OR v_step.reviewed_at IS DISTINCT FROM p_reviewed_at THEN
     RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
   END IF;
 
