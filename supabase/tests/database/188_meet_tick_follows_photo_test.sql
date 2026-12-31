@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(121);
+SELECT plan(132);
 
 -- ---------------------------------------------------------------------------
 -- People and helpers.
@@ -24,7 +24,7 @@ SELECT u.name, ('c8800000-0000-4000-8000-1881880000' || lpad(u.n::text, 2, '0'))
 FROM unnest(ARRAY['officer', 'moderator', 'viewer', 'ada', 'bola', 'chika', 'dayo', 'efe', 'femi',
                   'gozie', 'hauwa', 'ife', 'jide', 'kemi', 'lola', 'musa', 'ngozi', 'obi', 'pelumi',
                   'quadri', 'rita', 'sola', 'tolu', 'uche', 'vera', 'wale', 'xena', 'yemi', 'zara',
-                  'amara', 'bayo', 'clara', 'dele'])
+                  'amara', 'bayo', 'clara', 'dele', 'ebele'])
      WITH ORDINALITY u (name, n);
 INSERT INTO auth.users (id, phone)
 SELECT p.id, '23480018800' || right(p.id::text, 2) FROM people p;
@@ -236,6 +236,16 @@ WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
 SELECT is((SELECT array_agg(w.name ORDER BY w.name) FROM photo_writers w WHERE NOT w.asks), NULL,
   'every function that writes a photo asks the rule afterwards');
 SELECT cmp_ok((SELECT count(*)::int FROM photo_writers), '>=', 7, 'and this file knows how to find them');
+-- A function that takes the tick for a reason of its own has to empty `photo_verification_id` too, or
+-- the rule brings the tick back. Think of it before this list grows.
+SELECT is(
+  (SELECT array_agg(p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text COLLATE "C")
+   FROM pg_proc p
+   WHERE p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)
+     AND p.prosrc ~ 'photo_verified_at\s*='),
+  ARRAY['admin_meet_decide_verification(text,uuid,boolean,text,uuid[])',
+        'private.meet_approve_verification(uuid,uuid[],uuid)', 'private.meet_refresh_tick(uuid)'],
+  'three functions write the tick itself: the officer''s answer, the approval and the rule');
 
 -- ---------------------------------------------------------------------------
 -- An approval remembers its photos.
@@ -518,6 +528,10 @@ SELECT throws_ok(
       true, NULL, (SELECT array_agg(pg_temp.id('jide_new')) FROM generate_series(1, 21)))$$,
   '22023', 'ERR_INVALID_ARGUMENT', 'nor to an endless list');
 RESET ROLE;
+SELECT is(
+  (SELECT count(*)::int FROM audit.log l
+   WHERE l.target_table = 'public.meet_verifications' AND l.target_id = pg_temp.id('jide_selfie')::text),
+  0, 'and the audit log does not name a yes that was none');
 SELECT is((SELECT v.status || ' | ' || pg_temp.tick('jide') FROM public.meet_verifications v
            WHERE v.id = pg_temp.id('jide_selfie')), 'submitted | none | nothing',
   'after all of that the selfie still waits and nothing was said');
@@ -574,6 +588,45 @@ SELECT is(
   public.admin_meet_decide_verification('key-188-shown-000008', pg_temp.id('kemi_selfie2'), false,
                                         'not_clear', '{}') ->> 'status',
   'rejected', 'a no needs no photos, and what the console sends about them is not looked at');
+
+-- A yes that no person gives, as an automatic check would write it: the audit line and the approval in
+-- one block, so that neither is there without the other.
+CREATE FUNCTION pg_temp.automatic_yes(p_attempt text, VARIADIC p_photos text[])
+RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role": "service_role"}', true);
+  PERFORM private.audit_write('meet.verification.decide', 'public.meet_verifications',
+                              pg_temp.id(p_attempt)::text, '{"status": "submitted"}',
+                              '{"status": "approved", "automatic": true}');
+  IF private.meet_approve_verification(pg_temp.id(p_attempt), pg_temp.ids(VARIADIC p_photos),
+                                       NULL) IS NULL THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN 'approved';
+EXCEPTION WHEN SQLSTATE 'P0001' THEN
+  RETURN 'left to a person';
+END $fn$;
+CREATE FUNCTION pg_temp.answer(p_attempt text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT v.status || ' by ' || CASE WHEN v.decided_by IS NULL THEN 'nobody' ELSE 'staff' END
+         || ', audit lines: ' || (SELECT count(*) FROM audit.log l
+                                  WHERE l.target_table = 'public.meet_verifications'
+                                    AND l.target_id = v.id::text)
+  FROM public.meet_verifications v WHERE v.id = pg_temp.id(p_attempt);
+$fn$;
+SELECT pg_temp.member('ebele');
+SELECT pg_temp.photo('ebele', 'one', 0);
+SELECT pg_temp.photo('ebele', 'two', 1);
+SELECT pg_temp.selfie('ebele', 'selfie');
+SELECT pg_temp.reorder('ebele', 'ebele-1', 'ebele_two', 'ebele_one');
+SELECT is(pg_temp.automatic_yes('ebele_selfie', 'ebele_one'), 'left to a person',
+  'the first photo changed while an automatic check was comparing: no yes either');
+SELECT is(pg_temp.answer('ebele_selfie') || '; ' || pg_temp.tick('ebele'),
+  'submitted by nobody, audit lines: 0; none | nothing', 'and nothing at all is written');
+SELECT pg_temp.reorder('ebele', 'ebele-2', 'ebele_one', 'ebele_two');
+SELECT is(pg_temp.automatic_yes('ebele_selfie', 'ebele_one'), 'approved',
+  'with the compared photo first it is a yes');
+SELECT is(pg_temp.answer('ebele_selfie') || '; ' || pg_temp.tick('ebele'),
+  'approved by nobody, audit lines: 1; tick | approved', 'which names no person, and the tick shows');
 
 -- ---------------------------------------------------------------------------
 -- A person said the face is not theirs: no way back by the photos.
@@ -867,6 +920,16 @@ SELECT is(private.meet_verification_daily() - 'told',
 SELECT is(split_part(pg_temp.tick('musa'), ' | ', 1) || ' ' || split_part(pg_temp.tick('rita'), ' | ', 1),
   'none tick', 'one goes with its photo, the other stays');
 
+-- The picture of an answered selfie goes after its days. The approval and its photos stay.
+UPDATE public.meet_verifications SET purge_after = now() WHERE id = pg_temp.id('rita_selfie');
+SELECT private.meet_purge_verifications();
+SELECT pg_temp.reorder('rita', 'rita-1', 'rita_new', 'rita_one', 'rita_two');
+SELECT is(pg_temp.attempt('rita_selfie') || '; ' || split_part(pg_temp.tick('rita'), ' | ', 1),
+  'approved, no picture, erased 1; none',
+  'with the picture of the selfie long gone, a new first photo still takes the tick');
+SELECT pg_temp.reorder('rita', 'rita-2', 'rita_two', 'rita_new', 'rita_one');
+SELECT is(split_part(pg_temp.tick('rita'), ' | ', 1), 'tick', 'and a compared one still brings it back');
+
 -- ---------------------------------------------------------------------------
 -- One idea of the main photo.
 -- ---------------------------------------------------------------------------
@@ -880,6 +943,25 @@ SELECT is(
   'the rule looks at the same photo as the card others see');
 SELECT cmp_ok((SELECT count(*)::int FROM cards c WHERE c.card IS NOT NULL), '>', 20,
   'for every member in this file who has a card');
+
+-- ---------------------------------------------------------------------------
+-- An account that goes takes its tick with it.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.under_18_report('yemi');
+SELECT is(split_part(pg_temp.tick('sola'), ' | ', 1) || ' ' || split_part(pg_temp.tick('yemi'), ' | ', 1),
+  'tick tick', 'two members with the tick, one of them under an open report');
+SELECT private.meet_erase_account(pg_temp.uid(n)) FROM unnest(ARRAY['sola', 'yemi']) n;
+SELECT is(
+  (SELECT count(*) FROM public.meet_profiles mp
+   WHERE mp.user_id IN (pg_temp.uid('sola'), pg_temp.uid('yemi'))) || ' profiles; '
+  || coalesce(pg_temp.attempt('sola_selfie'), 'gone') || '; '
+  || coalesce(pg_temp.attempt('yemi_selfie2'), 'gone'),
+  '0 profiles; gone; approved, picture kept, erased 0',
+  'nothing is left of the profile and the approval, except what the report keeps');
+UPDATE public.meet_reports SET status = 'dismissed', outcome = 'dismissed', resolved_at = now()
+WHERE subject_user_id = pg_temp.uid('yemi');
+SELECT private.meet_purge_verifications();
+SELECT is(pg_temp.attempt('yemi_selfie2'), NULL, 'and that goes when the report is closed');
 
 SELECT * FROM finish();
 ROLLBACK;

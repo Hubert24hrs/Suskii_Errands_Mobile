@@ -234,6 +234,10 @@ END $$;
 -- Everything a yes does, for whoever may say it. The caller has checked that they may, and has
 -- written the audit line first: the audit log is locked before a profile everywhere in Meet.
 --
+-- The audit line and this call are one step. A caller that gets NULL raises, so that the line goes
+-- away again. One that wants to go on after that puts both into a block with an exception handler.
+-- Otherwise the log says yes to a selfie that still waits.
+--
 -- `p_photo_ids` are the photos that were really looked at, and the main photo has to be one of them:
 -- if it is not, it changed while somebody was comparing, nothing is written, and the comparison is
 -- made again. Without ids (a console that does not send them) it is the photos that were there when
