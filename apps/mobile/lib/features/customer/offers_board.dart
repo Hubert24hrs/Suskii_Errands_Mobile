@@ -11,6 +11,7 @@ import '../../app/feature_switches.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../shared/verified_badge.dart';
 
 /// Live offers board for one request: realtime offer stream, TTL countdowns
 /// rendered against server time, accept/decline/counter with one idempotency
@@ -375,9 +376,13 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                     : l10n.offersEta(offer.etaMinutes!),
                 // Nothing on the server raises the first level yet, so "New"
                 // would stand beside somebody with a hundred jobs.
-                trustLabel: offer.providerTrustLevel == TrustLevel.new_
-                    ? null
-                    : trustLevelLabel(l10n, offer.providerTrustLevel),
+                trustLabel: switch (offer.providerTrustLevel) {
+                  TrustLevel.new_ => null,
+                  // The badge says the same word.
+                  TrustLevel.verified when offer.providerVerified => null,
+                  final level => trustLevelLabel(l10n, level),
+                },
+                badge: offer.providerVerified ? const VerifiedBadge() : null,
                 clockOffset: clock.offset,
                 onAccept: _actionable(offer, pickedThreadId)
                     ? () => _accept(offer)
