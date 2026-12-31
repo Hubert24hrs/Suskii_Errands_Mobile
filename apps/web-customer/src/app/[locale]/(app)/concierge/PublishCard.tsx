@@ -60,6 +60,8 @@ export function PublishCard({
   dict,
   draft,
   errand,
+  posting,
+  onPosting,
   categoryName,
   formHref,
 }: {
@@ -68,6 +70,9 @@ export function PublishCard({
   draft: ConciergeDraft;
   /** The conversation's, not this card's: other words come with another card. */
   errand: PostedErrand;
+  /** A tap of this conversation is on its way, or went through. */
+  posting: boolean;
+  onPosting: (posting: boolean) => void;
   categoryName: string;
   formHref: string;
 }) {
@@ -91,7 +96,6 @@ export function PublishCard({
 
   // Until it is known where the pin is going, a tap would post the errand from the spot before.
   const [pinWaiting, setPinWaiting] = useState(false);
-  const [pending, setPending] = useState(false);
   const [publishedId, setPublishedId] = useState<string | null>(null);
   const [verificationRequired, setVerificationRequired] = useState(false);
   const [pinNeeded, setPinNeeded] = useState(false);
@@ -118,7 +122,7 @@ export function PublishCard({
       router.push(`/${locale}/requests/${publishedId}`);
       return;
     }
-    if (pending) return;
+    if (posting) return;
     const input = point && conciergeRequestInput(draft, point);
     if (draft.requestId === undefined && input === undefined) {
       setPinNeeded(true);
@@ -130,7 +134,7 @@ export function PublishCard({
       !written && draft.scheduledAt ? scheduleProblem(draft.scheduledAt, serverNow()) : null;
     setScheduleError(problem && dict.newRequest.scheduleProblems[problem]);
     if (problem) return;
-    setPending(true);
+    onPosting(true);
     setError(null);
     setVerificationRequired(false);
     try {
@@ -143,8 +147,7 @@ export function PublishCard({
     } catch (e) {
       if (isAppError(e, 'ERR_VERIFICATION_REQUIRED')) setVerificationRequired(true);
       else setError(e);
-    } finally {
-      setPending(false);
+      onPosting(false);
     }
   };
 
@@ -182,7 +185,8 @@ export function PublishCard({
       </dl>
 
       {draft.requestId === undefined && publishedId === null ? (
-        <div className="mt-md">
+        // The errand is where the pin was at the tap, so it stays there until the answer has come.
+        <div className="mt-md" inert={posting}>
           <PickupMap
             dict={dict}
             showSearch
@@ -214,7 +218,7 @@ export function PublishCard({
           <button
             type="button"
             data-testid="concierge-publish"
-            disabled={pending || pinMissing || pinWaiting}
+            disabled={(posting && publishedId === null) || pinMissing || pinWaiting}
             onClick={() => void post()}
             className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
           >

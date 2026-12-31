@@ -56,6 +56,7 @@ function mayBeWritten(error: unknown): boolean {
 
 export class PostedErrand {
   private sent: SentErrand | null = null;
+  private tap: Promise<string> | null = null;
 
   constructor(private readonly requests: Requests) {}
 
@@ -66,14 +67,28 @@ export class PostedErrand {
   }
 
   /** Writes it as a draft, and answers its id. */
-  async write(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
-    // Written by an earlier tap, it may have been cancelled on another page.
-    if (this.sent?.id != null && !(await this.active(this.sent.id))) this.forget(this.sent);
-    return this.idOf(await this.written(input, business));
+  write(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
+    return this.oneTap(async () => {
+      // Written by an earlier tap, it may have been cancelled on another page.
+      if (this.sent?.id != null && !(await this.active(this.sent.id))) this.forget(this.sent);
+      return this.idOf(await this.written(input, business));
+    });
   }
 
   /** Posts it, and answers its id. */
-  async post(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
+  post(input: CreateRequestInput, business?: ErrandBusiness): Promise<string> {
+    return this.oneTap(() => this.posted(input, business));
+  }
+
+  /** Pressed again before its button is off, a tap is the one that is on its way. */
+  private oneTap(run: () => Promise<string>): Promise<string> {
+    this.tap ??= run().finally(() => {
+      this.tap = null;
+    });
+    return this.tap;
+  }
+
+  private async posted(input: CreateRequestInput, business: ErrandBusiness | undefined): Promise<string> {
     const errand = await this.written(input, business);
     const id = await this.idOf(errand);
     let posted: JobRequest | undefined;

@@ -202,6 +202,9 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
   // The errand the cards post. When the customer has Ask Suskii correct it, that
   // comes with a new card, which must not leave behind what the last one wrote.
   const [errand] = useState(() => new PostedErrand(requestRepository));
+  // One tap at a time, and none once it is posted, while its page opens: Ask Suskii may bring the
+  // next card meanwhile.
+  const [posting, setPosting] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   // How many persisted messages existed before the in-flight turn started.
   const streamBaseRef = useRef(0);
@@ -355,6 +358,8 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
                   message={message}
                   draft={message.structuredDraft ?? latestDraft}
                   errand={errand}
+                  posting={posting}
+                  onPosting={setPosting}
                   categories={categories}
                   emergencyNumbers={emergencyNumbers}
                 />
@@ -444,6 +449,8 @@ function ActionCards({
   message,
   draft,
   errand,
+  posting,
+  onPosting,
   categories,
   emergencyNumbers,
 }: {
@@ -452,6 +459,8 @@ function ActionCards({
   message: ConciergeMessage;
   draft: ConciergeDraft | undefined;
   errand: PostedErrand;
+  posting: boolean;
+  onPosting: (posting: boolean) => void;
   categories: ServiceCategory[];
   emergencyNumbers: { labelKey: string; number: string }[];
 }) {
@@ -468,6 +477,8 @@ function ActionCards({
           dict={dict}
           draft={draft}
           errand={errand}
+          posting={posting}
+          onPosting={onPosting}
           formHref={formHrefFor(locale, draft)}
           categoryName={
             draft.isCustomCategory

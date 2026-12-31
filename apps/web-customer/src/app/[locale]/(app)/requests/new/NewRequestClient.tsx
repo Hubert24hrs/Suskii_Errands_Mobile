@@ -514,7 +514,10 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
         </div>
       ) : null}
 
+      {/* A tap sends what is here, so nothing here changes until its answer has come. */}
       <form
+        id="new-request"
+        inert={busy}
         className="mt-xxl flex flex-col gap-xl"
         onSubmit={(e) => {
           e.preventDefault();
@@ -1014,7 +1017,9 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             <p className="text-body-small text-error dark:text-error-dark">{dict.newRequest.photosFix}</p>
           ) : null}
         </div>
+      </form>
 
+      <div className="mt-xl flex flex-col gap-xl">
         {amountsNote ? (
           <div
             role={amountsFailed ? 'alert' : 'status'}
@@ -1075,6 +1080,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             </button>
             <button
               type="submit"
+              form="new-request"
               disabled={!canSubmit || busy}
               className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
             >
@@ -1082,7 +1088,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             </button>
           </div>
         )}
-      </form>
+      </div>
     </div>
   );
 }

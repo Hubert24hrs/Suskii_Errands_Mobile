@@ -383,15 +383,29 @@ test('an errand that is replaced is cancelled for that reason, unless it went an
   }
 });
 
-test('two taps at the same moment are one errand', async () => {
-  for (const wrong of [{}, { create: 'lost' }, { create: 'unheard' }, { publish: 'unheard' }]) {
-    const server = new Server();
-    const errand = new PostedErrand(server);
-    server.wrong = wrong;
-    const taps = await Promise.allSettled([1, 2].map(() => errand.post(SHOWN.input, business)));
-    const id = taps.find(({ value }) => value)?.value;
-    assertOnlyThat({ server, shown: FOR_BUSINESS, id }, JSON.stringify(taps));
+test('pressed twice in one moment it is one tap, and it ends as one', async () => {
+  for (const button of ['write', 'post']) {
+    for (const wrong of [{}, { create: 'lost' }, { create: 'unheard' }, { publish: 'unheard' }]) {
+      const server = new Server();
+      const errand = new PostedErrand(server);
+      Object.assign(server, { wrong: { ...wrong } });
+      const [first, second] = await Promise.allSettled([1, 2].map(() => errand[button](SHOWN.input, business)));
+      assert.deepEqual(first, second);
+      assert.equal(server.calls.filter((call) => call === 'create').length, 1);
+      const id = first.value ?? (await errand[button](SHOWN.input, business));
+      assertOnlyThat({ server, shown: FOR_BUSINESS, button, id }, JSON.stringify([button, wrong]));
+    }
   }
+});
+
+// The pages keep other presses away while a tap is on its way. Should one come through, it may not post
+// or cancel anything next to it.
+test('another errand asked for while a tap is on its way changes nothing about that one', async () => {
+  const server = new Server();
+  const errand = new PostedErrand(server);
+  const ids = await Promise.all([errand.post(SHOWN.input), errand.post(MOVED.input), errand.write(REWORDED.input)]);
+  assert.deepEqual(ids, ['errand-1', 'errand-1', 'errand-1']);
+  assertOnlyThat({ server, shown: SHOWN, id: 'errand-1' });
 });
 
 test('cancelled on another page: the tap says so, and the next one writes it again', async () => {
@@ -515,12 +529,35 @@ const PAGE_HOLDS = {
   'requests/new/NewRequestClient.tsx': 1,
 };
 
+const pageSource = (file) =>
+  readFileSync(new URL(`../src/app/[locale]/(app)/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+
 test('the pages write an errand in no other way, and hold one for as long as they are open', () => {
   for (const [file, held] of Object.entries(PAGE_HOLDS)) {
-    const page = readFileSync(new URL(`../src/app/[locale]/(app)/${file}`, import.meta.url), 'utf8');
+    const page = pageSource(file);
     assert.equal(page.split('useState(() => new PostedErrand(requestRepository))').length - 1, held, file);
     assert.doesNotMatch(page, /\.(createRequest|setRequestBusinessDetails)\(/, file);
   }
+});
+
+// The next card may come while the last one's tap is on its way, and that tap would then end after the
+// newer one: the page went to the older errand, or both were posted.
+test('while a tap of the conversation is on its way, no card has a button that works', () => {
+  assert.match(pageSource('concierge/ConciergeClient.tsx'), /const \[posting, setPosting\] = useState\(false\);/);
+  const card = pageSource('concierge/PublishCard.tsx');
+  assert.match(card, /if \(posting\) return;/);
+  assert.match(card, /disabled=\{\(posting && publishedId === null\) \|\| /);
+  assert.match(card, /onPosting\(true\);[^]*await errand\.post\([^]*catch \(e\) \{[^]*onPosting\(false\);/);
+});
+
+test('while a tap is on its way nothing it sent can be changed on the screen', () => {
+  assert.match(pageSource('concierge/PublishCard.tsx'), /<div [^>]*inert=\{posting\}>\s*<PickupMap\b/);
+  const page = pageSource('requests/new/NewRequestClient.tsx');
+  const [form] = page.match(/<form\b[^]*<\/form>/);
+  assert.match(form, /^<form\s+id="new-request"\s+inert=\{busy\}/);
+  assert.doesNotMatch(page.replace(form, ''), /<(PickupMap|MoneyField|input|textarea|select)\b/, 'a field outside the form');
+  // Outside, a screen reader still finds the buttons and what the page says.
+  assert.match(page.replace(form, ''), /type="submit"\s+form="new-request"/);
 });
 
 test('an errand that is personal again is sent with no business, not without a word about it', async () => {
