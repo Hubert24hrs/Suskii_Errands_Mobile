@@ -289,6 +289,31 @@ void main() {
     }
   });
 
+  // Shipped off: the published texts have to name the two answers first.
+  testWidgets('the name and the birth date on an ID are asked for only while '
+      'the server says so', (tester) async {
+    Future<bool?> asked({
+      bool switched = false,
+      List<Override> overrides = const <Override>[],
+    }) async {
+      final app = await signedIn(tester, overrides: overrides);
+      app.behavior.idDetailsAsked = switched;
+      app.container.invalidate(bootstrapProvider);
+      await settle(tester);
+      final on = app.container.read(bootstrapProvider).value?.idDetailsOn;
+      await app.dispose(tester);
+      return on;
+    }
+
+    expect(await asked(), isFalse);
+    expect(await asked(switched: true), isTrue);
+    // A backend that has never heard of it.
+    expect(
+      await asked(overrides: [_switches(const <String, bool>{})]),
+      isFalse,
+    );
+  });
+
   group('voice Ask Suskii belongs to the demo build alone', () {
     testWidgets('the demo build offers it', (tester) async {
       final app = await signedIn(tester);
