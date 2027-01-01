@@ -441,8 +441,9 @@ export class MockProviderKycRepository extends MockRepo {
     await this.idempotent('submit_kyc_for_review', idempotencyKey, '', () => {
       const profile = this.profile();
       const answered: readonly KycStepStatus[] = ['in_progress', 'in_review', 'verified'];
-      if (profile.steps.some((step) => step.required && !answered.includes(step.status))) {
-        throw new AppError(ErrorCodes.kycIncomplete);
+      const missing = profile.steps.filter((step) => step.required && !answered.includes(step.status));
+      if (missing.length > 0) {
+        throw new AppError(ErrorCodes.kycIncomplete, { details: missing.map(({ kind }) => kind).join(',') });
       }
       this.db.kycProfiles[profile.userId] = { ...profile, submittedForReviewAt: this.now() };
       this.refreshStanding();

@@ -42,13 +42,13 @@ export function ProviderVerifyReminder({ locale, dict }: { locale: Locale; dict:
   const user = bootstrap.data?.user;
   const status = user?.providerStatus ?? (user?.providerVerification === 'unverified' ? 'not_registered' : undefined);
   const begun = status === 'pending_verification' || status === 'rejected';
-  const id = useIdGlance(bootstrap.data?.countryPack, begun);
+  const { id, reading } = useIdGlance(bootstrap.data?.countryPack, begun);
   const words = wordsFor(dict, id);
   // Whoever chose the provider's side at sign up is asked to begin. Whoever has begun an ID is told what
   // is missing, whatever they chose then. Nobody is asked for anything while staff have it all.
   const asked = user?.signupRole === 'provider' && (status === 'not_registered' || begun);
   const allThere = id?.stage === 'waiting' || id?.stage === 'verified';
-  if (words === undefined && (!asked || allThere)) return null;
+  if (reading || (words === undefined && (!asked || allThere))) return null;
   const t = dict.provider.kyc;
   const href = status === 'not_registered' ? `/${locale}/provider/onboarding` : `/${locale}/provider/verification`;
   return (

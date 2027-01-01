@@ -242,7 +242,7 @@ export function IdForm({
                     data-testid="id-kind"
                     value={asked.kind ?? ''}
                     onChange={(e) => begin(now, e.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} text-ellipsis`}
                   >
                     <option value="" disabled>
                       {t.idKindHint}
@@ -529,7 +529,7 @@ function BirthDate({
       </span>
       <span className={mutedText}>{t.idAsPrinted}</span>
       <div className="flex flex-wrap gap-sm">
-        {part(t.idBirthDay, digits('day', 2), 'w-20')}
+        {part(t.idBirthDay, digits('day', 2), 'w-16')}
         {part(
           t.idBirthMonth,
           <select
@@ -545,9 +545,9 @@ function BirthDate({
               </option>
             ))}
           </select>,
-          'min-w-40 flex-1',
+          'min-w-32 flex-1',
         )}
-        {part(t.idBirthYear, digits('year', 4), 'w-28')}
+        {part(t.idBirthYear, digits('year', 4), 'w-20')}
       </div>
       <Problem id={`${id}-problem`} text={problem} />
     </div>

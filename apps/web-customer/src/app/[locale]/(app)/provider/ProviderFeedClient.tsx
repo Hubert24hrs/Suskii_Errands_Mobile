@@ -246,7 +246,7 @@ function StandingCard({
 }) {
   const t = dict.provider;
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
-  const id = useIdGlance(bootstrap.data?.countryPack, true);
+  const { id } = useIdGlance(bootstrap.data?.countryPack, true);
   const stage = id?.stage === 'verified' ? undefined : id?.stage;
   const begun = id !== undefined && stage !== undefined && stage !== 'notStarted';
   const action = stage !== undefined ? idActionLabel(dict, stage) : status === 'in_review' ? undefined : t.nav.verification;

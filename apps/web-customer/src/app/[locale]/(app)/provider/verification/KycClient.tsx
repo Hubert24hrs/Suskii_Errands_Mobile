@@ -6,7 +6,7 @@
 // apps/mobile/lib/features/provider/provider_kyc_page.dart.
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
@@ -22,7 +22,7 @@ import { ID_STEPS, idState, lastSentAt, nextToSend, type IdState } from '@/lib/i
 import { cleanIdNumber, idKindWords, idNumberFits, offeredIdTypes } from '@/lib/idTypes';
 import { idActionLabel, idStageBody, idStageLabel, idStageTone } from '@/lib/idWords';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
-import { SentIdentity, type IdOutcome } from '@/lib/sentIdentity';
+import { SentIdentity, type IdOnItsWay, type IdOutcome } from '@/lib/sentIdentity';
 import { within } from '@/lib/within';
 import type {
   KycStep,
@@ -209,12 +209,15 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
     return outcome;
   }
 
+  // The heading says the same as the ID while it is the ID that everything waits for.
+  const stage = !verified && (next === undefined || next === 'government_id') ? id?.stage : undefined;
+
   return (
     <ProviderPage locale={locale} dict={dict}>
       <div className="flex flex-wrap items-center justify-between gap-md">
         <h1 className={pageTitle}>{t.title}</h1>
-        {data === undefined ? null : id !== undefined && (next === undefined || next === 'government_id') && !verified ? (
-          <StatusChip label={idStageLabel(dict, id.stage)} tone={idStageTone(id.stage)} />
+        {data === undefined ? null : stage !== undefined ? (
+          <StatusChip label={idStageLabel(dict, stage)} tone={idStageTone(stage)} />
         ) : (
           <StatusChip label={t.overall[data.overallStatus]} tone={tone(data.overallStatus)} />
         )}
@@ -244,57 +247,21 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
                 if (place !== data.steps.findIndex((s) => ID_STEPS.includes(s.kind))) return null;
                 const form = open?.kind === 'government_id' ? open.id : undefined;
                 return (
-                  <li key="id" className={`${card} flex flex-col gap-md`} data-testid="kyc-id">
-                    <div className="flex flex-wrap items-center justify-between gap-sm">
-                      <h2 className={sectionTitle}>{t.id.idTitle}</h2>
-                      {form !== undefined ? (
-                        // What is on its way goes on. The page then says how far it is.
-                        <button type="button" data-testid="kyc-id-close" onClick={() => setOpen(undefined)} className={btnSecondary}>
-                          {dict.common.close}
-                        </button>
-                      ) : (
-                        <StatusChip label={idStageLabel(dict, id.stage)} tone={idStageTone(id.stage)} />
-                      )}
-                    </div>
-                    {form !== undefined ? (
-                      bootstrap.isPending ? (
-                        <StateBlock variant="loading" />
-                      ) : (
-                        <IdForm
-                          id={form}
-                          locale={locale}
-                          dict={dict}
-                          start={bootstrap.data}
-                          trip={trip}
-                          send={sendId}
-                          onLost={() => sent.sayLost()}
-                        />
-                      )
+                  <IdCard key="id" id={id} dict={dict} trip={trip} lost={lost} checked={checked} onClose={() => setOpen(undefined)}>
+                    {form === undefined ? null : bootstrap.isPending ? (
+                      <StateBlock variant="loading" />
                     ) : (
-                      <p
-                        role="status"
-                        data-testid="kyc-id-body"
-                        aria-busy={trip !== null}
-                        className={`whitespace-pre-line text-body-medium ${
-                          trip === null && idStageTone(id.stage) === 'error'
-                            ? 'text-error dark:text-error-dark'
-                            : 'text-ink-primary dark:text-ink-dark-primary'
-                        }`}
-                      >
-                        {trip === 'uploading'
-                          ? t.id.idUploading
-                          : trip === 'sending'
-                            ? t.id.idSending
-                            : idStageBody(dict, id)}
-                      </p>
+                      <IdForm
+                        id={form}
+                        locale={locale}
+                        dict={dict}
+                        start={bootstrap.data}
+                        trip={trip}
+                        send={sendId}
+                        onLost={() => sent.sayLost()}
+                      />
                     )}
-                    {checked ? (
-                      <p role="status" data-testid="kyc-id-checked" className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-                        {t.id.idCheckedMeanwhile}
-                      </p>
-                    ) : null}
-                    {lost ? <Notice text={t.id.idNotSent} tone="error" /> : null}
-                  </li>
+                  </IdCard>
                 );
               }
               return (
@@ -376,6 +343,72 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
         </Link>
       ) : null}
     </ProviderPage>
+  );
+}
+
+/** The ID as one thing: how far it is, and in one sentence what is missing, what happens next, or why it
+ * was refused. While its form is open, that stands there instead. */
+function IdCard({
+  id,
+  dict,
+  trip,
+  lost,
+  checked,
+  onClose,
+  children: form,
+}: {
+  id: IdState;
+  dict: Dictionary;
+  trip: IdOnItsWay['trip'];
+  lost: boolean;
+  checked: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const t = dict.provider.kyc.id;
+  // Once the form is gone, whoever reads by ear or goes by the keyboard is at what stands there now.
+  const body = useRef<HTMLParagraphElement>(null);
+  const open = form !== null;
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) body.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+
+  const refused = trip === null && idStageTone(id.stage) === 'error';
+  return (
+    <li className={`${card} flex flex-col gap-md`} data-testid="kyc-id">
+      <div className="flex flex-wrap items-center justify-between gap-sm">
+        <h2 className={sectionTitle}>{t.idTitle}</h2>
+        {open ? (
+          // What is on its way goes on. The page then says how far it is.
+          <button type="button" data-testid="kyc-id-close" onClick={onClose} className={btnSecondary}>
+            {dict.common.close}
+          </button>
+        ) : (
+          <StatusChip label={idStageLabel(dict, id.stage)} tone={idStageTone(id.stage)} />
+        )}
+      </div>
+      {form ?? (
+        <p
+          ref={body}
+          tabIndex={-1}
+          role="status"
+          data-testid="kyc-id-body"
+          className={`whitespace-pre-line text-body-medium outline-none ${
+            refused ? 'text-error dark:text-error-dark' : 'text-ink-primary dark:text-ink-dark-primary'
+          }`}
+        >
+          {trip === 'uploading' ? t.idUploading : trip === 'sending' ? t.idSending : idStageBody(dict, id)}
+        </p>
+      )}
+      {checked ? (
+        <p role="status" data-testid="kyc-id-checked" className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+          {t.idCheckedMeanwhile}
+        </p>
+      ) : null}
+      {lost ? <Notice text={t.idNotSent} tone="error" /> : null}
+    </li>
   );
 }
 
