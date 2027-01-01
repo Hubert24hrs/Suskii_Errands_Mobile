@@ -52,6 +52,14 @@ export function DecidedTab({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const keys = useRef<Record<string, string>>({});
+  /** The one that is asked about now: an answer can come after the dialog was closed. */
+  const current = useRef<DecidedStep | null>(null);
+
+  const ask = (step: DecidedStep | null) => {
+    current.current = step;
+    setError(undefined);
+    setAsked(step);
+  };
 
   const name = (step: DecidedStep) => step.personName ?? dict.common.noName;
 
@@ -64,15 +72,17 @@ export function DecidedTab({
       verificationRepository.takeBack(step.stepId, step.reviewedAt, reason, key),
     );
     setBusy(false);
+    const open = current.current === step;
+    if (!result.ok && open && !isAppError(result.error, 'ERR_DECIDED_AGAIN')) {
+      setError(refusalText(result.error));
+      return;
+    }
+    if (open) ask(null);
     if (result.ok) {
       delete keys.current[press];
-      setAsked(null);
       onTakenBack({ ok: true, text: words.takeBack.done.replace('{name}', () => name(step)) });
-    } else if (isAppError(result.error, 'ERR_DECIDED_AGAIN')) {
-      setAsked(null);
-      onTakenBack({ ok: false, text: `${name(step)}: ${refusalText(result.error)}` });
     } else {
-      setError(refusalText(result.error));
+      onTakenBack({ ok: false, text: `${name(step)}: ${refusalText(result.error)}` });
     }
   };
 
@@ -120,11 +130,7 @@ export function DecidedTab({
             {canTakeBack ? (
               <button
                 type="button"
-                onClick={() => {
-                  setError(undefined);
-                  if (ofId) onOpenId(step, true);
-                  else setAsked(step);
-                }}
+                onClick={() => (ofId ? onOpenId(step, true) : ask(step))}
                 className={secondaryButton}
               >
                 {words.takeBack.cta}
@@ -163,7 +169,7 @@ export function DecidedTab({
         onConfirm={(reason) => {
           if (asked) void takeBack(asked, reason);
         }}
-        onClose={() => setAsked(null)}
+        onClose={() => ask(null)}
         effects={() => <TakeBackEffects standing={words.takeBack.otherStep} />}
       />
       {codePrompt}
