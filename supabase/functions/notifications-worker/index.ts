@@ -42,6 +42,8 @@ if (resendKey) {
     "email",
     new ResendSender({
       apiKey: resendKey,
+      // The project's reference. `SUSKII_ENV` would not do: more than one of our systems may say production.
+      system: new URL(Deno.env.get("SUPABASE_URL")!).hostname.split(".")[0],
       async address(userId) {
         const { data, error } = await admin.rpc("dispatch_mail_address", { p_user_id: userId });
         if (error) throw new Error(error.message);

@@ -6,6 +6,8 @@ import type { DeliveryResult, NotificationMessage, NotificationSender, PushTarge
 
 export interface ResendSenderOptions {
   apiKey: string;
+  /** Which of our systems this is. Two of them may share one Resend account, and each counts its notices from 1. */
+  system: string;
   /** `dispatch_mail_address`: where it goes, or why it does not go. */
   address(userId: string): Promise<{ address: string | null; reason: string | null }>;
   fetch?: typeof fetch;
@@ -24,14 +26,15 @@ interface Mail {
 
 /**
  * What each email says. Whoever else reads the mailbox learns that the person asked to work with Suskii,
- * and nothing more: no name, no kind of ID, no number, no reason.
+ * and nothing more: no name, no kind of ID, no number, no reason. Nor does a text say what somebody may do
+ * now: an approval also goes to people who are suspended, or who have not filled in the provider form yet.
  */
 export const MAILS: Readonly<Record<string, Mail>> = {
   id_approved: {
     subject: "Your ID is approved",
-    text: ["We checked your ID and approved it. You can now send offers for errands near you."],
-    link: { label: "Open Suskii", url: `${SITE}/provider` },
-    after: "With the Suskii app on your Android phone, the phone rings when there is a new errand near you.",
+    text: ["We checked your ID and approved it."],
+    link: { label: "Open Suskii to go on", url: `${SITE}/provider` },
+    after: "Suskii is also an app for Android phones, with alerts for new errands.",
   },
   id_refused: {
     subject: "Please send your ID again",
@@ -45,6 +48,10 @@ export const MAILS: Readonly<Record<string, Mail>> = {
 const FOOT =
   `You get this email because you asked to work with Suskii. We never ask for your password or your ID number by email. Questions: ${SUPPORT}`;
 
+// The two refusals that pass by themselves. Every other one comes back the same a minute later, also that the
+// emails of the day or the month are used up.
+const PASSING = new Set(["rate_limit_exceeded", "concurrent_idempotent_requests"]);
+
 export class ResendSender implements NotificationSender {
   readonly name = "resend";
   readonly channel = "email" as const;
@@ -56,7 +63,7 @@ export class ResendSender implements NotificationSender {
 
   async send(message: NotificationMessage, _targets: PushTarget[], signal: AbortSignal): Promise<DeliveryResult> {
     const skip = (reason: string): DeliveryResult => ({ ok: false, skipped: true, provider: this.name, reason });
-    // Both apps store email as on beside other switches, so the channel alone means nothing.
+    // Before 1.6.1 both apps stored email as on with any other switch, so the channel alone means nothing.
     const mail = Object.hasOwn(MAILS, message.mail ?? "") ? MAILS[message.mail!] : undefined;
     if (!mail) return skip("no_mail_for_this_notice");
     const { address, reason } = await this.options.address(message.userId);
@@ -69,7 +76,7 @@ export class ResendSender implements NotificationSender {
         "content-type": "application/json",
         "user-agent": "notifications-worker/1.0",
         // An answer that got lost is asked for again, and the person still gets one email.
-        "idempotency-key": `notification-${message.notificationId}`,
+        "idempotency-key": `${this.options.system}-notification-${message.notificationId}`,
       },
       body: JSON.stringify({
         from: FROM,
@@ -83,9 +90,9 @@ export class ResendSender implements NotificationSender {
     });
     if (response.ok) return { ok: true, provider: this.name };
     const error = await errorName(response);
-    // Sent before, with words that have changed since. It is in their mailbox.
-    if (error === "invalid_idempotent_request") return { ok: true, provider: this.name };
-    return { ok: false, provider: this.name, reason: `resend_${error || response.status}` };
+    // A 409 is a refusal like any other: that the key was used before does not prove that this email went out.
+    const final = response.status >= 400 && response.status < 500 && !PASSING.has(error);
+    return { ok: false, final, provider: this.name, reason: `resend_${error || response.status}` };
   }
 }
 

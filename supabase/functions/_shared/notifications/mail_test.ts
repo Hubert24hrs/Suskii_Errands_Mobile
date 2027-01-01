@@ -16,9 +16,10 @@ const message = (extra: Partial<NotificationMessage> = {}): NotificationMessage 
 });
 
 function sender(
-  answer: () => Response | Promise<Response>,
+  answer: (init: RequestInit) => Response | Promise<Response>,
   address: string | null = "ada@example.com",
   reason: string | null = null,
+  system = "project-a",
 ) {
   const requests: { url: string; init: RequestInit }[] = [];
   const asked: string[] = [];
@@ -27,13 +28,14 @@ function sender(
     asked,
     sender: new ResendSender({
       apiKey: "made-up",
+      system,
       address: (userId) => {
         asked.push(userId);
         return Promise.resolve({ address, reason });
       },
       fetch: ((url: string, init: RequestInit) => {
         requests.push({ url, init });
-        return Promise.resolve(answer());
+        return Promise.resolve(answer(init));
       }) as unknown as typeof fetch,
     }),
   };
@@ -54,25 +56,51 @@ Deno.test("an ID that was refused: one email, to the confirmed address, with a w
   assertEquals(headers.get("authorization"), "Bearer made-up");
   // Without one Resend refuses the request, and with one a lost answer does not become a second email.
   assert(headers.get("user-agent"));
-  assertEquals(headers.get("idempotency-key"), "notification-42");
+  assertEquals(headers.get("idempotency-key"), "project-a-notification-42");
   const body = JSON.parse(String(init.body));
   assertEquals(body.to, ["ada@example.com"]);
   assertEquals(body.from, "Suskii <no-reply@suskiierrand.com>");
   assertEquals(body.reply_to, "support@suskiierrand.com");
   assertEquals(body.subject, "Please send your ID again");
-  for (const part of [body.text, body.html]) {
-    assert(part.includes("https://app.suskiierrand.com/en/provider/verification"), part);
-    assert(part.includes("could not approve it"), part);
+  for (const part of [body.text, body.html]) assert(part.includes("could not approve it"), part);
+});
+
+Deno.test("notice 42 of one of our systems is not notice 42 of another", async () => {
+  const keys = new Set<string | null>();
+  for (const system of ["project-a", "project-b"]) {
+    const s = sender(ok, "ada@example.com", null, system);
+    await s.sender.send(message(), [], signal());
+    keys.add(new Headers(s.requests[0].init.headers).get("idempotency-key"));
+  }
+  assertEquals(keys.size, 2);
+});
+
+Deno.test("each email leads to one page, and to the right one", async () => {
+  const pages = {
+    id_approved: "https://app.suskiierrand.com/en/provider",
+    id_refused: "https://app.suskiierrand.com/en/provider/verification",
+  };
+  assertEquals(Object.keys(MAILS).sort(), Object.keys(pages).sort());
+  for (const [mail, page] of Object.entries(pages)) {
+    const s = sender(ok);
+    await s.sender.send(message({ mail }), [], signal());
+    const body = JSON.parse(String(s.requests[0].init.body));
+    assertEquals([...body.html.matchAll(/href="([^"]*)"/g)].map((m: RegExpMatchArray) => m[1]), [page]);
+    assertEquals(body.text.match(/https?:\/\/\S+/g), [page]);
   }
 });
 
-Deno.test("an ID that was approved says what comes next", async () => {
+// It also goes to somebody who is suspended, has asked for their account to be deleted, or has not filled in
+// the provider form yet.
+Deno.test("an ID that was approved: no word about what the person may do now", async () => {
   const s = sender(ok);
   await s.sender.send(message({ mail: "id_approved", titleKey: "notifKycApprovedTitle" }), [], signal());
   const body = JSON.parse(String(s.requests[0].init.body));
   assertEquals(body.subject, "Your ID is approved");
-  assert(body.text.includes("You can now send offers for errands near you."));
-  assert(body.html.includes('<a href="https://app.suskiierrand.com/en/provider">Open Suskii</a>'));
+  assert(body.text.startsWith("We checked your ID and approved it.\n\nOpen Suskii to go on: https://"), body.text);
+  for (const promise of [/you can/i, /\boffers?\b/i, /near you/i, /\brings?\b/i, /\bearn/i]) {
+    assert(!promise.test(body.text), `${promise}: ${body.text}`);
+  }
 });
 
 Deno.test("no email names the person, the ID, the step or the reason", async () => {
@@ -117,34 +145,50 @@ Deno.test("no confirmed address, or enough for today: nothing is sent, and nothi
   }
 });
 
-Deno.test("what Resend refuses is a failure with its name, which fits `reason_key`", async () => {
+Deno.test("a refusal that would stay is final, and its name fits `reason_key`", async () => {
   for (
     const [answer, reason] of [
       [refused(429, "daily_quota_exceeded"), "resend_daily_quota_exceeded"],
-      [refused(401, "validation_error"), "resend_validation_error"],
+      [refused(429, "monthly_quota_exceeded"), "resend_monthly_quota_exceeded"],
+      [refused(401, "restricted_api_key"), "resend_restricted_api_key"],
+      [refused(403, "invalid_api_key"), "resend_invalid_api_key"],
+      [refused(422, "validation_error"), "resend_validation_error"],
+      [refused(404), "resend_404"],
+      // The key was used before, for another text or another address. That is no proof that this one went out.
+      [refused(409, "invalid_idempotent_request"), "resend_invalid_idempotent_request"],
+    ] as const
+  ) {
+    const result = await sender(answer).sender.send(message(), [], signal());
+    assertEquals(result, { ok: false, final: true, provider: "resend", reason });
+    assert(/^[a-z0-9_]{3,60}$/.test(reason));
+  }
+});
+
+Deno.test("one that passes by itself, and a fault of Resend's, is tried again", async () => {
+  for (
+    const [answer, reason] of [
+      [refused(429, "rate_limit_exceeded"), "resend_rate_limit_exceeded"],
+      // The first try is still being answered.
+      [refused(409, "concurrent_idempotent_requests"), "resend_concurrent_idempotent_requests"],
       [refused(503), "resend_503"],
       [refused(500, "Weird Näme; DROP"), "resend_weirdnmedrop"],
       [refused(500, "x".repeat(200)), `resend_${"x".repeat(40)}`],
     ] as const
   ) {
     const result = await sender(answer).sender.send(message(), [], signal());
-    assertEquals(result, { ok: false, provider: "resend", reason });
+    assertEquals(result, { ok: false, final: false, provider: "resend", reason });
     assert(/^[a-z0-9_]{3,60}$/.test(reason));
   }
-});
-
-Deno.test("an email that went out before is not a failure, one that is going out is tried again", async () => {
-  assertEquals(
-    (await sender(refused(409, "invalid_idempotent_request")).sender.send(message(), [], signal())).ok,
-    true,
-  );
-  assertEquals(
-    (await sender(refused(409, "concurrent_idempotent_requests")).sender.send(message(), [], signal())).ok,
-    false,
-  );
 });
 
 Deno.test("a line that breaks is the worker's to count", async () => {
   const s = sender(() => Promise.reject(new TypeError("socket hang up")));
   await assertRejects(() => s.sender.send(message(), [], signal()), TypeError);
+});
+
+Deno.test("an answer that never comes is not waited for longer than the worker says", async () => {
+  const s = sender((init) =>
+    new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason)))
+  );
+  await assertRejects(() => s.sender.send(message(), [], AbortSignal.timeout(50)), DOMException);
 });
