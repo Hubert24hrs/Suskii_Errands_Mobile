@@ -23,9 +23,11 @@ that channel as on beside other switches, so the channel alone must never send a
 1. **One email for each decision about an ID.** "Approved" goes out with the step that completes the
    standing, not with each step. "Refused" goes out with the first refusal, and again only when something was
    sent anew and refused.
-2. **Only to somebody whose phone does not tell them:** no phone that takes alerts, or alerts switched off.
-3. **`private.notify` decides it** and names the email on the event (`mail`), as it decides everything else
-   about a notice. The worker sends an email only for a notice that names one. Nothing else goes out by email.
+2. **`private.notify` names the email on the event** (`mail`). The worker sends an email only for a notice
+   that names one. Nothing else goes out by email.
+3. **Only when no alert went out to a phone.** The worker tries the alert first and knows the answer: no phone,
+   alerts switched off, an app that was deleted, or Google out of order. It is the one thing about a notice
+   that the worker decides, because nobody else can know it.
 4. **The email says nothing about the person:** no name, no kind of ID, no number, no reason. It says what
    was decided and links to the page that says the rest.
 5. **The address is read at the moment of sending**, only if it was confirmed, and is written down nowhere.
@@ -36,7 +38,8 @@ that channel as on beside other switches, so the channel alone must never send a
 
 ## Consequences
 
-- Somebody with the app and with alerts on still gets the alert and no email.
+- Somebody with the app and with alerts on still gets the alert and no email. Whether the phone may show it
+  (Android asks) the server cannot see; the inbox in the app has it either way.
 - The key is one of Resend's that can only send, for our domain. It belongs to the function alone.
 - A notice older than `notifications.push_max_age_minutes` (two hours) is dropped as before, email included:
   after a long outage the person finds the answer on the website.
@@ -47,5 +50,7 @@ that channel as on beside other switches, so the channel alone must never send a
 
 - **An email for everybody, with or without the app.** Twice the same news, and the day's number would be
   used up sooner.
+- **Looking for a phone when the decision is made.** The address of an app that was deleted still stands there
+  until the first alert fails.
 - **An email for each step.** An ID is a number and a photo; two emails a minute apart about one card confuse.
 - **Putting the reason into the email.** It would tell whoever reads the mailbox something about the ID.

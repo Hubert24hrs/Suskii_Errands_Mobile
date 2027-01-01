@@ -2,9 +2,9 @@
 -- decided only when they opened the website again. They get an email now, one for each decision
 -- (OD-109, ADR-0079).
 --
---   * `private.notify` decides it, as it decides everything about a notice. The event then carries `mail`,
---     the name of the text, and the channel `email`. No other notice carries `mail`, so the worker sends
---     nothing else by email, also not to people whose older settings have that channel on.
+--   * `private.notify` names the text on the event (`mail`) and adds the channel `email`. No other notice
+--     carries `mail`, so the worker sends nothing else by email, also not to people whose older settings
+--     have that channel on. It sends the email only when no alert went out to a phone, which only it knows.
 --   * An ID is decided in steps, its number and its photo. "Approved" goes out once, with the step that
 --     completes the standing. "Refused" goes out with the first refusal, and again only when something
 --     was sent anew and refused.
@@ -20,7 +20,7 @@ CREATE INDEX notification_deliveries_mailed ON public.notification_deliveries (a
   WHERE channel = 'email' AND status = 'sent';
 
 -- The name of the text for this notice, or nothing.
-CREATE FUNCTION private.id_decision_mail(p_user uuid, p_title_key text, p_params jsonb, p_channels text[])
+CREATE FUNCTION private.id_decision_mail(p_user uuid, p_title_key text, p_params jsonb)
 RETURNS text
 LANGUAGE plpgsql STABLE
 SET search_path = ''
@@ -32,11 +32,6 @@ DECLARE
 BEGIN
   IF p_title_key IS NULL OR p_title_key NOT IN ('notifKycApprovedTitle', 'notifKycRejectedTitle')
      OR NOT coalesce(private.remote_config_json('mail.id_decisions') = 'true'::jsonb, false) THEN
-    RETURN NULL;
-  END IF;
-  -- Their phone tells them.
-  IF 'push' = ANY (p_channels)
-     AND EXISTS (SELECT 1 FROM public.dispatch_push_targets_for_kind(p_user, 'system')) THEN
     RETURN NULL;
   END IF;
 
@@ -55,7 +50,7 @@ BEGIN
                                  AND s.kind = ANY (v_steps) AND s.kind::text <> v_kind)
               THEN 'id_refused' END;
 END $$;
-REVOKE ALL ON FUNCTION private.id_decision_mail(uuid, text, jsonb, text[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.id_decision_mail(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
 
 -- Replaced whole for `mail`. Otherwise the 20261219160000 definition.
 CREATE OR REPLACE FUNCTION private.notify(
@@ -86,7 +81,7 @@ BEGIN
   RETURNING id INTO v_id;
 
   v_channels := private.notification_channels(p_user, p_kind);
-  v_mail := private.id_decision_mail(p_user, p_title_key, p_params, v_channels);
+  v_mail := private.id_decision_mail(p_user, p_title_key, p_params);
   IF v_mail IS NOT NULL AND NOT 'email' = ANY (v_channels) THEN
     v_channels := v_channels || 'email'::text;
   END IF;

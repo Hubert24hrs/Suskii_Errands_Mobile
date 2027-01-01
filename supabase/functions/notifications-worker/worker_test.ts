@@ -163,6 +163,40 @@ Deno.test("the email a notice names reaches the sender, and a notice without one
   ]);
 });
 
+Deno.test("the email goes out only when no alert did", async () => {
+  const email: NotificationSender = {
+    name: "resend",
+    channel: "email",
+    send: () => Promise.resolve({ ok: true, provider: "resend" }),
+  };
+  const withPush = (answer: { ok: boolean; reason?: string }) => {
+    const s = senders();
+    s.set("push", { name: "fcm", channel: "push", send: () => Promise.resolve({ provider: "fcm", ...answer }) });
+    return s.set("email", email);
+  };
+  for (
+    const [push, expected] of [
+      [{ ok: true }, ["push:sent:fcm:", "email:skipped:none:push_was_sent"]],
+      // The app was deleted, or Google is out: the person still learns it.
+      [{ ok: false, reason: "fcm_dead_token" }, ["push:failed:fcm:fcm_dead_token", "email:sent:resend:"]],
+      [{ ok: false, reason: "no_registered_device" }, ["push:skipped:fcm:no_registered_device", "email:sent:resend:"]],
+    ] as const
+  ) {
+    // The order on the event does not matter.
+    const { deps: d, calls } = deps([notification(["email", "push"], { mail: "id_approved" })], {
+      senders: withPush(push),
+    });
+    await createNotificationsWorker(d)();
+    assertEquals(calls, [...expected, "complete:1"]);
+  }
+  // Alerts are switched off, so there is nothing to wait for.
+  const { deps: d, calls } = deps([notification(["email"], { mail: "id_approved" })], {
+    senders: withPush({ ok: true }),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, ["email:sent:resend:", "complete:1"]);
+});
+
 Deno.test("an email that could not be sent is tried again when nothing else reached them", async () => {
   const s = senders();
   s.set("email", {

@@ -102,8 +102,22 @@ export function createNotificationsWorker(deps: WorkerDeps) {
           : [];
         let anySent = false;
         let anyFailed = false;
+        let pushSent = false;
 
         for (const channel of channels) {
+          // ADR-0079: the email is for somebody whose phone did not tell them. Only this loop knows that
+          // the alert went out: a token can be that of an app somebody has deleted.
+          if (channel === "email" && pushSent) {
+            await deps.recordDelivery(
+              message.notificationId,
+              message.userId,
+              channel,
+              "none",
+              "skipped",
+              "push_was_sent",
+            );
+            continue;
+          }
           const sender = deps.senders.get(channel);
           if (!sender) {
             // A channel the deployment has no sender for. Recorded as skipped rather than failed:
@@ -143,6 +157,7 @@ export function createNotificationsWorker(deps: WorkerDeps) {
           );
           if (result.ok) {
             anySent = true;
+            if (channel === "push") pushSent = true;
             delivered++;
           } else if (!skipped) {
             anyFailed = true;
@@ -202,10 +217,10 @@ export function versionAtLeast(version: string | null | undefined, min: string):
   return true;
 }
 
+/** In the order of `CHANNELS`, whatever the event's: an email waits for the answer about the push. */
 function readChannels(payload: Record<string, unknown>): string[] {
   const raw = payload.channels;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((c): c is string => typeof c === "string" && CHANNELS.includes(c));
+  return Array.isArray(raw) ? CHANNELS.filter((c) => raw.includes(c)) : [];
 }
 
 function toMessage(event: ClaimedEvent): NotificationMessage | null {

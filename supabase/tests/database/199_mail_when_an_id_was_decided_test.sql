@@ -1,11 +1,12 @@
--- 20261231170000: an email when an ID was approved or refused (ADR-0079). What has to hold: it goes to
--- somebody whose phone does not tell them, once for each decision and not for each step; no other notice
--- goes out by email, whatever an older setting says; the day's number is limited, because the codes for
--- signing up leave through the same account; and nobody but the worker can ask for an address.
+-- 20261231170000: an email when an ID was approved or refused (ADR-0079). What has to hold: the event
+-- names one for each decision and not for each step; no other notice has one, whatever an older setting
+-- says; the day's number is limited, because the codes for signing up leave through the same account; and
+-- nobody but the worker can ask for an address. That a phone which was told makes the email unnecessary is
+-- the worker's rule (worker_test.ts).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(35);
+SELECT plan(32);
 
 CREATE FUNCTION pg_temp.who(p_n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1990000-0000-4000-8000-00000000000' || p_n)::uuid;
@@ -82,7 +83,7 @@ BEGIN
 END $fn$;
 
 -- ---------------------------------------------------------------------------
--- 1. Approved: one email, with the step that completes it, for somebody without the app.
+-- 1. Approved: one email, with the step that completes it.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.sends(1, 1);
 SELECT is(pg_temp.mails(1), 'none', 'sending an ID sends nobody an email');
@@ -90,29 +91,24 @@ SELECT is(pg_temp.decides(1, 'government_id', true), 'verified', 'the officer ap
 SELECT is(pg_temp.mails(1), 'none', 'which decides half of it, so there is no email yet');
 SELECT is(pg_temp.decides(1, 'id_document_capture', true), 'verified', 'and the photo');
 SELECT is(pg_temp.mails(1), 'id_approved', 'now they may work, and one email says so');
-SELECT is(pg_temp.channels(1), 'push email', 'on a channel of its own beside the phone they may have one day');
+SELECT is(pg_temp.channels(1), 'push email', 'beside the alert, which the worker tries first');
 SELECT ok((SELECT NOT o.payload::text LIKE '%1990000%' FROM private.outbox o
            WHERE o.aggregate_id = pg_temp.who(1)::text AND o.payload ? 'mail'),
   'the notice holds no ID number');
 
 -- ---------------------------------------------------------------------------
--- 2. A phone that takes our alerts tells them; one that may not, does not.
+-- 2. What a person set for alerts does not take the email away, nor does it double the channel.
 -- ---------------------------------------------------------------------------
-INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash, push_token, app_version)
-SELECT pg_temp.who(n), 'android', sha256(('phone199-' || n)::bytea), 'push-199-' || n, '1.6.1'
-FROM generate_series(2, 3) n;
 INSERT INTO public.notification_preferences (user_id, channel, category, enabled)
-VALUES (pg_temp.who(3), 'push', 'transactional', false);
+VALUES (pg_temp.who(2), 'push', 'transactional', true), (pg_temp.who(2), 'email', 'transactional', true),
+       (pg_temp.who(3), 'push', 'transactional', false), (pg_temp.who(3), 'email', 'transactional', false);
 SELECT pg_temp.sends(2, 1), pg_temp.sends(3, 1);
 SELECT pg_temp.decides(n, k, true)
 FROM generate_series(2, 3) n, unnest(ARRAY['government_id', 'id_document_capture']::public.kyc_step_kind[]) k;
-SELECT is((SELECT count(*)::integer FROM public.profiles p
-           WHERE p.user_id IN (pg_temp.who(2), pg_temp.who(3)) AND p.provider_verification = 'verified'), 2,
-  'two people with a phone are approved');
-SELECT is(pg_temp.mails(2), 'none', 'the one whose phone tells them gets no email');
-SELECT is(pg_temp.channels(2), 'push', 'only the alert');
-SELECT is(pg_temp.mails(3), 'id_approved', 'the one who switched alerts off gets one');
-SELECT is(pg_temp.channels(3), 'email', 'and no alert');
+SELECT is(pg_temp.mails(2) || ': ' || pg_temp.channels(2), 'id_approved: push email',
+  'somebody with both on');
+SELECT is(pg_temp.mails(3) || ': ' || pg_temp.channels(3), 'id_approved: email',
+  'somebody with both off: this is about their application, not news');
 
 -- ---------------------------------------------------------------------------
 -- 3. Refused: one email for what they sent, however many steps are refused, and one for the next time.
@@ -175,8 +171,8 @@ SELECT is(pg_temp.address(1), '- mail_day_full', 'when the day is full there is 
 DELETE FROM public.remote_config WHERE key = 'mail.max_per_day';
 SELECT is(pg_temp.address(1), '- mail_day_full', 'and none without a number for the day');
 
-SELECT ok(NOT has_function_privilege('authenticated', 'private.id_decision_mail(uuid, text, jsonb, text[])', 'EXECUTE')
-          AND NOT has_function_privilege('anon', 'private.id_decision_mail(uuid, text, jsonb, text[])', 'EXECUTE'),
+SELECT ok(NOT has_function_privilege('authenticated', 'private.id_decision_mail(uuid, text, jsonb)', 'EXECUTE')
+          AND NOT has_function_privilege('anon', 'private.id_decision_mail(uuid, text, jsonb)', 'EXECUTE'),
   'which text goes out is nobody''s to ask');
 SELECT is((SELECT count(*)::integer FROM public.remote_config
            WHERE key IN ('mail.id_decisions', 'mail.max_per_day') AND client_visible), 0,
