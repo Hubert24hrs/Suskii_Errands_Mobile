@@ -97,6 +97,10 @@ export const supabaseGateway = SupabaseGateway.fromEnv();
  * refuses them; on the mock, where anybody may do anything, only when a test switches it on. */
 export const visitorsSignIn = (): boolean => supabaseGateway !== null || mockBehavior.visitorsSignIn;
 
+/** Whether a face can be checked. Nobody does that for Suskii yet, so with a real backend there is no such
+ * check, and the mock, which says yes to anybody, does not stand in for one. */
+export const faceCheckAvailable = supabaseGateway === null;
+
 // Wired (W9.1): auth + user profile.
 export const authRepository = supabaseGateway
   ? new SupabaseAuthRepository(supabaseGateway)

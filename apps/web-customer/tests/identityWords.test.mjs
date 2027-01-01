@@ -47,7 +47,10 @@ test('and so are the other words about an ID', () => {
     verifiedBadge: en.offers.verifiedBadge,
     verifiedBadgeMeaning: en.offers.verifiedBadgeMeaning,
     detailProviderLabel: en.requests.detail.provider,
-    ...Object.fromEntries(Object.entries(kyc.refused).map(([key, text]) => [key, text])),
+    verifyConsentBody: en.verify.consentBody,
+    faceCheckUnavailableTitle: en.verify.unavailableTitle,
+    faceCheckUnavailableBody: en.verify.unavailableBody,
+    ...kyc.refused,
   };
   for (const [key, text] of Object.entries(same)) assert.equal(text, appTexts[key], key);
   // The customer's own check shows the same card under the same name.

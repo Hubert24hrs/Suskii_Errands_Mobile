@@ -1220,7 +1220,10 @@ const en = {
     title: 'Verify your identity',
     consentTitle: 'Biometric consent',
     consentBody:
-      'To keep Suskii safe, we confirm it is really you with a quick face check, matched against a government ID. Your biometric data is processed by our verification partner and is never shown to other users.',
+      'To keep Suskii safe, we confirm it is really you with a quick face check, matched against a government ID.',
+    unavailableTitle: 'This check is not available',
+    unavailableBody:
+      'You do not have to do anything here. If you are asked for this check, contact support.',
     consentCheckbox: 'I agree to biometric processing for identity verification',
     consentCta: 'I agree, continue',
     livenessTitle: 'Face check',
