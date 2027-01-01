@@ -8,9 +8,9 @@
 | Related | ERD §1 (`feature_flags`, `remote_config`); `get_bootstrap()`; PRD SH-35, AD-22; ai-design §6.5; RB-01, RB-10, RB-14 |
 
 **Read this first: what a switch does on a device.** From app 1.6.0, and on the website released with
-it, four switches hide what they name: `promos`, `referrals`, `trip_share` and `concierge.text`
-(*Known switches* below). Each stays hidden until the server has said that it is on, so a phone or a
-page that gets no answer shows none of them. The app asks when it starts, and again when somebody
+it, five switches hide what they name: `promos`, `referrals`, `trip_share`, `concierge.text` and, from
+1.7, `kyc.id_details` (*Known switches* below). Each stays hidden until the server has said that it is
+on, so a phone or a page that gets no answer shows none of them. The app asks when it starts, and again when somebody
 signs in or out or changes country, so a phone left open can go on showing the feature for a while.
 The website asks on every page that uses one. App 1.5.0 and older hide nothing.
 
@@ -73,6 +73,7 @@ A country row overrides the global row for the same key. Every change to these t
 | `calls.pstn_fallback` | flag | Nothing: no build and no website reads it, and there is no masked phone call to fall back to yet | Telephony vendor problems or cost, once a number provider is contracted |
 | `min_supported_app_version` | remote config | Nothing yet: meant to block versions below it, but no build compares it with its own version, 1.6.1 included | Broken or insecure app release, once a build that compares it is in users' hands. Until then RB-15 |
 | `ops.outbox_max_age_seconds` | remote config (server only) | Health outbox check skipped when absent | Health tuning |
+| `kyc.id_details` | flag, off since `20261230210000` | The ID form asks for no first name, surname or birth date, **and the server keeps none of them** when they are sent all the same. While it is on, `submit_identity` takes a form only with all three, app 1.7 and later and the website ask for them, and an officer reads them beside the number and the photo. Older apps send none and go on as before | On once the privacy policy names the legal name and the birth date, and once it is decided what somebody with a single legal name types |
 | `kyc.verification_entry` | flag | Nothing: no build and no website reads it. Meant to show "temporarily unavailable" in place of the way into verification | Identity vendor outage (RB-05), once a build reads it |
 
 Add a row here whenever a feature ships with a new switch. Features in Phases 3–7 (payments per method, payouts, SOS partner dispatch) each get one before launch.

@@ -305,9 +305,9 @@ test('RB-13 says which switches the app and the website read, and which nothing 
     const part = head.slice(head.indexOf(from), head.indexOf(to, head.indexOf(from)));
     return [...part.matchAll(/`([^`]+)`/g)].map(([, key]) => key);
   };
-  const hides = listed('four switches hide what they name:', '(*Known switches*');
+  const hides = listed('five switches hide what they name:', '(*Known switches*');
   const nothing = listed('Three switches change nothing on any device yet:', '**Nor');
-  assert.equal(hides.length, 4);
+  assert.equal(hides.length, 5);
   assert.equal(nothing.length, 3);
   for (const key of [...appReads, ...websiteReads]) {
     assert.ok(hides.includes(key), `${key} hides something on a device`);
