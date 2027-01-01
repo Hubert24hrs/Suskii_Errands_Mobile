@@ -542,6 +542,9 @@ SELECT is(pg_temp.send('r', 'r_second', 0), 'taken', 'where another photo can be
 -- ---------------------------------------------------------------------------
 -- Photo statuses.
 -- ---------------------------------------------------------------------------
+-- How many statuses a day may have is tested in 79. Whether the far east, where this member still lives, has
+-- a new day by now depends on the hour of the run.
+UPDATE public.remote_config SET value = '10' WHERE key = 'meet.status.max_per_day' AND country_code IS NULL;
 UPDATE public.meet_profiles SET photo_verified_at = now() WHERE id = pg_temp.id('o');
 INSERT INTO public.meet_matches (profile_low, profile_high, origin, expires_at)
 VALUES (least(pg_temp.id('o'), pg_temp.id('v')), greatest(pg_temp.id('o'), pg_temp.id('v')),
