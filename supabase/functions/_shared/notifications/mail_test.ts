@@ -153,7 +153,6 @@ Deno.test("a refusal that would stay is final, and its name fits `reason_key`", 
       [refused(401, "restricted_api_key"), "resend_restricted_api_key"],
       [refused(403, "invalid_api_key"), "resend_invalid_api_key"],
       [refused(422, "validation_error"), "resend_validation_error"],
-      [refused(404), "resend_404"],
       // The key was used before, for another text or another address. That is no proof that this one went out.
       [refused(409, "invalid_idempotent_request"), "resend_invalid_idempotent_request"],
     ] as const
@@ -168,6 +167,9 @@ Deno.test("one that passes by itself, and a fault of Resend's, is tried again", 
   for (
     const [answer, reason] of [
       [refused(429, "rate_limit_exceeded"), "resend_rate_limit_exceeded"],
+      // Without a name it may come from something between us and Resend.
+      [refused(429), "resend_429"],
+      [refused(404), "resend_404"],
       // The first try is still being answered.
       [refused(409, "concurrent_idempotent_requests"), "resend_concurrent_idempotent_requests"],
       [refused(503), "resend_503"],

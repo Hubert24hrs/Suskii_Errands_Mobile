@@ -151,15 +151,22 @@ Deno.test("nobody's phone: the email goes to the address the database gives, onc
   ]);
 });
 
-Deno.test("two phones, and the line to one of them breaks: one alert, no second one later, and no email", async () => {
-  for (const breaks of ["first", "second"]) {
-    const { database, alerts, emails } = await play(["first", "second"], 3, [breaks]);
-    assertEquals(alerts, [breaks === "first" ? "second" : "first"]);
-    assertEquals(emails, []);
-    assertEquals(database.slice(2, 5), [
-      recorded("push", "fcm", "sent", null),
-      recorded("email", "none", "skipped", "push_was_sent"),
-      ["gateway_complete_outbox", { p_id: 7 }],
-    ]);
-  }
+Deno.test("two phones, and the line to the second one breaks: one alert, no second one later, and no email", async () => {
+  const { database, alerts, emails } = await play(["first", "second"], 3, ["second"]);
+  assertEquals(alerts, ["first"]);
+  assertEquals(emails, []);
+  assertEquals(database.slice(2, 5), [
+    recorded("push", "fcm", "sent", null),
+    recorded("email", "none", "skipped", "push_was_sent"),
+    ["gateway_complete_outbox", { p_id: 7 }],
+  ]);
+});
+
+Deno.test("the line to the phone seen last breaks: no alert to the older one, the email instead, once", async () => {
+  const { database, alerts, emails } = await play(["first", "second"], 3, ["first"]);
+  assertEquals([alerts, emails.length], [[], 1]);
+  assertEquals(database.filter(([name]) => name === "dispatch_record_notification"), [
+    recorded("push", "fcm", "failed", "sender_threw"),
+    recorded("email", "resend", "sent", null),
+  ]);
 });

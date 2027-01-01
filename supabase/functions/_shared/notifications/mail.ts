@@ -48,8 +48,9 @@ export const MAILS: Readonly<Record<string, Mail>> = {
 const FOOT =
   `You get this email because you asked to work with Suskii. We never ask for your password or your ID number by email. Questions: ${SUPPORT}`;
 
-// The two refusals that pass by themselves. Every other one comes back the same a minute later, also that the
-// emails of the day or the month are used up.
+// The two refusals that pass by themselves. Every other one that Resend gives a name to comes back the same a
+// minute later, also that the emails of the day or the month are used up. One without a name may come from
+// something in between, so it is tried again.
 const PASSING = new Set(["rate_limit_exceeded", "concurrent_idempotent_requests"]);
 
 export class ResendSender implements NotificationSender {
@@ -91,7 +92,7 @@ export class ResendSender implements NotificationSender {
     if (response.ok) return { ok: true, provider: this.name };
     const error = await errorName(response);
     // A 409 is a refusal like any other: that the key was used before does not prove that this email went out.
-    const final = response.status >= 400 && response.status < 500 && !PASSING.has(error);
+    const final = error !== "" && response.status >= 400 && response.status < 500 && !PASSING.has(error);
     return { ok: false, final, provider: this.name, reason: `resend_${error || response.status}` };
   }
 }

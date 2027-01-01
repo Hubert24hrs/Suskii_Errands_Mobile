@@ -81,7 +81,6 @@ export class FcmSender implements NotificationSender {
 
     let sent = 0;
     let lastReason = "fcm_failed";
-    const broken: unknown[] = [];
     for (const device of devices) {
       try {
         const response = await this.fetchFn(url, {
@@ -110,13 +109,15 @@ export class FcmSender implements NotificationSender {
           lastReason = "fcm_dead_token";
         }
       } catch (error) {
-        broken.push(error);
+        // Nobody has the alert yet, so the worker counts this try and all of them are asked again in a minute.
+        // The phone seen last comes first: going on, an old address nobody looks at any more could take the
+        // alert, and the phone in use would never get it.
+        if (sent === 0) throw error;
+        // What arrived on one phone has arrived, whatever the line to another one does. Thrown, it would all be
+        // sent again every minute, and the phone that has the alert would get it up to eight times.
       }
     }
-    // What arrived on one phone has arrived, whatever the line to another one did. Thrown, it would all be sent
-    // again every minute, and the phone that has the alert would get it up to eight times.
     if (sent > 0) return { ok: true, provider: this.name };
-    if (broken.length > 0) throw broken[0];
     return { ok: false, provider: this.name, reason: lastReason };
   }
 }

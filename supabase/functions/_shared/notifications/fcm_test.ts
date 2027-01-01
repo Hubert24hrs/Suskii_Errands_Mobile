@@ -216,11 +216,19 @@ async function toPhones(answers: Array<() => Response>, onDeadToken: () => Promi
 }
 
 Deno.test("an alert that reached one phone has arrived, though the line to another one breaks", async () => {
-  for (const answers of [[ok, broken], [broken, ok], [ok, broken, ok]]) {
+  for (const answers of [[ok, broken], [ok, broken, ok]]) {
     const { send, asked } = await toPhones(answers);
     assertEquals(await send(), { ok: true, provider: "fcm" });
     // And each of the others had its turn.
     assertEquals(asked(), answers.map((_, i) => `tok-${i}`));
+  }
+});
+
+Deno.test("until one phone has it, a broken line ends the try, and no older address takes the alert", async () => {
+  for (const answers of [[broken, ok], [unavailable, broken, ok]]) {
+    const { send, asked } = await toPhones(answers);
+    await assertRejects(send, TypeError, "connection reset");
+    assertEquals(asked(), answers.slice(0, -1).map((_, i) => `tok-${i}`));
   }
 });
 

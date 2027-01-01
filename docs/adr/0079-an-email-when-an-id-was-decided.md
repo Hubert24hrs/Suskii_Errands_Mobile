@@ -39,8 +39,8 @@ channel alone must never send anything.
    and matter more. Above the limit the email is skipped and recorded as skipped.
 7. **An email holds nobody up and leaves nothing behind.** The notices that name one come last in a run, so no
    other alert and no call waits for the mail company, and all emails of a run share ten seconds. A refusal that
-   would stay the same ends it at once: every answer from 400 to 499, the used-up emails of the day or the month
-   among them. Two of those pass by themselves, too many requests in a second and a first try that is still being
+   would stay the same ends it at once: every answer from 400 to 499 that Resend gives a name to, the used-up
+   emails of the day or the month among them. Two of those pass by themselves, too many requests in a second and a first try that is still being
    answered; like a fault of theirs or no answer at all, they are tried seven times, once a minute. That makes
    about seven minutes, and fewer when calls start runs in between. Then the event is closed and the delivery is
    recorded as failed. The health check warns for an hour and does not fail, so a mail company that is away
@@ -58,8 +58,9 @@ channel alone must never send anything.
 - The idempotency key names the project and the notice, because two of our systems may send through one
   account and each counts its notices from 1. Resend remembers it for a day, so an answer that got lost does not
   become a second email. An answer 409 is a refusal: it does not prove that an email went out.
-- In one rare case both arrive: the alert fails, the email goes out but its answer gets lost, and the next try
-  of the alert gets through.
+- In rare cases both arrive: when the answer of Google or that of Resend gets lost.
+- An alert goes to the phone seen last first. While none has it, a broken line ends the try, and all of them are
+  asked again a minute later; once one has it, a broken line costs only its own phone.
 - When our own worker stands still for two hours (`notifications.push_max_age_minutes`), the notice is dropped
   as before, its email included.
 - The privacy page stays true: it names Resend for account emails, with the address and the text.
