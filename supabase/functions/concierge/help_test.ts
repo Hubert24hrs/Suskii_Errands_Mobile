@@ -340,8 +340,8 @@ Deno.test("the facts about an ID hold in front of the one form and in front of t
     if (/\byour surname\b/.test(f.s)) assert(/\bmay also ask\b.*If your form does not ask/.test(f.s), f.s);
     // Nobody has promised how long the check takes.
     if (/Verification Officer/.test(f.s)) assert(!/\b(?:minutes|hours|days)\b/.test(f.s), f.s);
-    // The words that changed: whoever has the older ones has to find the new ones beside them.
-    if (/provider status, in your Profile|On your verification page, Pending/.test(f.s)) {
+    // The words that changed: the older ones only stand beside the new ones.
+    if (/Awaiting approval|provider status, in your Profile|On your verification page, Pending/.test(f.s)) {
       for (const word of ["Pending", "Verified", "Rejected"]) assert(f.s.includes(word), f.s);
       assert(/older version/i.test(f.s), f.s);
     }
