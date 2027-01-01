@@ -4,7 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
-import { DECIDED_PAGE, idCaseRows, idHalfOf, idStepsOf, type IdCaseRow } from '@/lib/idCase';
+import {
+  DECIDED_PAGE,
+  QUEUE_LIMIT,
+  idCaseRows,
+  idHalfOf,
+  idStepsOf,
+  type IdCaseRow,
+} from '@/lib/idCase';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isAppError, verificationRepository } from '@/lib/repositories';
 import { VERIFICATION_TABS, rowIsOutOfDate, tabOf } from '@/lib/supabase/verificationMappers';
@@ -225,7 +232,7 @@ export function VerificationClient() {
   });
 
   const idColumns: Column<IdCaseRow>[] = [
-    { key: 'person', label: t.columns.subject, render: (row) => row.personName },
+    { key: 'person', label: t.id.columns.person, render: (row) => row.personName },
     { key: 'waiting', label: t.id.columns.waiting, render: waitingText },
     { key: 'country', label: t.columns.country, render: (row) => countryName(row.country) },
     { key: 'sent', label: t.id.columns.sent, render: (row) => formatDateTime(row.submittedAt) },
@@ -284,6 +291,10 @@ export function VerificationClient() {
   }
 
   const list = tab === 'decided' ? decidedQuery : queueQuery;
+  const cutOff =
+    tab !== 'decided' &&
+    tab !== 'business_document' &&
+    queue.filter((item) => item.subjectType !== 'business').length >= QUEUE_LIMIT;
 
   return (
     <div className="flex flex-col gap-xl">
@@ -360,6 +371,7 @@ export function VerificationClient() {
           onRowClick={openItem}
         />
       )}
+      {cutOff ? <p className={`text-body-small ${quiet}`}>{t.limitNote}</p> : null}
 
       <IdCaseDrawer desk={desk} mayReview={mayReview} />
 

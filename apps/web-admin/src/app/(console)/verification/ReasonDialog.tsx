@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { dict } from '@/lib/i18n';
 import { Modal } from '@/components/Modal';
 import { inputClass, labelClass } from '../_form';
-import { alertText, dangerButton, plainButton } from '../meet-safety/parts';
+import { alertText, dangerButton, plainButton, strong } from '../meet-safety/parts';
 
 const t = dict.verification;
 
@@ -25,16 +25,20 @@ interface Question<T extends string> {
 export function ReasonDialog<T extends string>({
   open,
   title,
+  intro,
   error,
   ...question
 }: Question<T> & {
   open: boolean;
   title: string;
+  /** What it is about, where the title does not say it. */
+  intro?: string;
   /** Why it did not go through. The dialog stays open then. */
   error?: string;
 }) {
   return (
     <Modal open={open} onClose={question.onClose} title={title} closeLabel={dict.common.close}>
+      {intro ? <p className={`mb-lg text-title-medium ${strong}`}>{intro}</p> : null}
       {/* It is there only while the dialog is open, so each time begins without a reason. */}
       <ReasonForm {...question}>
         {error ? (

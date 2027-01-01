@@ -506,6 +506,7 @@ const en = {
     rejectCta: 'Reject',
     reviewBusinessCta: 'Review company',
     chooseReason: 'Choose a reason',
+    limitNote: 'Only the 200 steps that were sent first are shown here.',
     onboardedByYou: 'You opened this account yourself, so somebody else has to decide about it.',
     rejectionReasons: {
       docUnreadable: 'Document unreadable',
@@ -522,7 +523,8 @@ const en = {
       pictureLabel: 'The document they sent',
       resizeCta: 'Make the picture larger or smaller',
       openPdf: 'Open the PDF in a new tab',
-      cannotShow: 'This file cannot be shown as a picture.',
+      cannotShow:
+        'This file cannot be shown as a picture. Reject it as unreadable, so that the person sends a new one.',
     },
     // The server's own step names, where one console tab holds more than one of them.
     stepKinds: {
@@ -558,6 +560,7 @@ const en = {
     // One person's ID: the number they typed and the photo of it, side by side.
     id: {
       columns: {
+        person: 'Person',
         waiting: 'To decide',
         sent: 'Sent',
       },
@@ -575,6 +578,8 @@ const en = {
         number: 'ID number',
         photo: 'ID photo',
       },
+      accountIn: 'Country of the account: {country}',
+      accountNowhere: 'This account has no country yet.',
       notice:
         'Compare the number, the name and the birth date with the photo. They stay on the screen for 60 seconds. Every opening is logged.',
       timeUp: 'The 60 seconds are over.',
@@ -609,7 +614,6 @@ const en = {
       photoAgain: 'Open the photo again',
       morePhotos: 'Open photo {n}',
       pictureLabel: 'The photo of the ID they sent',
-      unreadable: 'Reject the photo as unreadable, so that the person sends a new one.',
       sentOn: 'Sent on {date}.',
       approvedOn: 'Approved on {date}.',
       approvedNow: 'Approved just now.',
@@ -648,11 +652,9 @@ const en = {
           both: '{name}: the ID number and the photo are approved.',
         },
         rejected: {
-          number: '{name}: the ID number is rejected. The person is told why and asked again.',
-          photo: '{name}: the ID photo is rejected. The person is told why and asked again.',
+          number: '{name}: the ID number is rejected. The person sees why and is asked again.',
+          photo: '{name}: the ID photo is rejected. The person sees why and is asked again.',
         },
-        photoStays: 'The photo still has to be decided.',
-        numberStays: 'The number still has to be decided.',
       },
     },
     decided: {
@@ -678,9 +680,9 @@ const en = {
       otherStep:
         'If their country asks for this, the person is no longer verified and cannot send offers until a new one is approved.',
       work: 'An errand they agreed to that is not paid yet can no longer be paid for. If a payment is already on its way, the customer gets all of it back. An errand that is paid can still be finished.',
-      told: 'The person is told the reason.',
+      told: 'The person sees the reason in the app and on the website.',
       numberGone: 'The number is taken off file.',
-      done: '{name}: the approval is taken back. The person is told why and asked again.',
+      done: '{name}: the approval is taken back. The person sees why and is asked again.',
     },
   },
   meetSafety: {

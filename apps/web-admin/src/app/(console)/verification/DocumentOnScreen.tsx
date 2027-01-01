@@ -58,7 +58,8 @@ export function DocumentOnScreen({
       <PrivatePicture
         file={file}
         alt={label}
-        className={large ? 'max-w-none' : 'w-full object-contain'}
+        // Small enough that the buttons below it stay in sight, also for a picture taken upright.
+        className={large ? 'max-w-none' : 'max-h-[60vh] w-full object-contain'}
         onShown={onSeen}
         onBroken={() => setBroken(true)}
       />

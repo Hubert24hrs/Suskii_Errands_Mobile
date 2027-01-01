@@ -27,7 +27,7 @@ import { NoticeLine } from '../meet-safety/Confirm';
 import { alertText, dangerButton, plainButton, primaryButton, quiet, strong } from '../meet-safety/parts';
 import { DocumentOnScreen } from './DocumentOnScreen';
 import { ReasonDialog } from './ReasonDialog';
-import { TakeBackEffects } from './TakeBackEffects';
+import { TakeBackEffects, takeBackTitle } from './TakeBackEffects';
 import type { useIdDesk } from './useIdDesk';
 
 const t = dict.verification.id;
@@ -67,12 +67,12 @@ function Given({ name, value, note, children }: {
   children?: (value: string) => ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-xs py-sm">
+    <div className="grid grid-cols-[minmax(7rem,2fr)_5fr] items-baseline gap-x-md gap-y-xs py-sm">
       <dt className={`text-label-large ${quiet}`}>{name}</dt>
-      <dd className={`break-words text-body-large ${value === undefined ? quiet : strong}`}>
+      <dd className={`min-w-0 break-words text-body-large ${value === undefined ? quiet : strong}`}>
         {value === undefined ? t.notGiven : (children?.(value) ?? value)}
       </dd>
-      {note ? <dd className={`text-body-small ${quiet}`}>{note}</dd> : null}
+      {note ? <dd className={`col-start-2 text-body-small ${quiet}`}>{note}</dd> : null}
     </div>
   );
 }
@@ -162,7 +162,11 @@ export function IdCaseDrawer({
       >
         <div className="flex flex-col gap-lg">
           <div className="flex flex-wrap items-center justify-between gap-md">
-            <p className={`text-body-medium ${quiet}`}>{countryName(desk.target.country)}</p>
+            <p className={`text-body-medium ${quiet}`}>
+              {desk.target.country === ''
+                ? t.accountNowhere
+                : t.accountIn.replace('{country}', countryName(desk.target.country))}
+            </p>
             {shown ? (
               <CountdownTimer
                 deadline={new Date(shown.until).toISOString()}
@@ -217,7 +221,7 @@ export function IdCaseDrawer({
                 ) : null}
                 {shown?.files.map((file) => (
                   <DocumentOnScreen
-                    key={`${file.uploadRef}:${shown.until}`}
+                    key={file.uploadRef}
                     file={file.blob}
                     label={t.pictureLabel}
                     onSeen={() => onSeen(file.uploadRef)}
@@ -279,6 +283,7 @@ export function IdCaseDrawer({
         <ReasonDialog
           open={question?.kind === 'takeBack'}
           title={words.takeBack.cta}
+          intro={question ? takeBackTitle(t.half[question.half], desk.target.personName) : ''}
           reasons={ID_REASONS}
           confirmLabel={words.takeBack.confirm}
           busy={desk.deciding}
@@ -290,8 +295,6 @@ export function IdCaseDrawer({
             const numberToo = reason !== undefined && numberGoesToo(idCase, question.half, reason);
             return (
               <TakeBackEffects
-                what={t.half[question.half]}
-                name={desk.target.personName}
                 standing={
                   isApproved(idCase.number) && isApproved(idCase.photo)
                     ? words.takeBack.verifiedId

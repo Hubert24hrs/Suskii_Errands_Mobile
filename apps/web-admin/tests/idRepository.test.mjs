@@ -354,6 +354,19 @@ test('the same when the answer to the first call is lost and the page knows noth
   assert.deepEqual(standing(), BOTH_REFUSED);
 });
 
+test('an approval given a moment ago is taken back by its own time', async () => {
+  const { find, open, press, repository, sent, standing } = server({ number: 'in_review', photo: 'in_review' });
+  let seen = await open();
+  await repository.approveIdHalf(seen, 'photo', 'key-approve');
+  seen = afterDecision(seen, 'photo', {});
+  const approvedAt = find('p1').reviewed_at;
+  await takeIdHalfBack(repository, seen, 'photo', 'docUnreadable', press());
+  assert.equal(sent('reopen_kyc_step')[0].p_reviewed_at, approvedAt);
+  assert.deepEqual(standing(), ['n1 in_review', 'p1 rejected kycRejectDocUnreadable']);
+  // Pressed once more, with a new key: there is no approval left.
+  await assert.rejects(takeIdHalfBack(repository, seen, 'photo', 'docUnreadable', { ...press(), keyOf: () => 'another' }), { code: 'ERR_DECIDED_AGAIN' });
+});
+
 test("nobody takes back an approval they did not see: a colleague's stays", async () => {
   const { find, open, press, repository, standing } = server({ number: 'in_review', photo: 'in_review' });
   const seen = afterDecision(await open(), 'number', {});

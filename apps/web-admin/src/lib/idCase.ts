@@ -25,6 +25,9 @@ export function idHalfOf(stepKind: string | undefined): IdHalfName | undefined {
 // The lists
 // ---------------------------------------------------------------------------
 
+/** The most the server hands out at once of what waits, the ones that were sent first. */
+export const QUEUE_LIMIT = 200;
+
 /** How many decisions the list of them is asked for at a time. */
 export const DECIDED_PAGE = 100;
 

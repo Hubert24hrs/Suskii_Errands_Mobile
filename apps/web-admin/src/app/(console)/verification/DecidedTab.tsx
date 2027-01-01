@@ -18,7 +18,7 @@ import type { Notice } from '../meet-safety/Confirm';
 import { plainButton, quiet } from '../meet-safety/parts';
 import { useStepUp } from '../meet-safety/useStepUp';
 import { ReasonDialog } from './ReasonDialog';
-import { TakeBackEffects } from './TakeBackEffects';
+import { TakeBackEffects, takeBackTitle } from './TakeBackEffects';
 import { reasonText } from './IdCaseDrawer';
 import { refusalText } from './useIdDesk';
 
@@ -77,7 +77,7 @@ export function DecidedTab({
   };
 
   const columns: Column<DecidedStep>[] = [
-    { key: 'person', label: words.columns.subject, render: name },
+    { key: 'person', label: words.id.columns.person, render: name },
     { key: 'what', label: t.columns.what, render: (step) => stepName(step.stepKind) },
     { key: 'country', label: words.columns.country, render: (step) => countryName(step.country) },
     {
@@ -155,6 +155,7 @@ export function DecidedTab({
       <ReasonDialog
         open={asked !== null}
         title={words.takeBack.cta}
+        intro={asked ? takeBackTitle(stepName(asked.stepKind), name(asked)) : ''}
         reasons={ID_REASONS}
         confirmLabel={words.takeBack.confirm}
         busy={busy}
@@ -163,15 +164,7 @@ export function DecidedTab({
           if (asked) void takeBack(asked, reason);
         }}
         onClose={() => setAsked(null)}
-        effects={() =>
-          asked ? (
-            <TakeBackEffects
-              what={stepName(asked.stepKind)}
-              name={name(asked)}
-              standing={words.takeBack.otherStep}
-            />
-          ) : null
-        }
+        effects={() => <TakeBackEffects standing={words.takeBack.otherStep} />}
       />
       {codePrompt}
     </div>

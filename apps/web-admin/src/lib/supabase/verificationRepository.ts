@@ -18,7 +18,7 @@ import type {
   VerificationQueueItem,
 } from '@/mocks/types';
 
-import { DECIDED_PAGE, idChangedSince, isWaiting } from '../idCase';
+import { DECIDED_PAGE, QUEUE_LIMIT, idChangedSince, isWaiting } from '../idCase';
 import type { IdDecisionCalls } from '../idDecisions';
 import { KYC_REJECTION_KEYS } from '../kycReasons';
 import { SupabaseAdminRepo } from './base';
@@ -32,9 +32,6 @@ import {
   sentAgainSince,
   withRememberedDecisions,
 } from './verificationMappers';
-
-/** The most rows either queue is asked for, and the most decisions at once. */
-const QUEUE_LIMIT = 200;
 
 const PROVIDER_STEPS = new Set([
   'provider_facial',

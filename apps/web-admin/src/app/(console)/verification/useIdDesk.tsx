@@ -188,8 +188,14 @@ export function useIdDesk({
 
   const openAgain = () => {
     if (!desk || desk.reading) return;
-    change(desk.id, (now) => ({ ...now, reading: true, problem: undefined }));
-    void read(desk.id, desk.target, false);
+    const { id, target, idCase } = desk;
+    // The list may have known one of the two steps. By now both are known.
+    const steps = {
+      number: idCase?.number?.stepId ?? target.steps.number,
+      photo: idCase?.photo?.stepId ?? target.steps.photo,
+    };
+    change(id, (now) => ({ ...now, reading: true, problem: undefined }));
+    void read(id, { ...target, steps }, false);
   };
 
   /** One more file of the photo, or the first one again where it did not come. */
@@ -291,7 +297,8 @@ export function useIdDesk({
     seen = afterDecision(seen, half, reason === undefined ? {} : { refusedFor: reason });
     onChanged();
     const notice: Notice = { ok: true, text: doneText(target.personName, seen, half, kind) };
-    if (kind !== 'takeBack' && (isWaiting(seen.number) || isWaiting(seen.photo))) {
+    // Something of it still waits, and it lies open: the officer goes on.
+    if (isWaiting(seen.number) || isWaiting(seen.photo)) {
       change(id, (now) => ({ ...withCase(now, seen), deciding: false, question: undefined, notice }));
     } else {
       leave(id, notice);
