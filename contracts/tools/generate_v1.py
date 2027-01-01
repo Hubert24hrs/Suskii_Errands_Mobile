@@ -128,6 +128,26 @@ STEP_UP = "private.require_recent_mfa("
 # A Meet skeleton stub (20261126120100) calls this and nothing else of substance: it raises
 # ERR_FEATURE_UNAVAILABLE until the PR that builds the function replaces the body.
 NOT_BUILT = "private.meet_not_built("
+# Rules that several functions share sit in a helper, and the codes they raise with them. The codes
+# of these helpers are read from the helper's own live body and listed for each function that calls
+# it. Named one by one: following every private call would list codes a caller can never get.
+SHARED_RULES = (
+    "private.check_id_number(",
+    "private.check_id_details(",
+    "private.check_kyc_files(",
+    "private.count_id_submission(",
+    "private.store_id_number(",
+)
+
+
+def shared_errors(live: dict[str, pgparse.Function]) -> dict[str, set[str]]:
+    """The codes each helper in SHARED_RULES raises, as the migrations leave it."""
+    found: dict[str, set[str]] = {}
+    for fn in live.values():
+        call = f"{fn.schema}.{fn.name}("
+        if call in SHARED_RULES:
+            found.setdefault(call, set()).update(ERR.findall(fn.body))
+    return found
 
 
 def caller_variables(body: str) -> set[str]:
@@ -174,7 +194,11 @@ def requirements(fn: pgparse.Function) -> dict:
     return req
 
 
-def describe(fn: pgparse.Function, enums: dict[str, list[str]]) -> dict:
+def describe(
+    fn: pgparse.Function,
+    enums: dict[str, list[str]],
+    shared: dict[str, set[str]] | None = None,
+) -> dict:
     args = []
     for a in fn.args:
         node = {
@@ -191,6 +215,9 @@ def describe(fn: pgparse.Function, enums: dict[str, list[str]]) -> dict:
         errors.add("ERR_REAUTH_REQUIRED")  # raised inside the helper, not in this body
     if NOT_BUILT in fn.body:
         errors.add("ERR_FEATURE_UNAVAILABLE")
+    for call, codes in (shared or {}).items():
+        if call in fn.body:
+            errors |= codes
     errors = sorted(errors)
     idem = next((a.name for a in fn.args if a.name and "idempotency" in a.name), None)
     entry = {
@@ -387,12 +414,13 @@ def build(root: Path) -> dict[str, object]:
         key=lambda f: f.name,
     )
 
+    shared = shared_errors(live)
     index = {
         "$comment": PREAMBLE_RPC,
         "generated_from": "supabase/migrations",
         "count": len(public_fns),
         "anonymous": sorted(f.name for f in public_fns if "anon" in f.grants),
-        "functions": [describe(f, enums) for f in public_fns],
+        "functions": [describe(f, enums, shared) for f in public_fns],
     }
     private_index = {
         "$comment": PREAMBLE_PRIVATE,

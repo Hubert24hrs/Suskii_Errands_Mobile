@@ -21,7 +21,7 @@ import { Buffer } from "node:buffer";
 import { parseServiceAccount, type ServiceAccount, ServiceAccountTokens, TokenError } from "./access_token.ts";
 
 const CATEGORIES = ["adult", "spoof", "medical", "violence", "racy"] as const;
-const LIKELIHOODS = ["UNKNOWN", "VERY_UNLIKELY", "UNLIKELY", "POSSIBLE", "LIKELY", "VERY_LIKELY"] as const;
+export const LIKELIHOODS = ["UNKNOWN", "VERY_UNLIKELY", "UNLIKELY", "POSSIBLE", "LIKELY", "VERY_LIKELY"] as const;
 
 export type Likelihood = typeof LIKELIHOODS[number];
 export type SafeSearchLevels = Record<typeof CATEGORIES[number], Likelihood>;
@@ -55,10 +55,33 @@ const notChecked = (reason: NotCheckedReason, detail: string): NotChecked => ({ 
 const reasonFor = (status: number): NotCheckedReason =>
   status === 408 || status === 429 || status >= 500 ? "unavailable" : "refused";
 
+/** What is asked about every picture of a request. */
+export type Feature = { type: "SAFE_SEARCH_DETECTION" } | { type: "FACE_DETECTION"; maxResults: number };
+
+export type VisionOptions = { project?: string; fetch?: typeof fetch; timeoutMs?: number };
+
+/** Google's entry for each picture, in the order given, or why there are none. Never throws. */
+export type VisionCheck = (
+  pictures: Uint8Array[],
+  signal?: AbortSignal,
+) => Promise<{ answers: PictureAnswer[] } | NotChecked>;
+
 export function createSafeSearch(
   serviceAccountJson: string | undefined,
-  options: { project?: string; fetch?: typeof fetch; timeoutMs?: number } = {},
+  options: VisionOptions = {},
 ): SafeSearchCheck {
+  const ask = createVision(serviceAccountJson, { type: "SAFE_SEARCH_DETECTION" }, options);
+  return async (pictures, signal) => {
+    const result = await ask(pictures, signal);
+    return "answers" in result ? rate(result.answers) : result;
+  };
+}
+
+export function createVision(
+  serviceAccountJson: string | undefined,
+  feature: Feature,
+  options: VisionOptions = {},
+): VisionCheck {
   let account: ServiceAccount;
   try {
     account = parseServiceAccount(serviceAccountJson ?? "");
@@ -73,7 +96,7 @@ export function createSafeSearch(
   const url = `https://eu-vision.googleapis.com/v1/projects/${project}/locations/eu/images:annotate`;
 
   return async (pictures, signal) => {
-    if (requestSize(pictures) > MAX_REQUEST_BYTES) return notChecked("refused", "REQUEST_TOO_LARGE");
+    if (requestSize(pictures, feature) > MAX_REQUEST_BYTES) return notChecked("refused", "REQUEST_TOO_LARGE");
 
     const timeout = AbortSignal.timeout(options.timeoutMs ?? CHECK_LIMIT_MS);
     const limit = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -84,7 +107,7 @@ export function createSafeSearch(
       response = await fetchFn(url, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: requestBody(pictures),
+        body: requestBody(pictures, feature),
         signal: limit,
       });
       text = await response.text();
@@ -101,7 +124,7 @@ export function createSafeSearch(
   };
 }
 
-function readAnswer(text: string, pictures: number): SafeSearchResult {
+function readAnswer(text: string, pictures: number): { answers: PictureAnswer[] } | NotChecked {
   let responses;
   try {
     responses = JSON.parse(text)?.responses;
@@ -109,10 +132,13 @@ function readAnswer(text: string, pictures: number): SafeSearchResult {
     return notChecked("bad_answer", "NOT_JSON");
   }
   if (!Array.isArray(responses) || responses.length !== pictures) return notChecked("bad_answer", "WRONG_SHAPE");
+  return { answers: responses };
+}
 
+function rate(answers: PictureAnswer[]): SafeSearchResult {
   const levels: (SafeSearchLevels | null)[] = [];
   const failures: NotChecked[] = [];
-  for (const answer of responses) {
+  for (const answer of answers) {
     const read = readPicture(answer);
     levels.push("reason" in read ? null : read);
     if ("reason" in read) failures.push(read);
@@ -120,17 +146,26 @@ function readAnswer(text: string, pictures: number): SafeSearchResult {
   if (failures.length === 0) return { checked: true, levels: levels as SafeSearchLevels[] };
   // A refusal is final for its picture, so another failure decides whether to ask again.
   const failure = failures.find((f) => f.reason !== "refused") ?? failures[0];
-  return failures.length < pictures ? { ...failure, levels } : failure;
+  return failures.length < answers.length ? { ...failure, levels } : failure;
 }
 
-/** An entry of Google's `responses`, as far as this file looks at it. Any part can be missing. */
-type PictureAnswer = { error?: { code?: unknown }; safeSearchAnnotation?: Record<string, unknown> } | null;
+/** An entry of Google's `responses`, as far as anything here looks at it. Any part can be missing. */
+export type PictureAnswer = {
+  error?: { code?: unknown };
+  safeSearchAnnotation?: Record<string, unknown>;
+  faceAnnotations?: unknown;
+} | null;
+
+/** Why Google could not handle this one picture, or null when it says nothing of the kind. */
+export function pictureError(answer: PictureAnswer): NotChecked | null {
+  if (!answer?.error) return null;
+  const code = Number(answer.error.code);
+  return notChecked(TRANSIENT_CODES.includes(code) ? "unavailable" : "refused", `CODE ${code}`);
+}
 
 function readPicture(answer: PictureAnswer): SafeSearchLevels | NotChecked {
-  if (answer?.error) {
-    const code = Number(answer.error.code);
-    return notChecked(TRANSIENT_CODES.includes(code) ? "unavailable" : "refused", `CODE ${code}`);
-  }
+  const error = pictureError(answer);
+  if (error) return error;
   const annotation = answer?.safeSearchAnnotation;
   if (typeof annotation !== "object" || annotation === null) return notChecked("bad_answer", "NO_ANNOTATION");
   // A category that is left out is UNKNOWN, which the database holds.
@@ -156,14 +191,14 @@ function refusalDetail(status: number, text: string): string {
 const ascii = new TextEncoder();
 const HEAD = ascii.encode('{"requests":[');
 const BEFORE = ascii.encode('{"image":{"content":"');
-const AFTER = ascii.encode('"},"features":[{"type":"SAFE_SEARCH_DETECTION"}]}');
+const after = (feature: Feature) => ascii.encode(`"},"features":[${JSON.stringify(feature)}]}`);
 const COMMA = ascii.encode(",");
 const TAIL = ascii.encode("]}");
 /** A multiple of three, so that only a picture's last piece ends in padding. Larger ones pile up in memory. */
 const PIECE = 3 * 1024;
 
-function requestSize(pictures: Uint8Array[]): number {
-  const each = pictures.map((p) => BEFORE.length + 4 * Math.ceil(p.length / 3) + AFTER.length);
+function requestSize(pictures: Uint8Array[], feature: Feature): number {
+  const each = pictures.map((p) => BEFORE.length + 4 * Math.ceil(p.length / 3) + after(feature).length);
   return HEAD.length + each.reduce((sum, n) => sum + n, 0) + COMMA.length * (pictures.length - 1) + TAIL.length;
 }
 
@@ -173,8 +208,8 @@ function requestSize(pictures: Uint8Array[]): number {
  * of a second here (measured 2026-12-22), and kept four copies of it in memory; an Edge Function has
  * little of either, and the worker asks about several photos at once.
  */
-function requestBody(pictures: Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const body = new Uint8Array(requestSize(pictures));
+function requestBody(pictures: Uint8Array[], feature: Feature): Uint8Array<ArrayBuffer> {
+  const body = new Uint8Array(requestSize(pictures, feature));
   let at = 0;
   const put = (piece: Uint8Array) => {
     body.set(piece, at);
@@ -188,7 +223,7 @@ function requestBody(pictures: Uint8Array[]): Uint8Array<ArrayBuffer> {
     for (let i = 0; i < content.length; i += PIECE) {
       at += ascii.encodeInto(content.toString("base64", i, i + PIECE), body.subarray(at)).written;
     }
-    put(AFTER);
+    put(after(feature));
   });
   put(TAIL);
   return body;

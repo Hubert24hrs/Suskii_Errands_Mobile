@@ -109,8 +109,9 @@ SELECT is(pg_temp.cards(:owner), '0 0 0 0 0 0', 'with nothing to do every card i
 SELECT is((public.get_queue_alarm() ->> 'status') || ' '
           || (SELECT string_agg(k || ' ' || pg_temp.queue(k), ', ' ORDER BY k)
               FROM jsonb_object_keys(public.get_queue_alarm() -> 'checks') k),
-  'ok exports ok 0 0 - 24, id_checks ok 0 0 - 24, meet_reports ok 0 0 - 24, reports ok 0 0 - 24, '
-    || 'tickets ok 0 0 - 24, withdrawals ok 0 0 - 24', 'and the alarm reads six queues and is quiet');
+  'ok exports ok 0 0 - 24, id_checks ok 0 0 - 24, meet_reports ok 0 0 - 24, meet_selfies ok 0 0 - 24, '
+    || 'reports ok 0 0 - 24, tickets ok 0 0 - 24, withdrawals ok 0 0 - 24',
+  'and the alarm reads seven queues and is quiet');
 
 -- ---------------------------------------------------------------------------------------------
 -- 2. One of each

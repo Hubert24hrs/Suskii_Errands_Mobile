@@ -63,6 +63,10 @@ Deno.test("the worker's questions and reports go where the database expects them
   const answers: [keyof Service, unknown, unknown][] = [
     ["claim", [], []],
     ["waiting", { waiting: true, stored: false, bytes: 9 }, { waiting: true, stored: false, bytes: 9 }],
+    ["waiting", { waiting: true, measure: { light: true, blur: false } }, {
+      waiting: true,
+      measure: { light: true, blur: false },
+    }],
     ["ingested", { accepted: true }, true],
     ["ingested", { accepted: false }, false],
     ["failed", { recorded: true }, true],

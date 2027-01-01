@@ -940,13 +940,13 @@ void main() {
         // reading the number.
         await SupabaseProviderKycRepository(customer).submitStep(
           KycStepKind.governmentId,
-          IdDocumentInput(idType: 'votersCard', idNumber: number),
+          IdDocumentInput(idType: 'driversLicence', idNumber: number),
           idempotencyKey: newIdempotencyKey(),
         );
         await expectLater(
           SupabaseProviderKycRepository(provider).submitStep(
             KycStepKind.governmentId,
-            IdDocumentInput(idType: 'voters_card', idNumber: number),
+            IdDocumentInput(idType: 'drivers_licence', idNumber: number),
             idempotencyKey: newIdempotencyKey(),
           ),
           throwsA(
