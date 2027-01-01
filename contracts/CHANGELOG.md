@@ -6,6 +6,11 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: small points (2027-01-01, `20261231210000`).
+- **`set_request_business_details`**: `p_organization_id` may be left out, which means that there is no business. The
+  released apps leave an empty value out of a call, so for them an errand can be made a personal one again.
+- **`publish_request`** names `ERR_PLACE_OUTSIDE_COUNTRY` in the catalogue. It has answered it since `20261231110000`.
+
 **MINOR**: ordering at home from abroad, the server's part (2026-12-31, `20261231110000` to `20261231110500`,
 ADR-0074). Every function keeps its arguments and its answer, and the released apps go on as before; for the one new
 code they show their general error.

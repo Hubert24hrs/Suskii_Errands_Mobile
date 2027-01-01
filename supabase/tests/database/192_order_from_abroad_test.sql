@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(98);
+SELECT plan(102);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 UPDATE public.countries SET status = 'disabled' WHERE code = 'KE';
@@ -145,6 +145,16 @@ SELECT is(public.set_request_business_details('key-ab-office-000002', pg_temp.er
   pg_temp.errand('business'), 'PO-8', NULL, 'Tunde', '+2348013336666'), pg_temp.errand('business'),
   'and back');
 SELECT is(pg_temp.contact('office'), 'business|Tunde|+2348013336666|PO-8', 'a business errand again');
+-- The published apps leave an empty value out of a call.
+SELECT is(public.set_request_business_details(p_idempotency_key => 'key-ab-office-000003',
+  p_request_id => pg_temp.errand('office'), p_onsite_contact_name => 'Tunde'), NULL::uuid,
+  'a call that names no business makes it a personal one too');
+SELECT is((SELECT r.organization_id FROM public.requests r WHERE r.id = pg_temp.errand('office')), NULL::uuid,
+  'and the errand is its customer''s alone');
+SELECT is(public.set_request_business_details('key-ab-office-000004', pg_temp.errand('office'),
+  pg_temp.errand('business'), 'PO-8', NULL, 'Tunde', '+2348013336666'), pg_temp.errand('business'),
+  'for the business once more');
+SELECT is(pg_temp.contact('office'), 'business|Tunde|+2348013336666|PO-8', 'as it was');
 RESET ROLE;
 
 -- A call for a business errand that was answered before this change, and whose answer got lost.

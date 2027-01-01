@@ -15352,7 +15352,11 @@
         }
       },
       "errors": [
-        "ERR_REQUEST_NOT_FOUND"
+        "ERR_COUNTRY_NOT_SUPPORTED",
+        "ERR_ILLEGAL_TRANSITION",
+        "ERR_PLACE_OUTSIDE_COUNTRY",
+        "ERR_REQUEST_NOT_FOUND",
+        "ERR_VERIFICATION_REQUIRED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -18481,7 +18485,8 @@
             "type": "string",
             "format": "uuid"
           },
-          "optional": false
+          "optional": true,
+          "default": "NULL"
         },
         {
           "name": "p_po_reference",
@@ -18552,7 +18557,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261231110100_contact_for_any_errand.sql"
+      "defined_in": "20261231210000_small_points.sql"
     },
     {
       "name": "set_saved_place_access_note",

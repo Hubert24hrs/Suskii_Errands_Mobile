@@ -1449,7 +1449,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "In Rwanda the accepted IDs are the national ID card, the passport and the driver's licence. If the ID-type list in your app shows Nigeria's ID names, pick National Identity Number (NIN) for the Rwandan national ID card; a BVN or a voter's card is refused in Rwanda.",
+      "In Rwanda the accepted IDs are the national ID card, the ID card for foreign residents, the refugee ID card, the passport and the driver's licence. If the ID-type list in your app shows Nigeria's ID names, pick National Identity Number (NIN) for the Rwandan national ID card.",
     "w": "provider",
     "l": true,
   },
@@ -1473,7 +1473,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "Providers in Nigeria do not need a Police Character Certificate from the Nigeria Police Force: Suskii checks your ID number and a photo of that ID, which can be your NIN, BVN, voter's card, driver's licence or international passport. A NIN or a BVN has exactly 11 digits.",
+      "Providers in Nigeria do not need a Police Character Certificate from the Nigeria Police Force: Suskii checks your ID number and a photo of that ID, which can be your NIN, driver's licence or international passport. A BVN or a voter's card is not accepted. A NIN has exactly 11 digits.",
     "w": "provider",
     "l": true,
   },
@@ -1481,7 +1481,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "Providers in Rwanda do not need a Criminal Record Certificate from IremboGov: Suskii checks your ID number and a photo of that ID, which can be your national ID card, passport or driver's licence.",
+      "Providers in Rwanda do not need a Criminal Record Certificate from IremboGov: Suskii checks your ID number and a photo of that ID, which can be your national ID card, ID card for foreign residents, refugee ID card, passport or driver's licence.",
     "w": "provider",
     "l": true,
   },

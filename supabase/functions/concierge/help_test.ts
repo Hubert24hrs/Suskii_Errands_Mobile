@@ -315,7 +315,14 @@ Deno.test("no fact asks a provider for a police clearance", () => {
   expect("do I need a police clearance to become a provider", /does not ask providers for a police clearance/);
   expect("where do I get a police character certificate", /do not need a Police Character Certificate/);
   expect("criminal record certificate from irembo", /do not need a Criminal Record Certificate/);
-  expect("which ID can I use in Rwanda", /national ID card, the passport and the driver's licence/, "provider");
+  // 2027-01-01: the lists of `20261230210500` and `20261230210600`.
+  expect(
+    "which ID can I use in Rwanda",
+    /foreign residents, the refugee ID card, the passport and the driver's licence/,
+    "provider",
+  );
+  expect("which ID can I use to become a provider in Nigeria", /a BVN or a voter's card is not accepted/i, "provider");
+  for (const f of FACTS) assert(!/can be your NIN, BVN|a BVN has exactly/i.test(f.s), f.s);
   expect("what checks must I pass to become a provider", /by default your government ID number and a photo/);
   expect("can I use my driver's licence in Rwanda", /passport and the driver's licence/);
 });

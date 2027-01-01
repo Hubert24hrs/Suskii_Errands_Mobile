@@ -8330,3 +8330,12 @@ Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no AD
 - **How many parts a file may have.** `_shared/media/strip_metadata.ts` takes up to 1,024 parts in a JPEG or a WebP and 8,192 in a PNG; a file with more is `corrupt`, which the worker, the database and the apps know already. The numbers come from what encoders write into 8 MB and are explained beside them. The app's copy of the walk (`image_metadata.dart`) has no such limit and needs none: the picker writes every picture anew.
 - **The light of a large photo is not measured** (over 2 MB with its small copy, or of unknown size). It is checked like every other, and its blur is asked about when that is switched on. The app's own photos have a tenth of that size.
 
+## 2027-01-01: small points before the server parts of 1.7 go live (Claude)
+
+Found when all server parts were tried together with the data, the apps and the websites that are out. Nothing in the update breaks them.
+
+- **The apps leave an empty value out of a call** (`rpcParams` in `supabase_gateway.dart`). A function that wants to hear an empty value needs a default for it, or the call finds no function. `set_request_business_details` has one now (`20261231210000`), so an errand can be made a personal one again in the released apps too. The website sends its null.
+- **Ask Suskii names the IDs each country really takes**: in Nigeria NIN, driver's licence and passport; in Rwanda also the cards for foreign residents and refugees.
+- Ask Suskii may read 5,000 tokens a round instead of 4,000, so that more than the last few messages fit beside its instructions. The money for everybody together stays as it is.
+- `contracts/tools/generate_v1.py` follows `private.do_publish_request`, so the catalogue names what publishing refuses.
+
