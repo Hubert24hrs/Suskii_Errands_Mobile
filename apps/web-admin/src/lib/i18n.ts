@@ -584,6 +584,7 @@ const en = {
         'Compare the number, the name and the birth date with the photo. They stay on the screen for 60 seconds. Every opening is logged.',
       timeUp: 'The 60 seconds are over.',
       noCode: 'The ID was not opened, because no code was entered.',
+      open: 'Open the ID',
       openAgain: 'Open the ID again',
       nothing: 'Nothing is on file here any more. A refused number is not kept.',
       fields: {

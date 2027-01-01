@@ -299,7 +299,7 @@ export function useIdDesk({
     }
 
     for (const name of used) delete keys.current[name];
-    seen = afterDecision(seen, half, reason === undefined ? {} : { refusedFor: reason });
+    seen = afterDecision(seen, half, reason === undefined ? 'approved' : { refusedFor: reason });
     onChanged();
     const notice: Notice = { ok: true, text: doneText(target.personName, seen, half, kind) };
     // Something of it still waits, and it lies open: the officer goes on.

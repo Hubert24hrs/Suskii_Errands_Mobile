@@ -209,16 +209,18 @@ export function askedFor(idCase: IdCase, half: IdHalfName, reason: string): Aske
 }
 
 /** The case after a decision, for the page that is open on it: reading it again would be another
- * opening in the access log. */
+ * opening in the access log. When it was decided nobody has told the page (`ownApprovalOf`). */
 export function afterDecision(
   idCase: IdCase,
   half: IdHalfName,
-  decision: { approvedAt?: string } | { refusedFor: IdReason },
+  decision: 'approved' | { refusedFor: IdReason },
 ): IdCase {
-  const refused = 'refusedFor' in decision;
-  const change: Partial<IdHalf> = refused
-    ? { status: 'rejected', reasonKey: KYC_REJECTION_KEYS[decision.refusedFor], reviewedAt: undefined }
-    : { status: 'verified', reasonKey: undefined, reviewedAt: decision.approvedAt };
+  const refused = decision !== 'approved';
+  const change: Partial<IdHalf> = {
+    status: refused ? 'rejected' : 'verified',
+    reasonKey: refused ? KYC_REJECTION_KEYS[decision.refusedFor] : undefined,
+    reviewedAt: undefined,
+  };
   if (half === 'photo') {
     return { ...idCase, photo: idCase.photo && { ...idCase.photo, ...change } };
   }

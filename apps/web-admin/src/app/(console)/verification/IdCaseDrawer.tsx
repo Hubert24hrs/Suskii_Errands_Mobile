@@ -192,7 +192,7 @@ export function IdCaseDrawer({
                 </p>
               ) : null}
               <button type="button" onClick={openAgain} className={primaryButton}>
-                {t.openAgain}
+                {idCase ? t.openAgain : t.open}
               </button>
             </div>
           ) : null}

@@ -331,7 +331,7 @@ test('a number approved in this very opening goes along too', async () => {
   const { find, open, press, repository, sent, standing, state } = server({ number: 'in_review', photo: 'in_review' });
   let seen = await open();
   await repository.approveIdHalf(seen, 'number', 'key-approve');
-  seen = afterDecision(seen, 'number', {});
+  seen = afterDecision(seen, 'number', 'approved');
   const approvedAt = find('n1').reviewed_at;
   assert.equal(seen.number.reviewedAt, undefined, 'nobody told the page when');
   const again = press(() => { seen = afterDecision(seen, 'number', { refusedFor: 'docExpired' }); });
@@ -346,7 +346,7 @@ test('a number approved in this very opening goes along too', async () => {
 test('the same when the answer to the first call is lost and the page knows nothing of it', async () => {
   const { open, press, repository, standing, state } = server({ number: 'in_review', photo: 'in_review' });
   await repository.approveIdHalf(await open(), 'number', 'key-approve');
-  const seen = afterDecision(await open(), 'number', {});
+  const seen = afterDecision(await open(), 'number', 'approved');
   state.lose.push({ name: 'reopen_kyc_step', how: 'answer is lost' });
   const again = press();
   await assert.rejects(refuseIdHalf(repository, seen, 'photo', 'docExpired', again), { code: 'ERR_NETWORK' });
@@ -358,7 +358,7 @@ test('an approval given a moment ago is taken back by its own time', async () =>
   const { find, open, press, repository, sent, standing } = server({ number: 'in_review', photo: 'in_review' });
   let seen = await open();
   await repository.approveIdHalf(seen, 'photo', 'key-approve');
-  seen = afterDecision(seen, 'photo', {});
+  seen = afterDecision(seen, 'photo', 'approved');
   const approvedAt = find('p1').reviewed_at;
   await takeIdHalfBack(repository, seen, 'photo', 'docUnreadable', press());
   assert.equal(sent('reopen_kyc_step')[0].p_reviewed_at, approvedAt);
@@ -369,7 +369,7 @@ test('an approval given a moment ago is taken back by its own time', async () =>
 
 test("nobody takes back an approval they did not see: a colleague's stays", async () => {
   const { find, open, press, repository, standing } = server({ number: 'in_review', photo: 'in_review' });
-  const seen = afterDecision(await open(), 'number', {});
+  const seen = afterDecision(await open(), 'number', 'approved');
   Object.assign(find('n1'), { status: 'verified', reviewed_at: serverTime(), reviewer_id: 'officer-2' });
   await assert.rejects(refuseIdHalf(repository, seen, 'photo', 'docExpired', press()), { code: 'ERR_DECIDED_AGAIN' });
   assert.deepEqual(standing(), ['n1 verified', 'p1 in_review']);

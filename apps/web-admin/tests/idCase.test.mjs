@@ -173,7 +173,7 @@ test('what the dialog says the person is asked for is what their own page then a
 
 test('the page knows what came of a decision without opening the ID again', () => {
   const before = idCase('in_review', 'in_review', { numberOnAnotherAccount: true });
-  const approved = afterDecision(before, 'number', {});
+  const approved = afterDecision(before, 'number', 'approved');
   assert.deepEqual([approved.number.status, approved.number.reviewedAt, approved.numberOnFile], ['verified', undefined, true]);
   const refused = afterDecision(before, 'number', { refusedFor: 'mismatch' });
   assert.deepEqual([refused.number.status, refused.number.reasonKey], ['rejected', 'kycRejectMismatch']);
