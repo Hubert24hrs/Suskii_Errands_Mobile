@@ -3588,6 +3588,43 @@ test.describe('customer: pressed without a connection', () => {
     await go(page, '/en/requests');
     await expect(page.getByText('Collect a parcel from the post office.')).toHaveCount(1);
   });
+
+  // 2027-01-01: the answer got lost after the server had written the errand. Corrected and posted
+  // again it was there twice, and a provider could take either.
+  test('a request whose answer got lost is corrected, and posted once', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/requests/new?service=errands_delivery');
+    const what = page.getByLabel('What do you need done?');
+    const pickup = page.getByLabel('Pickup / service location');
+    await what.fill('Collect a parcel from the post office.');
+    await page.getByTestId('map-search').fill('Bourdillon Road');
+    await page.getByTestId('map-search-go').click();
+    await expect(pickup).toHaveValue('3 Bourdillon Road, Ikoyi, Lagos');
+
+    await setBehavior(page, { answersLost: true, latencyMs: 1500 });
+    await page.getByRole('button', { name: 'Publish request' }).click();
+    // What is being posted is what the screen shows: nothing on it can be changed meanwhile.
+    await expect(page.locator('#new-request')).toHaveAttribute('inert');
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText(noConnection);
+    await expect(page.locator('#new-request')).not.toHaveAttribute('inert');
+
+    await setBehavior(page, {});
+    await what.fill('Collect two parcels from the post office.');
+    await pickup.press('Enter');
+    await page.waitForURL(/\/en\/requests\/(?!new)[^/?]+$/);
+    await expect(page.getByText('Collect two parcels from the post office.')).toBeVisible();
+
+    await go(page, '/en/requests');
+    const errands = page.getByRole('main').getByRole('link');
+    const first = errands.filter({ hasText: 'Collect a parcel from the post office.' });
+    const corrected = errands.filter({ hasText: 'Collect two parcels from the post office.' });
+    await expect(first).toHaveCount(1);
+    await expect(first).toContainText('Cancelled');
+    await expect(corrected).toHaveCount(1);
+    await expect(corrected).not.toContainText('Cancelled');
+    expect(errors).toEqual([]);
+  });
 });
 
 // 2026-12-01: email and password replace phone sign in; the role question and the home address
@@ -4171,6 +4208,53 @@ test.describe('customer: Ask Suskii', () => {
       'That time has already passed. Pick a later one.',
     );
     await expect(page).toHaveURL(`${base}/en/concierge`);
+    expect(errors).toEqual([]);
+  });
+
+  // 2027-01-01: every answer brings a new card, and each held an errand of its own.
+  test('a conversation posts one errand, however often its answer got lost', async ({ page }) => {
+    const errors = watchErrors(page);
+    const keza = { currentUserId: 'user-keza' };
+    await page.goto(`${base}/en/concierge`);
+    await setBehavior(page, keza);
+    await page.reload();
+    await ask(page, 'Deliver a parcel for me');
+    await ask(page, 'Kimironko market, by the bus stop');
+    const card = page.getByTestId('concierge-publish-card');
+    const post = card.getByTestId('concierge-publish');
+    await expect(post).toBeEnabled();
+    await setBehavior(page, { ...keza, answersLost: true });
+    await post.click();
+    await expect(card.getByRole('alert')).toHaveText('No connection. Check your network and try again.');
+    await setBehavior(page, keza);
+
+    // Something more is said, and the pin is moved on the card that comes with the answer.
+    await ask(page, 'Is it ready?');
+    await expect(card).toHaveCount(1);
+    await card.getByTestId('map-search').fill('KN 3 Rd');
+    await card.getByTestId('map-search').press('Enter');
+    await expect(card.getByTestId('concierge-pin-address')).toContainText('KN 3 Rd, Kigali');
+    await expect(post).toBeEnabled();
+    await post.click();
+    const itsPage = /\/en\/requests\/(?!new)[^/?]+$/;
+    await page.waitForURL(itsPage);
+
+    // Back in the browser, the card of the next errand can be posted too.
+    await page.goBack();
+    await page.waitForURL('**/en/concierge');
+    await ask(page, 'Buy groceries for me');
+    await ask(page, 'Kimironko market, gate 2');
+    await expect(post).toBeEnabled();
+    await post.click();
+    await page.waitForURL(itsPage);
+
+    await go(page, '/en/requests');
+    await page.waitForURL('**/en/requests');
+    const errands = page.getByRole('main').getByRole('link');
+    const parcel = errands.filter({ hasText: 'Deliver a parcel for me' });
+    await expect(parcel.filter({ hasText: 'Cancelled' })).toHaveCount(1);
+    await expect(parcel.filter({ hasNotText: 'Cancelled' })).toHaveCount(1);
+    await expect(errands.filter({ hasText: 'Buy groceries for me' })).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 
