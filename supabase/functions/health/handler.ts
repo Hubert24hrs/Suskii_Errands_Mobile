@@ -33,8 +33,9 @@ export interface SafetyAlarm {
 // a person has to pay has waited 12 hours (ADR-0066), while a payout or a refund has waited 24 hours
 // for our balance, while a refund waits for a setting of ours, or while money that came in an hour ago
 // is not in the books (ADR-0068). Counts, and a sum in each currency: nobody is named.
-// `?scope=queues` (B11): 503 while a ticket, an ID or business check, a withdrawal to approve, a copy
-// of somebody's data or a report has waited for staff longer than a day. Counts and hours only.
+// `?scope=queues` (B11): 503 while a ticket, an ID or business check, a Meet selfie, a withdrawal to
+// approve, a copy of somebody's data or a report has waited for staff longer than a day. Counts and
+// hours only.
 export interface ScopedAlarm {
   status: "ok" | "warn" | "fail";
   checked_at: string;

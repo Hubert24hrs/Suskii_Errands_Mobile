@@ -183,6 +183,7 @@ export interface WaitingCounts {
   exportsWaiting?: number;
   reportsWaiting?: number;
   meetReportsWaiting?: number;
+  meetSelfiesWaiting?: number;
 }
 
 export interface CountryMetrics extends WaitingCounts {
@@ -196,6 +197,8 @@ export interface CountryMetrics extends WaitingCounts {
   holdBalance?: Money;
   openDisputes: number;
   openSos: number;
+  /** For how many whole hours the oldest Meet selfie has waited. Absent when none does. */
+  meetSelfiesOldestHours?: number;
 }
 
 // ---------------------------------------------------------------------------

@@ -80,12 +80,14 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 
 (rev. 2026-12-22, `20261222120510`) `admin_overview()` also counts what waits for staff, by country and inside the caller's scope. Each count is for the roles that can work that queue and NULL for everybody else: `tickets_waiting` and `reports_waiting` for support, `kyc_waiting` (ID steps and businesses) for verification officers, `withdrawals_waiting` and `payouts_by_hand_waiting` (with the finished jobs that wait for an account to be checked) for finance, `exports_waiting` for a super admin alone, `meet_reports_waiting` for a Meet moderator who also holds one of the five roles. A country admin counts as support and as a verification officer; a super admin gets them all. Nobody is counted their own ID step or a report about themselves. `get_queue_alarm()` gives the platform's totals and ages, with nobody named, to `service_role` only.
 
+(rev. 2026-12-30, `20261230200000`) Two more of these for whoever decides Meet selfies: `meet_selfies_waiting`, and `meet_selfies_oldest_hours` for the oldest of them. They are for a verification officer, and for a Meet moderator who also holds one of the five roles, by the country of the Meet profile. A country admin gets them as a verification officer does; the console keeps the card, like the page, from them.
+
 ## 2. Identity and relationships
 
 | Table | anon | User | Participant | Support | Verification | Finance | Dispute | Super admin |
 |---|---|---|---|---|---|---|---|---|
 | `profiles` | — | R:own, **U:own(`display_name`, `language`, `avatar_path`)** | R (public card fields via `get_provider_card()` only) | R:scope | R:scope | R:scope | R:scope | R |
-| `user_devices` | — | R:own, F (`register_device`) | — | R:scope | — | — | — | R |
+| `user_devices` | — | R:own, F (`register_device`; rev. 2026-12-31, `20261230130500`: an alert address belongs to the last registration that names it, so registering takes it off every other row, somebody else's included) | — | R:scope | — | — | — | R |
 | `consents` | — | R:own, F (`record_consent`) — append-only | — | R:scope | R:scope | — | — | R |
 | `blocks` | — | R:own, I:own, delete own (errands blocks; rev. 2026-11-27, a Meet block is made, listed and lifted through `meet_block()`, `meet_blocked_profiles()`, `meet_unblock()` and never read from the table, whose `blocked_id` would be the auth uid behind a Meet profile) | — | R:scope (errands blocks only) | — | — | — | R |
 | `favorites` | — | R:own, I:own, delete own | — | — | — | — | — | R |
@@ -203,7 +205,7 @@ and the host stays on hold until every one is decided.
 | `promo_redemptions` | R:own | — | R:scope | R | — | R |
 | `webhook_events` | — | — | — | R | — | R |
 | `my_balances()`, `available_balance()`, `my_wallet_transactions()` → balances, what is spendable, history with why a withdrawal was refused and the job payouts that failed (rev. 2026-12-22) | own | — | scope | scope | — | yes |
-| price breakdown, customer side: `get_payment_quote(request, promo)` before paying, then the `payments` row's own columns (`job_amount_minor`, `service_charge_minor`, `float_minor`, `discount_minor`), never the commission (rev. 2026-12-07, ADR-0040) | own (the customer) | — | scope | scope | scope | yes |
+| price breakdown, customer side: `get_payment_quote(request, promo)` before paying (rev. 2026-12-31, `20261230130000`: refused, like `start_payment()`, while the provider may not take work, and the customer is not told why), then the `payments` row's own columns (`job_amount_minor`, `service_charge_minor`, `float_minor`, `discount_minor`), never the commission (rev. 2026-12-07, ADR-0040) | own (the customer) | — | scope | scope | scope | yes |
 | price breakdown, provider side: `get_job_earnings(request_ids)` (price, commission, net), never the service charge (rev. 2026-12-07, ADR-0040; Support `scope` 2026-12-08, as the function admits it and as `jobs` already gives Support the same columns) | — | provider or assigned worker only | scope | scope | scope | yes |
 
 **Four-eyes** (spec): `approvals.approved_by <> requested_by` is a table `CHECK`, so it holds even if a function has a bug. Applies to payouts and withdrawals above the country threshold, commission changes, country-pack changes, promo budgets and admin role grants.
@@ -364,6 +366,10 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-12-30** (`20261230200000`). §1: `admin_overview()` counts the Meet selfies that wait for a
+decision and says how long the oldest has, to the roles that decide them. Nobody new reads a selfie, or
+whose it is.
 
 **2026-12-22** (`20261222130000`, owner). An under-18 date at `meet_check_in()` shuts Meet and the
 meet-up list to that account and bars no phone: `meet_age_refusal_devices` is written by a staff

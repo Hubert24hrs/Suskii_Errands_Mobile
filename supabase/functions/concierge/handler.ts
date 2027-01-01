@@ -9,6 +9,7 @@ import { errorResponse, json } from "../_shared/http.ts";
 import type { Content, LlmGateway, Part, Route, Usage } from "../_shared/ai/llm.ts";
 import { LlmUnavailable } from "../_shared/ai/llm.ts";
 import { redact } from "../_shared/ai/redact.ts";
+import { clockLine } from "./clock.ts";
 import { filterReply } from "./filter.ts";
 import {
   PROMPT_VERSION,
@@ -336,10 +337,12 @@ async function converse(
   // The errand so far holds text the model wrote from the customer's words, outside the block, so
   // its angle brackets are escaped too (JSON's own escapes, so it is still the same JSON).
   const errand = JSON.stringify(begin.state ?? {}).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+  const now = (deps.now ?? Date.now)();
   const current: Content = {
     role: "user",
     parts: [{
-      text: `Errand so far: ${errand}\nThe customer's language so far: ${language}\n` + asUserContent(userBody),
+      text: `Now: ${clockLine(now, begin.country_code)}\nErrand so far: ${errand}\n` +
+        `The customer's language so far: ${language}\n` + asUserContent(userBody),
     }],
   };
   // The oldest turns go first when the prompt would not fit the per-call budget; the current
@@ -468,7 +471,13 @@ async function converse(
         };
       }
 
-      const v = validateTurn(parsed, begin.categories, { actions, requestIds, pageKeys: PAGE_KEYS });
+      const v = validateTurn(parsed, begin.categories, {
+        actions,
+        requestIds,
+        pageKeys: PAGE_KEYS,
+        countryCode: begin.country_code,
+        now,
+      });
       if (!v.ok) {
         // ai-design §5.3: two rejections and the customer finishes on the form.
         if (++rejected >= 2) break;

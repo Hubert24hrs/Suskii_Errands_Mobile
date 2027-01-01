@@ -168,7 +168,8 @@ means one of four cases:
    good one, and the `amount_mismatch` row of the same reference is the money to look at;
 3. a paid-after-close success with no charge id (detail `reason` = `charge_id_unknown`), which is
    resolved automatically once a later report names the charge and the refund is made, so finance
-   must not return that money by hand;
+   must not return that money by hand. Since `20261230130100` the row also closes by itself when the
+   errand takes the money after all, because the provider may work again;
 4. a payment already refunded that is paid again. The row names no charge, and one payment can cause it
    too: refunded, after a dispute for example, and only then reported to us (again). Here as well, return
    money only if Flutterwave shows a second successful payment that has not gone back.

@@ -246,9 +246,9 @@ resource "google_monitoring_alert_policy" "money_alarm" {
 }
 
 # The queue alarm. Fails while something has waited for staff longer than `ops.queue_alarm_hours` (24):
-# an unanswered ticket, an ID or business check, a withdrawal to approve, a copy of somebody's data to
-# send, or a report. Apart from the money alarm on purpose: an alert that is open cannot page again, and
-# a ticket left over a weekend must not keep a held payout quiet.
+# an unanswered ticket, an ID or business check, a Meet selfie, a withdrawal to approve, a copy of
+# somebody's data to send, or a report. Apart from the money alarm on purpose: an alert that is open
+# cannot page again, and a ticket left over a weekend must not keep a held payout quiet.
 resource "google_monitoring_uptime_check_config" "queue_alarm" {
   count            = local.scoped_alarms ? 1 : 0
   project          = var.project_id
@@ -322,6 +322,6 @@ resource "google_monitoring_alert_policy" "queue_alarm" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "**Something has waited for staff for more than a day.** `GET /functions/v1/health?scope=queues` with the `monitoring` key says what, under `checks`: `tickets` (support tickets nobody has answered), `id_checks` (ID documents and businesses to check), `withdrawals` (to approve), `exports` (copies of personal data to send), `reports` (about people) and `meet_reports`. Each says how many wait (`waiting`), how many have waited too long (`late`) and for how long the oldest has (`oldest_hours`). Open the console's Dashboard: each queue has a card there and opens its page, except the copies of personal data, which RB-01 explains. The oldest first. An ID number with no photo of the ID is not counted: it waits for the person, not for staff. The alarm clears when nothing is late. While it is open, something new that is late sends no email of its own: this one is sent again every day, so look at every card each time. Not an outage. Counts only: nobody is named. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+    content   = "**Something has waited for staff for more than a day.** `GET /functions/v1/health?scope=queues` with the `monitoring` key says what, under `checks`: `tickets` (support tickets nobody has answered), `id_checks` (ID documents and businesses to check), `withdrawals` (to approve), `exports` (copies of personal data to send), `reports` (about people), `meet_reports` and `meet_selfies` (selfies for the blue tick, to check). Each says how many wait (`waiting`), how many have waited too long (`late`) and for how long the oldest has (`oldest_hours`). Open the console's Dashboard: each queue has a card there and opens its page, except the copies of personal data, which RB-01 explains. The oldest first. An ID number with no photo of the ID is not counted: it waits for the person, not for staff. The alarm clears when nothing is late. While it is open, something new that is late sends no email of its own: this one is sent again every day, so look at every card each time. Not an outage. Counts only: nobody is named. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
   }
 }
