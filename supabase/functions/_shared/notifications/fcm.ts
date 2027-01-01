@@ -81,34 +81,43 @@ export class FcmSender implements NotificationSender {
 
     let sent = 0;
     let lastReason = "fcm_failed";
+    const broken: unknown[] = [];
     for (const device of devices) {
-      const response = await this.fetchFn(url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          message: {
-            token: device.pushToken,
-            notification: { title: TITLE, body: text },
-            data,
-            android: message.alert === "job"
-              ? { priority: "high", ttl, notification: JOB_ALERT }
-              : { priority: message.urgent ? "high" : "normal", ttl },
-          },
-        }),
-        signal,
-      });
-      if (response.ok) {
-        sent++;
-        continue;
-      }
-      const error = await readError(response);
-      lastReason = `fcm_${error.status.toLowerCase() || response.status}`;
-      if (isDeadToken(response.status, error)) {
-        await this.options.onDeadToken(device.deviceId);
-        lastReason = "fcm_dead_token";
+      try {
+        const response = await this.fetchFn(url, {
+          method: "POST",
+          headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            message: {
+              token: device.pushToken,
+              notification: { title: TITLE, body: text },
+              data,
+              android: message.alert === "job"
+                ? { priority: "high", ttl, notification: JOB_ALERT }
+                : { priority: message.urgent ? "high" : "normal", ttl },
+            },
+          }),
+          signal,
+        });
+        if (response.ok) {
+          sent++;
+          continue;
+        }
+        const error = await readError(response);
+        lastReason = `fcm_${error.status.toLowerCase() || response.status}`;
+        if (isDeadToken(response.status, error)) {
+          await this.options.onDeadToken(device.deviceId);
+          lastReason = "fcm_dead_token";
+        }
+      } catch (error) {
+        broken.push(error);
       }
     }
-    return sent > 0 ? { ok: true, provider: this.name } : { ok: false, provider: this.name, reason: lastReason };
+    // What arrived on one phone has arrived, whatever the line to another one did. Thrown, it would all be sent
+    // again every minute, and the phone that has the alert would get it up to eight times.
+    if (sent > 0) return { ok: true, provider: this.name };
+    if (broken.length > 0) throw broken[0];
+    return { ok: false, provider: this.name, reason: lastReason };
   }
 }
 

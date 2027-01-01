@@ -1,4 +1,4 @@
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import { decodeJwt } from "jose";
 import { FcmSender, parseServiceAccount, type ServiceAccount } from "./fcm.ts";
 import { type NotificationMessage, payloadIsSafe } from "./sender.ts";
@@ -184,6 +184,56 @@ Deno.test("a vendor outage keeps the token and reports the status", async () => 
   const result = await sender.send(message, [{ deviceId: "d1", platform: "android", pushToken: "tok" }], signal());
   assertEquals(result, { ok: false, provider: "fcm", reason: "fcm_unavailable" });
   assertEquals(dead, []);
+});
+
+// ---------------------------------------------------------------------------
+// Several phones: what arrived on one has arrived. Counted as a failure, the alert went out again every minute,
+// up to eight times, to the phone that had it, and the email of ADR-0079 went out beside it.
+// ---------------------------------------------------------------------------
+const broken = (): Response => {
+  throw new TypeError("connection reset");
+};
+const unavailable = () => Response.json({ error: { code: 503, status: "UNAVAILABLE" } }, { status: 503 });
+const unregistered = () =>
+  Response.json({
+    error: {
+      code: 404,
+      status: "NOT_FOUND",
+      details: [{ "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode: "UNREGISTERED" }],
+    },
+  }, { status: 404 });
+
+let account: ServiceAccount | undefined;
+async function toPhones(answers: Array<() => Response>, onDeadToken: () => Promise<void> = () => Promise.resolve()) {
+  const { fn, requests } = fakeFetch(answers);
+  const sender = new FcmSender({ serviceAccount: account ??= await serviceAccount(), onDeadToken, fetch: fn });
+  const phones = answers.map((_, i) => ({ deviceId: `d${i}`, platform: "android" as const, pushToken: `tok-${i}` }));
+  return {
+    send: () => sender.send(message, phones, signal()),
+    asked: () =>
+      requests.filter((r) => r.url.includes("/messages:send")).map((r) => JSON.parse(r.body).message.token as string),
+  };
+}
+
+Deno.test("an alert that reached one phone has arrived, though the line to another one breaks", async () => {
+  for (const answers of [[ok, broken], [broken, ok], [ok, broken, ok]]) {
+    const { send, asked } = await toPhones(answers);
+    assertEquals(await send(), { ok: true, provider: "fcm" });
+    // And each of the others had its turn.
+    assertEquals(asked(), answers.map((_, i) => `tok-${i}`));
+  }
+});
+
+Deno.test("nor does an address that could not be cleared undo it", async () => {
+  const { send } = await toPhones([ok, unregistered], () => Promise.reject(new Error("no database")));
+  assertEquals(await send(), { ok: true, provider: "fcm" });
+});
+
+Deno.test("when it reached no phone, a broken line is still the worker's to count", async () => {
+  for (const answers of [[broken], [broken, broken], [unavailable, broken], [broken, unavailable]]) {
+    const { send } = await toPhones(answers);
+    await assertRejects(send, TypeError, "connection reset");
+  }
 });
 
 Deno.test("no Android token means no registered device, without calling Google", async () => {
