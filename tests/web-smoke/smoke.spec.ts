@@ -2919,6 +2919,27 @@ test.describe('customer: a payment that did not go through', () => {
     await expect(failed).not.toContainText(/no money left/i);
     expect(errors).toEqual([]);
   });
+
+  // 2027-01-01: the server sends back whole what arrives for a provider who may not work any more,
+  // and takes no new payment for them.
+  test('the provider may not work any more: the money is said to go back', async ({ page }) => {
+    const errors = watchErrors(page);
+    await pay(page, { paymentConfirmDelayMs: 4000 });
+    await expect(page.getByText('Complete within')).toBeVisible();
+    // Read at every use, so it counts for the payment that is open.
+    await page.evaluate(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ providerMayNotWork: true })),
+    );
+    const back = page.getByTestId('pay-goes-back');
+    await expect(back.getByRole('heading')).toHaveText('Your money is on its way back');
+    await expect(back).toContainText('your payment goes back to you in full');
+    await expect(back).toContainText('It goes back the way you paid.');
+    await expect(back.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/en/support');
+    await expect(page.getByTestId('pay-failed')).toHaveCount(0);
+    await expect(page.getByText('You can cancel the errand at no cost and post it again.')).toBeVisible();
+    await expect(page.getByTestId('pay-submit')).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
 });
 
 // C4 (2026-12-22): the server starts a conversation with its first message, so on Supabase an

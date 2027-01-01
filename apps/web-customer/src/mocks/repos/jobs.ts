@@ -113,6 +113,7 @@ export class MockPaymentRepository extends MockRepo {
     if (job.status !== 'agreed' && job.status !== 'payment_pending') {
       throw new AppError(ErrorCodes.illegalTransition);
     }
+    if (this.behavior.providerMayNotWork) throw new AppError(ErrorCodes.offerNotActive);
     const code = options.promoCode?.trim();
     const discount = code ? this.promoDiscount(code, price) : undefined;
     return simulateCustomerCharge(price, { discount, goodsMoney: job.itemFloat });
@@ -181,12 +182,14 @@ export class MockPaymentRepository extends MockRepo {
 
       // Simulated gateway webhook + server-side verify.
       const confirmTimer = setTimeout(() => {
-        if (this.behavior.failNextPayment) {
+        if (this.behavior.failNextPayment || this.behavior.providerMayNotWork) {
           this.behavior.failNextPayment = false;
           this.setPayment({
             ...this.db.payments[id],
             status: 'failed',
-            failureReasonKey: 'gateway_declined',
+            failureReasonKey: this.behavior.providerMayNotWork
+              ? 'provider_unavailable'
+              : 'gateway_declined',
           });
           // Back to AGREED so the customer can re-attempt payment.
           this.setJob(jobId, { status: 'agreed' });
