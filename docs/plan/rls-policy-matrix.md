@@ -80,6 +80,8 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 
 (rev. 2026-12-22, `20261222120510`) `admin_overview()` also counts what waits for staff, by country and inside the caller's scope. Each count is for the roles that can work that queue and NULL for everybody else: `tickets_waiting` and `reports_waiting` for support, `kyc_waiting` (ID steps and businesses) for verification officers, `withdrawals_waiting` and `payouts_by_hand_waiting` (with the finished jobs that wait for an account to be checked) for finance, `exports_waiting` for a super admin alone, `meet_reports_waiting` for a Meet moderator who also holds one of the five roles. A country admin counts as support and as a verification officer; a super admin gets them all. Nobody is counted their own ID step or a report about themselves. `get_queue_alarm()` gives the platform's totals and ages, with nobody named, to `service_role` only.
 
+(rev. 2026-12-30, `20261230200000`) Two more of these for whoever decides Meet selfies: `meet_selfies_waiting`, and `meet_selfies_oldest_hours` for the oldest of them. They are for a verification officer, and for a Meet moderator who also holds one of the five roles, by the country of the Meet profile. A country admin gets them as a verification officer does; the console keeps the card, like the page, from them.
+
 ## 2. Identity and relationships
 
 | Table | anon | User | Participant | Support | Verification | Finance | Dispute | Super admin |
@@ -125,14 +127,18 @@ No role has table privileges on `kyc.*`. The matrix is expressed as **functions*
 | Function | User | Verification Officer | Support | Super admin |
 |---|---|---|---|---|
 | `start_verification_session(kind)` / `submit_kyc_step(kind, input)` | own | — | — | — |
-| `get_my_kyc_profile()` → outcomes + reason keys | own | — | — | — |
+| `submit_identity(kind, number, photo, issuing country)`, the number and the photo of an ID in one call, with the legal name and the birth date while `kyc.id_details` is on; the country counts for a passport and a driver's licence, and a photo on file counts for the kind of ID it was sent with (rev. 2026-12-30); `submit_identity_document(kind, number)` for the number alone, which installed apps still call. Ten accepted a day, both together | own | — | — | — |
+| `get_my_kyc_profile()` → outcomes + reason keys, and which kind of ID is on file (rev. 2026-12-30), never its number | own | — | — | — |
 | payout name check: not a client function (rev. 2026-10-13). `add_payout_account()` takes the account; the gateway's name enquiry runs in `payments-worker` and returns through `gateway_record_account_verification()` | own | — | — | — |
 | `kyc_review_queue()` (the ID number's row carries the same person's ID photo, whatever was decided about the photo; rev. 2026-12-22), `business_verification_queue()` (one queue per surface, rev. 2026-10-13) | — | scope | — | — |
 | `decide_kyc_step(step_id, decision, reason_key)` | — | scope; **writes `audit.log`** | — | — |
+| `reopen_kyc_step(step_id, reason_key, reviewed_at)` takes back the approval that was given at that time, and no later one (rev. 2026-12-30) | — | scope, never their own and never of an account they onboarded; **writes `audit.log`**; TOTP code within 5 min | — | as Verification, every country |
+| `kyc_decided_steps()`: who was approved or refused in the last 90 days, by whom and why; no number and no file (rev. 2026-12-30) | — | scope, never their own | — | as Verification, every country |
+| `get_kyc_step_payload(step_id, reason_code)`: what was typed for a step. Either step of an ID answers with all of it: kind, number, issuing country, name, birth date, how each half stands, and whether the number is on another account under another country, without saying whose (rev. 2026-12-30) | — | scope, never their own; **writes `audit.kyc_access` and `audit.log`**, one line for the number and one for the name with the birth date; TOTP code within 5 min | — | as Verification, every country |
 | `request_document_access(upload_ref, reason_code)`, then the `kyc-document-url` Edge Function signs → URL valid 60 s | — | scope; **writes `audit.kyc_access`**; TOTP code within 5 min | — | — |
 | `verification_summary(user_id)` — status only, no documents | — | scope | scope | yes |
 
-**Deny cases that must have tests:** a user reading their own uploaded document (upload-only bucket — denied, spec); support viewing any document; a Verification Officer deciding their *own* KYC; a signed URL used after expiry.
+**Deny cases that must have tests:** a user reading their own uploaded document (upload-only bucket — denied, spec); support viewing any document; a Verification Officer deciding their *own* KYC, or taking back their own approval; a signed URL used after expiry.
 
 ## 5. Marketplace
 
@@ -372,6 +378,21 @@ selfie was compared with. No role gains a right: `meet_verifications` and `meet_
 through functions alone, the member learns which of their own photos were compared
 (`meet_get_my_profile()`), and staff may say with a decision which photos they were shown. A daily job
 closes the selfies nobody answered.
+**2026-12-30** (ADR-0070, `20261230210000` to `20261230210600`, owner). §4: an ID is sent in one call,
+`submit_identity()`, and an approval can be taken back. `reopen_kyc_step()` is for whoever may decide
+the step, by the same rules and with a TOTP code within 5 min, and does what a refusal does: the
+number goes off file and the person is asked again. `kyc_decided_steps()` lists the decisions of the
+last 90 days without a number or a file. `get_kyc_step_payload()` gets the row it lacked: both steps
+of an ID now answer with the whole ID, so opening the page of the photo is written down as opening the
+number, and the name with the birth date gets a line of its own. The name and the birth date on
+`kyc.identity_documents` are sealed like the number, and no role reads them. "One ID, one account"
+goes by the country that issued a passport or a driver's licence once the person has named it, by
+the holder's countries where only one of two named it, and sees Rwanda's three cards of the national
+register as one kind. A number is letters A to Z and digits, so what an officer reads is all there
+is. Somebody whose number is approved has one answer to every other number, on file or not.
+**2026-12-30** (`20261230200000`). §1: `admin_overview()` counts the Meet selfies that wait for a
+decision and says how long the oldest has, to the roles that decide them. Nobody new reads a selfie, or
+whose it is.
 
 **2026-12-22** (`20261222130000`, owner). An under-18 date at `meet_check_in()` shuts Meet and the
 meet-up list to that account and bars no phone: `meet_age_refusal_devices` is written by a staff

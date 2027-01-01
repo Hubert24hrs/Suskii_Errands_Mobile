@@ -9,6 +9,7 @@ import { dict } from '@/lib/i18n';
 import {
   PERMISSIONS,
   isAppError,
+  metricsRepository,
   sessionRepository,
   type AdminAction,
 } from '@/lib/repositories';
@@ -67,5 +68,15 @@ export function useAdminSession() {
     queryKey: ['admin', 'session'],
     queryFn: () => sessionRepository.getSession(),
     staleTime: 30_000,
+  });
+}
+
+/** The overview's numbers, for the dashboard and the menu. Shared query cache. */
+export function useOverview(enabled: boolean, refreshMs: number) {
+  return useQuery({
+    queryKey: ['metrics', 'overview'],
+    queryFn: () => metricsRepository.getOverview(),
+    refetchInterval: refreshMs,
+    enabled,
   });
 }
