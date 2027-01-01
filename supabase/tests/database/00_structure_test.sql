@@ -57,6 +57,8 @@ SELECT is(
        'public.admin_service_catalogue',
        -- The country follows the person when they travel (20261203140000).
        'public.change_my_country', 'public.country_at_point',
+       -- The first country, counted with the one the phone is in (20261231110300, ADR-0074).
+       'public.set_first_country',
        -- Ask Suskii usage and cost control (20261103120200).
        -- Settling a turn is the service role's alone (20261218120000).
        'public.my_ai_usage', 'public.admin_ai_usage_summary',
@@ -113,6 +115,10 @@ SELECT is(
        'public.get_shared_trip',
        'public.start_verification_session', 'public.submit_kyc_step',
        'public.submit_identity_document', 'public.submit_police_clearance',
+       -- The number and the photo of an ID in one call (20261230210100, ADR-0070).
+       'public.submit_identity',
+       -- An approval taken back, and what was decided (20261230210300), checking for staff inside.
+       'public.reopen_kyc_step', 'public.kyc_decided_steps',
        'public.get_my_kyc_profile', 'public.kyc_review_queue',
        'public.decide_kyc_step', 'public.request_document_access',
        'public.verification_summary',
@@ -177,6 +183,11 @@ SELECT is(
        'public.meet_respond_reach_request', 'public.my_meet_entitlements',
        -- Explore (20261206170000, ADR-0038).
        'public.meet_set_basics', 'public.meet_set_mood', 'public.meet_explore', 'public.meet_featured', 'public.meet_activity_counts',
+       -- Tag along (20261231180100, ADR-0071); each asks the gate, or answers only about the caller's own.
+       'public.meet_create_tag_along', 'public.meet_tag_alongs', 'public.meet_get_tag_along',
+       'public.meet_my_tag_alongs', 'public.meet_ask_tag_along',
+       'public.meet_withdraw_tag_along_request', 'public.meet_respond_tag_along_request',
+       'public.meet_cancel_tag_along', 'public.meet_tag_along_count',
        'public.admin_meet_moderation_queue', 'public.admin_meet_decide_case',
        'public.admin_meet_decide_photo', 'public.admin_meet_report_queue',
        'public.admin_meet_report_detail', 'public.admin_meet_resolve_report',

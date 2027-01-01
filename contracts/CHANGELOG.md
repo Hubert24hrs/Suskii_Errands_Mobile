@@ -6,6 +6,113 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Tag along in Meet, switched off (2026-12-30, `20261231180000` to `20261231180300`, ADR-0071). While the
+flag `meet.tag_along` is off nothing of it shows on any screen of an app in use. New to them are only the flag and the
+setting of that name in `get_bootstrap` and the perk `tag_along` in the plans, and they ignore all three. They need to
+know none of it once it is on either: they ignore a feature and a perk they do not name.
+- **New functions.** `meet_tag_alongs`, `meet_get_tag_along`, `meet_my_tag_alongs`, `meet_create_tag_along`,
+  `meet_ask_tag_along`, `meet_respond_tag_along_request`, `meet_withdraw_tag_along_request` and `meet_cancel_tag_along`.
+  Every reader gets the same shape, with null for what is not theirs to know: `v1/fixtures/meet/tag-along.json`. With
+  the flag off they answer `ERR_FEATURE_UNAVAILABLE`, but calling off, taking back and saying no stay possible.
+  `meet_tag_along_count` is for somebody who does not take part yet: how many people here look for company, a number
+  up to 100 and nothing else, and null for whoever has the tick and a plan.
+- **Answers, not errors.** What may not be written is answered, as in a chat: `meet_create_tag_along` has the `status`
+  `posted` or `blocked`, with the `field` and the `reason`, and `meet_ask_tag_along` has `sent` or `blocked`. A yes that
+  comes too late is answered with `closed`. After `texts_per_day` texts both answer `ERR_RATE_LIMITED`.
+- **Codes.** `ERR_MEET_TAG_ALONG_NOT_FOUND`, `ERR_MEET_TAG_ALONG_CLOSED`, `ERR_MEET_TAG_ALONG_LIMIT` and
+  `ERR_MEET_TAG_ALONG_TIME_INVALID`. `ERR_MEET_PERK_REQUIRED` names the perk `tag_along`, and
+  `ERR_MEET_PROFILE_INCOMPLETE` has the detail `paused` here.
+- **Where it shows.** `meet_get_state` lists the feature `tag_along`, and has `unread.tag_along`, only for whom it is
+  on. `remote_config` has the setting `meet.tag_along`, and `meet.tiers` the perk in Premium, so in Gold too, and in
+  VIP. An app says nothing about it on the page of the plans before the feature is listed.
+- **Around it.** `notification_kind` has `meet_request`, counted with likes and winks in the settings. `meet_report` takes
+  the subject `meet_tag_along`, and `admin_meet_moderation_queue` returns it with the content of a Tag along or of a
+  request for one. A match can begin with a yes to a request (`state-machines/meet_match.json`, transitions 8 and 9).
+- **On the way out.** `meet_unmatch`, `meet_block`, `change_my_country`, `meet_delete_profile` and
+  `request_account_deletion` also end what the person had agreed here, and tell whoever was counting on it. Their
+  arguments and answers are the same. What two people had agreed and may not keep any more, because of a decision about
+  one of them, reads so to both at once, and both are told within five minutes.
+- **Changing country, with the flag on or off.** `change_my_country` answers `ERR_RATE_LIMITED` for the fourth real
+  change in a day, and the six hours between two Meet areas go on in the next country: `meet_set_area` can answer
+  `ERR_MEET_RATE_LIMITED` there. The released apps have words for both.
+**MINOR**: ordering at home from abroad, the server's part (2026-12-31, `20261231110000` to `20261231110500`,
+ADR-0074). Every function keeps its arguments and its answer, and the released apps go on as before; for the one new
+code they show their general error.
+- **`publish_request`** refuses an errand whose pickup or drop-off is not in the errand's country: new code
+  `ERR_PLACE_OUTSIDE_COUNTRY`, with `pickup` or `destination` as its detail. The errand stays a draft. A scheduled
+  errand keeps the code in `schedule_failed_reason`, and its customer gets the notice that exists.
+- **`create_request`** takes any pin for a draft, as before. With `p_created_via` = `concierge`, which is Ask Suskii's
+  card and posts the errand with the same tap, it answers the same code and detail and writes nothing, so the card can
+  send the errand again with another pin.
+- **`set_request_business_details`** without an organisation keeps `p_onsite_contact_name` and
+  `p_onsite_contact_phone`, each optional, for a personal errand; the other details are dropped. It answers null, as
+  before. The number is part of what the idempotency key stands for, so a changed number needs a new key.
+- **`request_business_details`**: `organization_id` can be null. A personal errand has a row only when somebody was
+  named. The same people read it as before, the provider once the errand is paid for and theirs. 90 days after the
+  errand has ended the name and the number are deleted: a personal errand has no row then, a business errand keeps the
+  rest of its row.
+- **`set_first_country`** is new: `set_initial_country` with an idempotency key and the country the phone is in
+  (`p_phone_country`), which is only ever counted. `set_initial_country` stays as it is.
+- **`get_bootstrap`**: `remote_config` has `payments.card_first_abroad`, `false`. While it is true, a client whose phone
+  is outside the errand's country ticks "Card" first.
+- **`analytics_report`** knows `first_countries_monthly`: `day` (the last day of the month, today in a running one),
+  `country_code`, `phone_country` (ISO 3166-1, or `other`) and `accounts`, null for a small number.
+- The copy of somebody's data has `onsite_contact` with each errand: null, or `name` and `phone`.
+- **`db-types/tables.json`** follows `ALTER COLUMN` from now on. That also corrects
+  `meet_subscriptions.entitlement`, which has had no default since `20261206150000`.
+**MINOR**: well lit and sharp pictures, the server's part (2026-12-31, `20261231100000` to `20261231100300`,
+ADR-0073). The apps in use call and read everything as before.
+- **`get_bootstrap`**: `remote_config` has `photos.quality`, for every picture a person takes or picks:
+  `{"mode": "ask", "sharp_ask": 12, "sharp_hint": 20, "light_ask": 90, "light_hint": 130, "white_hint": 30}`. `mode` is
+  `off`, `hint` or `ask`. A country row takes the place of the global one as a whole, and no value is checked when it is
+  stored: an app that finds the key, or a part of it, missing or strange uses its own copy of the same numbers.
+  `light_ask` asks for nothing yet, it is only counted.
+- **`meet_submit_photo`, `meet_post_status`**: a last argument `p_ask_person` (boolean, default false), "please let a
+  person look". Such a photo is checked for safety as always and then waits for a person, also where clean photos are
+  approved at once. Six a day for photos and photo statuses together (`meet.photos.ask_person_per_day`), then
+  `ERR_MEET_DAILY_LIMIT` and nothing is taken. This day begins at midnight UTC for everybody.
+  `ERR_INVALID_ARGUMENT` with a text status. Both answer as before.
+- **`admin_meet_moderation_queue`**: `context.photo_label` can have `needs_person`: `asked` (its owner asked for a person)
+  or `blurred` (the next line), beside `scan`, `found` and `reason` when the check has something to say too.
+- **`meet_get_my_profile`**: behind a switch that is off (`meet.photos.quality_checks`, `refuse_blur`), the server sends a
+  very blurred profile photo back by itself: `rejected` with `low_quality`. After a profile's first one the next goes
+  to a person (`blurred`) and takes one of that day's six; with none left it is sent back too. The notice is the one a
+  person's refusal sends, with `reason_code` in its params.
+- **`admin_meet_user_summary`**: every entry of `refused_photos` says in `review_source` whose decision it was: `auto`
+  (the system, with `decided_by` null), `person`, or null for one from before this was kept. It stays when another
+  photo takes the place and `status` turns to `removed`.
+- `edge-functions.openapi.yaml`: what `meet-media-worker` measures. No app calls it.
+**MINOR**: the blue tick belongs to the photos a selfie was compared with (2026-12-31, `20261230230000`,
+`20261230230100`, ADR-0072). `verified` keeps its name and its meaning everywhere, and the released apps read all of
+it. The console that sends no photo ids goes on working.
+- **The rule.** The tick shows while the member's main photo, the first approved one, is a photo the selfie was compared
+  with. It goes when others see another main photo and is back when a compared one is first again.
+- **`meet_get_my_profile`**: every photo has `compared`, and there is `verification` with `main_photo_changed` (the tick
+  is away because of the main photo) and `in_review` (a selfie waits for its answer). Fixture:
+  `fixtures/meet/blue-tick.json`.
+- **`admin_meet_decide_verification`** takes a fifth, optional argument `p_photo_ids`: the photos that were really shown
+  next to the selfie, the large and the small picture of each (`media_path` and `thumb_path` in the queue). Read with an
+  approval only. It answers `ERR_INVALID_ARGUMENT` to an empty list or more than 20, `ERR_MEET_PHOTO_NOT_FOUND` when one
+  is not this member's or no photo is left to compare with, and `ERR_ILLEGAL_TRANSITION` when the main photo is not among
+  them: show the photos again. Its answer has two more fields: `verified` (the profile shows the tick now) and
+  `can_try_again` (Meet lets this member send another selfie).
+- **Without `p_photo_ids`** a yes counts for the photos that were in the queue when this person first read it after the
+  selfie came in. When the main photo is not one of them, the answer is `approved` with `verified` false and the member
+  is asked for a new selfie.
+- **Notices** of kind `meet_account`, title `notification.meet.verification.title`, link `/meet/me/verify`: new bodies
+  `notification.meet.verification.photo_changed` and `notification.meet.verification.expired`. The one about a refusal
+  is sent only to somebody who can try again.
+- **A selfie nobody answers** ends as `expired` after `meet.retention.verification_undecided_days` (30) and its picture
+  is erased; one whose picture is not there after a day. It counts as no try.
+**MINOR**: Meet selfies among what waits for staff (2026-12-30, `20261230200000`). The staff console and the
+monitoring read this, no app does.
+- `admin_overview` has two more columns, at its end: `meet_selfies_waiting` (integer) and
+  `meet_selfies_oldest_hours` (integer, whole hours). Both are null for a role that does not decide selfies, and the
+  second when none waits.
+- `health?scope=queues` has `checks.meet_selfies`, with the hours of the other queues (`ops.queue_alarm_hours`), and
+  also fails for it.
+- A selfie counts from the moment it was sent until it is decided, while its picture is there and its member is
+  neither suspended nor turned away from Meet.
 **MINOR**: nobody pays for a provider who may not take work any more, and an alert address belongs to one account
 (2026-12-31, `20261230130000`, `20261230130100`, `20261230130500`). No argument and no shape changes, and the released
 app reads all of it.

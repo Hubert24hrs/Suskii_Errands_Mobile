@@ -234,8 +234,13 @@ SELECT is(pg_temp.standing('e1480000-0000-4000-8000-000000000001'), 'in_review',
   'a new one puts them back in review');
 
 -- ---------------------------------------------------------------------------
--- P3. Where the shape of a number is certain, a number of another shape is refused.
+-- P3. Where the shape of a number is certain, a number of another shape is refused. The BVN and the
+-- voter's card left Nigeria's list (20261230210500), so theirs is asked of the rule itself.
 -- ---------------------------------------------------------------------------
+SELECT ok(NOT private.identity_number_fits('NG', 'bvn', '2230000148'), 'a BVN of ten digits is none');
+SELECT ok(private.identity_number_fits('NG', 'bvn', '22300000148'), 'eleven digits are a BVN');
+SELECT ok(private.identity_number_fits('NG', 'voters_card', '90F5B148'),
+  'a voter''s card has letters and all');
 CREATE FUNCTION pg_temp.send(p_key text, p_kind text, p_number text) RETURNS text
 LANGUAGE plpgsql AS $fn$
 BEGIN
@@ -253,8 +258,7 @@ FROM (VALUES
   (2, 'nin', '1480000003', 'so is one of ten'),
   (3, 'nin', '148000000033', 'one of twelve'),
   (4, 'nin', '1480000000A', 'one with a letter in it'),
-  (5, 'national_id', '12345', 'and one the app calls by another name'),
-  (6, 'bvn', '2230000148', 'a BVN is held to the same')) v (n, kind, number, why)
+  (5, 'national_id', '12345', 'and one the app calls by another name')) v (n, kind, number, why)
 ORDER BY v.n;
 RESET ROLE;
 SELECT is((SELECT count(*)::int FROM kyc.identity_documents d
@@ -267,10 +271,9 @@ SET LOCAL ROLE authenticated;
 SELECT is(pg_temp.send('key-148-c-taken-00000' || v.n, v.kind, v.number), 'taken', v.why)
 FROM (VALUES
   (1, 'passport', 'A1480000', 'a passport is taken as it was, letters and all'),
-  (2, 'voters_card', '90F5B148', 'and a voter''s card'),
-  (3, 'drivers_licence', 'ABC148', 'and a driver''s licence'),
-  (4, 'bvn', '22300000148', 'eleven digits are a BVN'),
-  (5, 'nin', '1480-0000 003', 'and a NIN, however they are spaced')) v (n, kind, number, why)
+  (2, 'drivers_licence', 'ABC148', 'and a driver''s licence'),
+  (3, 'nin', '1480-0000 003', 'eleven digits are a NIN, however they are spaced'))
+  v (n, kind, number, why)
 ORDER BY v.n;
 SELECT is(pg_temp.send('key-148-c-refused-0007', 'nin', '14800'), '22023 ERR_INVALID_ARGUMENT',
   'a wrong one sent later is refused');

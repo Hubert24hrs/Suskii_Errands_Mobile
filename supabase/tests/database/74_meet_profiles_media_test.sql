@@ -971,14 +971,15 @@ SET LOCAL ROLE authenticated;
 INSERT INTO results VALUES ('mine', public.meet_get_my_profile());
 RESET ROLE;
 SELECT is((SELECT array_agg(k ORDER BY k) FROM results, jsonb_object_keys(r) k WHERE name = 'mine'),
-  ARRAY['catalogue', 'photos', 'prefs', 'privacy', 'profile', 'prompts'],
-  'meet_get_my_profile: profile, photos, prompts, prefs, privacy, and the key catalogue');
+  ARRAY['catalogue', 'photos', 'prefs', 'privacy', 'profile', 'prompts', 'verification'],
+  'meet_get_my_profile: profile, photos, verification, prompts, prefs, privacy, and the key catalogue');
 SELECT is(
   (SELECT jsonb_agg(p - 'id' - 'media_path' - 'thumb_path' ORDER BY (p ->> 'position')::int)
    FROM results, jsonb_array_elements(r -> 'photos') p WHERE name = 'mine'),
-  '[{"position": 0, "status": "approved", "reason_code": null, "failure_reason": null},
-    {"position": 1, "status": "rejected", "reason_code": "other", "failure_reason": null},
-    {"position": 2, "status": "failed", "reason_code": null, "failure_reason": "bad_dimensions"}]'::jsonb,
+  '[{"position": 0, "status": "approved", "reason_code": null, "failure_reason": null, "compared": false},
+    {"position": 1, "status": "rejected", "reason_code": "other", "failure_reason": null, "compared": false},
+    {"position": 2, "status": "failed", "reason_code": null, "failure_reason": "bad_dimensions",
+     "compared": false}]'::jsonb,
   'every photo in every state but removed; an underage-appearance rejection reads as other');
 SELECT is((SELECT r -> 'prefs' FROM results WHERE name = 'mine'),
   '{"seeking": "everyone", "age_min": 18, "age_max": 60, "max_band_km": 50, "intents": []}'::jsonb,

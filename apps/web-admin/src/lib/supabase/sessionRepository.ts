@@ -208,6 +208,11 @@ export class SupabaseMetricsRepository extends SupabaseAdminRepo {
       exportsWaiting: waitingCount(row['exports_waiting']),
       reportsWaiting: waitingCount(row['reports_waiting']),
       meetReportsWaiting: waitingCount(row['meet_reports_waiting']),
+      meetSelfiesWaiting: waitingCount(row['meet_selfies_waiting']),
+      meetSelfiesOldestHours:
+        typeof row['meet_selfies_oldest_hours'] === 'number'
+          ? row['meet_selfies_oldest_hours']
+          : undefined,
     }));
   }
 }

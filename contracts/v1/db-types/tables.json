@@ -3193,7 +3193,7 @@
             "type": "string"
           },
           "nullable": false,
-          "server_default": true
+          "server_default": false
         },
         {
           "name": "gives_access",
@@ -3777,7 +3777,8 @@
               "meet_match",
               "meet_message",
               "meet_reminder",
-              "meet_account"
+              "meet_account",
+              "meet_request"
             ],
             "enum_name": "notification_kind"
           },
@@ -6958,7 +6959,7 @@
             "type": "string",
             "format": "uuid"
           },
-          "nullable": false,
+          "nullable": true,
           "server_default": false
         },
         {

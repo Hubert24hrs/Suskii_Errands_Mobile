@@ -1,0 +1,128 @@
+{
+  "$comment": "The blue tick and the main photo (ADR-0072). An approval remembers which photos the selfie was compared with (`compared`). The tick (`profile.verified`) shows while the main photo others see, the first approved one, is one of them. The tick is the server's to decide: an app never works it out from `compared`, it only uses it to warn before a change of the main photo that would take the tick away.",
+  "meet_get_my_profile": {
+    "with_the_tick": {
+      "profile": {
+        "id": "ac98cb56-429f-47c0-a8a2-04681d1b0974",
+        "first_name": "Ifeoma",
+        "status": "active",
+        "verified": true
+      },
+      "photos": [
+        {
+          "id": "ca6b4a5c-a4e9-42a9-a1af-8dea9b4bf2db",
+          "position": 0,
+          "status": "approved",
+          "reason_code": null,
+          "failure_reason": null,
+          "media_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/p/ca6b4a5c-a4e9-42a9-a1af-8dea9b4bf2db.jpg",
+          "thumb_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/pt/ca6b4a5c-a4e9-42a9-a1af-8dea9b4bf2db.jpg",
+          "compared": true
+        },
+        {
+          "id": "7873e38f-618c-4e78-a92c-920410f7f8aa",
+          "position": 1,
+          "status": "approved",
+          "reason_code": null,
+          "failure_reason": null,
+          "media_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/p/7873e38f-618c-4e78-a92c-920410f7f8aa.jpg",
+          "thumb_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/pt/7873e38f-618c-4e78-a92c-920410f7f8aa.jpg",
+          "compared": false
+        }
+      ],
+      "verification": {
+        "main_photo_changed": false,
+        "in_review": false
+      }
+    },
+    "main_photo_changed": {
+      "note": "The second photo was put first. The first one still counts: putting it first again brings the tick back without a new selfie.",
+      "profile": {
+        "id": "ac98cb56-429f-47c0-a8a2-04681d1b0974",
+        "first_name": "Ifeoma",
+        "status": "active",
+        "verified": false
+      },
+      "photos": [
+        {
+          "id": "7873e38f-618c-4e78-a92c-920410f7f8aa",
+          "position": 0,
+          "status": "approved",
+          "reason_code": null,
+          "failure_reason": null,
+          "media_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/p/7873e38f-618c-4e78-a92c-920410f7f8aa.jpg",
+          "thumb_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/pt/7873e38f-618c-4e78-a92c-920410f7f8aa.jpg",
+          "compared": false
+        },
+        {
+          "id": "ca6b4a5c-a4e9-42a9-a1af-8dea9b4bf2db",
+          "position": 1,
+          "status": "approved",
+          "reason_code": null,
+          "failure_reason": null,
+          "media_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/p/ca6b4a5c-a4e9-42a9-a1af-8dea9b4bf2db.jpg",
+          "thumb_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/pt/ca6b4a5c-a4e9-42a9-a1af-8dea9b4bf2db.jpg",
+          "compared": true
+        }
+      ],
+      "verification": {
+        "main_photo_changed": true,
+        "in_review": false
+      }
+    },
+    "never_verified_and_waiting": {
+      "note": "A first selfie is with the reviewers. No photo is compared before an approval.",
+      "verification": {
+        "main_photo_changed": false,
+        "in_review": true
+      }
+    }
+  },
+  "notices": {
+    "photo_changed": {
+      "kind": "meet_account",
+      "title_key": "notification.meet.verification.title",
+      "body_key": "notification.meet.verification.photo_changed",
+      "deep_link": "/meet/me/verify",
+      "params": {}
+    },
+    "expired": {
+      "kind": "meet_account",
+      "title_key": "notification.meet.verification.title",
+      "body_key": "notification.meet.verification.expired",
+      "deep_link": "/meet/me/verify",
+      "params": {}
+    }
+  },
+  "admin_meet_decide_verification": {
+    "note": "`p_photo_ids` are the photos of which the large and the small picture were both shown next to the selfie.",
+    "request": {
+      "p_idempotency_key": "console-selfie-decision-0001",
+      "p_verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
+      "p_approve": true,
+      "p_reason_code": null,
+      "p_photo_ids": [
+        "ca6b4a5c-a4e9-42a9-a1af-8dea9b4bf2db"
+      ]
+    },
+    "approved": {
+      "verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
+      "status": "approved",
+      "verified": true,
+      "can_try_again": true
+    },
+    "approved_and_no_tick": {
+      "note": "Only without `p_photo_ids`: the main photo was not in the queue when this person first read it after the selfie came in. The member has been asked for a new selfie.",
+      "verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
+      "status": "approved",
+      "verified": false,
+      "can_try_again": true
+    },
+    "rejected_and_suspended": {
+      "verification_id": "3b0a6a56-6d0e-4a55-8f0d-5b1a2ab0a3b1",
+      "status": "rejected",
+      "verified": false,
+      "can_try_again": false
+    }
+  }
+}

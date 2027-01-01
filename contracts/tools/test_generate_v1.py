@@ -120,6 +120,20 @@ class TableTest(unittest.TestCase):
         t = pgparse.load_tables(self.root / "supabase" / "migrations")["public.t"]
         self.assertEqual([c.name for c in t.columns], ["id", "a", "b", "c"])
 
+    def test_what_a_later_alter_column_says_of_a_column_is_followed(self):
+        write(self.root, "supabase/migrations/1_a.sql",
+              "CREATE TABLE public.t (id uuid PRIMARY KEY, a uuid NOT NULL, b text, "
+              "c integer NOT NULL DEFAULT 0, d integer);\n")
+        write(self.root, "supabase/migrations/2_b.sql",
+              "ALTER TABLE public.t\n  ALTER COLUMN a DROP NOT NULL,\n"
+              "  ADD CONSTRAINT t_a CHECK (a IS NOT NULL OR b IS NOT NULL);\n"
+              "ALTER TABLE public.t ALTER COLUMN b SET NOT NULL, ALTER COLUMN c DROP DEFAULT, "
+              "ALTER d SET DEFAULT 5;\n")
+        t = pgparse.load_tables(self.root / "supabase" / "migrations")["public.t"]
+        self.assertEqual({c.name: (c.not_null, c.has_default) for c in t.columns},
+                         {"id": (True, False), "a": (False, False), "b": (True, False),
+                          "c": (True, False), "d": (False, True)})
+
     def test_table_constraints_are_not_columns(self):
         write(self.root, "supabase/migrations/1_a.sql",
               "CREATE TABLE public.t (\n  id uuid,\n  a text,\n"
@@ -183,6 +197,28 @@ class RequirementsTest(unittest.TestCase):
         fn = pgparse.Function("public", "approve", [], "void", "plpgsql", True, body, "x.sql")
         self.assertEqual(generate_v1.requirements(fn)["recent_mfa"], "totp within 5 minutes")
         self.assertIn("ERR_REAUTH_REQUIRED", generate_v1.describe(fn, {})["errors"])
+
+    def test_a_rule_in_a_shared_helper_lists_its_codes_for_every_function_that_calls_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "supabase/migrations/1_a.sql",
+                  "CREATE FUNCTION private.check_id_number(p_a text) RETURNS void LANGUAGE plpgsql "
+                  "AS $$ BEGIN RAISE EXCEPTION 'ERR_OLD_CODE'; END $$;\n"
+                  "CREATE FUNCTION private.other(p_a text) RETURNS void LANGUAGE plpgsql "
+                  "AS $$ BEGIN RAISE EXCEPTION 'ERR_INTERNAL'; END $$;\n"
+                  "CREATE FUNCTION public.f(p_a text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN "
+                  "PERFORM private.check_id_number(p_a); PERFORM private.other(p_a); "
+                  "RAISE EXCEPTION 'ERR_OWN_CODE'; END $$;\n"
+                  "CREATE FUNCTION public.g(p_a text) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;\n"
+                  "GRANT EXECUTE ON FUNCTION public.f(text), public.g(text) TO authenticated;\n")
+            # The helper as the last migration leaves it is the one that counts.
+            write(root, "supabase/migrations/2_b.sql",
+                  "CREATE OR REPLACE FUNCTION private.check_id_number(p_a text) RETURNS void "
+                  "LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'ERR_NEW_CODE'; END $$;\n")
+            listed = {f["name"]: f["errors"]
+                      for f in generate_v1.build(root)["rpc-catalog/index.json"]["functions"]}
+        # `private.other` is not one of the named helpers, so its code stays its own.
+        self.assertEqual(listed, {"f": ["ERR_NEW_CODE", "ERR_OWN_CODE"], "g": []})
 
     def test_a_skeleton_stub_raises_feature_unavailable_and_says_it_is_not_built(self):
         body = (

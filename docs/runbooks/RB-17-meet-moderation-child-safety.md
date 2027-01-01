@@ -71,6 +71,25 @@ Since 2026-12-22 (`20261222120510`) the queue alarm (`health?scope=queues`, RB-0
 Meet report of any kind has waited longer than a day, unless it is escalated. Photos that wait, and
 held words that are not about a child, page nobody.
 
+**Selfies for the blue tick are answered within 24 hours.** Whoever asks for the tick sends a selfie,
+and a person compares it with their photos: console, *Meet selfies*, for a verification officer, a Meet
+moderator or a super admin. The person reads that it is in review, not for how long. The dashboard's
+card *Meet selfies to check* says how many wait and how long the oldest has, and the same number stands
+beside the page in the menu (`20261230200000`). A Meet moderator with no other role has no dashboard
+and starts on the page itself. Once a selfie has waited longer than a day, the queue alarm fails, as
+`meet_selfies`.
+
+**The page can list more than the card counts.** The card and the alarm count a selfie while its
+picture is there and its owner has a Meet profile and is neither suspended nor turned away from Meet.
+So open the page every day, also when the card shows 0 (RB-01, *The queues, every day*), and decide
+what is left there like any other: a selfie is deleted 30 days after its decision, or once no report
+about a child or somebody under 18 is open on its owner, if that is later. When a suspension ends, a
+selfie nobody has decided counts again with all the time since it was sent, so it can be late at once.
+
+**Nobody decides their own selfie.** It is on neither their card nor their page, and the alarm counts
+it. While one person decides the selfies alone, their own keeps the alarm on once a day has passed,
+until a second person has one of the three roles and decides it, or they delete their Meet profile.
+
 **What pages** is the safety alarm (`health?scope=safety`), the same alert as an unacknowledged SOS
 (RB-06). Since 2026-12-22 (`20261222130100`) it fails while any of these counts is above zero:
 
@@ -421,6 +440,7 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
      AND ((key = 'meet.v5' AND payload = '{"testers_only": true}')
           OR key IN ('meet.discovery', 'meet.nearby', 'meet.chat', 'meet.statuses', 'meet.games',
                      'meet.photo_verification'));
+   -- 'meet.tag_along' is not one of them: it stays off and is opened separately, later.
    ```
 
    It must answer `UPDATE 7`. The readiness guard allows this before the checklist is complete.

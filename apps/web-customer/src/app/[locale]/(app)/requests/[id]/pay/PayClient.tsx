@@ -43,6 +43,12 @@ const TOP_UP_SHOWN: ReadonlySet<FloatTopUpStatus> = new Set(['approved', 'paid',
 
 /** Why a payment failed when its window closed, as private.expire_payments writes it. */
 const WINDOW_CLOSED = 'payment_ttl_expired';
+// The money arrived when the provider may not work any more: the server sends it back whole.
+const PROVIDER_GONE = 'provider_unavailable';
+
+// The price and the payment of an agreed errand are refused with this code for one reason only.
+const payErrorText = (dict: Dictionary, error: unknown) =>
+  isAppError(error, 'ERR_OFFER_NOT_ACTIVE') ? dict.payment.providerGone : errorText(dict, error);
 
 /** Baseline fetch (resolves unknown ids) + live updates via watchJob. */
 function useJob(jobId: string) {
@@ -634,7 +640,7 @@ export function PayClient({
       if (isAppError(e, 'ERR_VERIFICATION_REQUIRED')) {
         setVerificationRequired(true);
       } else {
-        setError(errorText(dict, e));
+        setError(payErrorText(dict, e));
       }
     } finally {
       setBusy(false);
@@ -854,6 +860,7 @@ export function PayClient({
   // line by line from the server, then the method and the pay button. ---
   const failed = payment?.status === 'failed';
   const windowClosed = failed && payment?.failureReasonKey === WINDOW_CLOSED;
+  const goesBack = failed && payment?.failureReasonKey === PROVIDER_GONE;
   const total = quote.data?.total;
   const canPay =
     PAYABLE.has(job.status) &&
@@ -872,7 +879,20 @@ export function PayClient({
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
       {header}
-      {failed ? (
+      {goesBack ? (
+        <section
+          data-testid="pay-goes-back"
+          className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised"
+        >
+          <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
+            {dict.payment.goesBackTitle}
+          </h2>
+          <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">
+            {dict.payment.goesBackBody}
+          </p>
+          <MoneyLeft dict={dict} locale={locale} text={dict.disputes.refundTimes} />
+        </section>
+      ) : failed ? (
         <section
           data-testid="pay-failed"
           className="mt-xxl rounded-lg border border-error bg-error/10 p-xl dark:border-error-dark dark:bg-error-dark/20"
@@ -898,7 +918,7 @@ export function PayClient({
           {quote.isError ? (
             <div role="alert" className="mt-sm flex flex-wrap items-center justify-between gap-md">
               <p className="text-body-small text-error dark:text-error-dark">
-                {errorText(dict, quote.error)}
+                {payErrorText(dict, quote.error)}
               </p>
               <button
                 type="button"

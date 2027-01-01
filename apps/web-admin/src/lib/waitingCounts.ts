@@ -5,10 +5,12 @@
 import type { AdminAction } from '../mocks/repos/permissions';
 import type { AdminRole, CountryMetrics, WaitingCounts } from '../mocks/types';
 import type { PermissionMatrix } from './access';
+import type { Dictionary } from './i18n';
 
 export type WaitingQueue =
   | 'reports'
   | 'meetReports'
+  | 'meetSelfies'
   | 'tickets'
   | 'idChecks'
   | 'withdrawals'
@@ -18,6 +20,8 @@ export type WaitingQueue =
 interface QueueRule {
   queue: WaitingQueue;
   field: keyof WaitingCounts;
+  /** Where the server says how long the oldest one has waited, for a queue that has it. */
+  oldest?: 'meetSelfiesOldestHours';
   /** Missing when the console has no page for it. */
   href?: string;
   /** Who can work it, as the server decides: a permission, or the roles themselves. */
@@ -39,6 +43,14 @@ const QUEUES: readonly QueueRule[] = [
     href: '/meet-safety',
     who: ['super_admin', 'meet_moderator'],
   },
+  {
+    // admin_meet_verification_queue, which a country admin may call but has no page for
+    queue: 'meetSelfies',
+    field: 'meetSelfiesWaiting',
+    oldest: 'meetSelfiesOldestHours',
+    href: '/meet-verification',
+    who: 'meetVerification.review',
+  },
   { queue: 'tickets', field: 'ticketsWaiting', href: '/support', who: 'support.manage' },
   { queue: 'idChecks', field: 'kycWaiting', href: '/verification', who: 'verification.review' },
   {
@@ -57,10 +69,15 @@ const QUEUES: readonly QueueRule[] = [
   { queue: 'exports', field: 'exportsWaiting', who: ['super_admin'] },
 ];
 
+/** The queues whose count also stands beside their page in the menu. */
+const IN_MENU: readonly WaitingQueue[] = ['meetSelfies'];
+
 export interface WaitingCard {
   queue: WaitingQueue;
   /** Null when the server did not send it. */
   count: number | null;
+  /** Whole hours, when something waits in a queue whose age the server sends. */
+  oldestHours?: number;
   href?: string;
 }
 
@@ -80,12 +97,38 @@ export function waitingCards(
   roles: readonly AdminRole[],
   permissions: PermissionMatrix,
 ): WaitingCard[] {
-  return QUEUES.flatMap(({ queue, field, href, who }) => {
+  return QUEUES.flatMap(({ queue, field, oldest, href, who }) => {
     const allowed = typeof who === 'string' ? permissions[who] : who;
     if (!roles.some((role) => allowed.includes(role))) return [];
     const counts = metrics.map((m) => m[field]).filter((n) => n !== undefined);
     if (counts.length === 0) return [];
     const count = counts.reduce((sum, n) => sum + n, 0);
-    return [{ queue, href, count: Number.isNaN(count) ? null : count }];
+    const card: WaitingCard = { queue, href, count: Number.isNaN(count) ? null : count };
+    const ages = oldest ? metrics.map((m) => m[oldest]).filter((h) => h !== undefined) : [];
+    if (ages.length > 0) card.oldestHours = Math.max(...ages);
+    return [card];
   });
+}
+
+/** The line under a card's number. An age is in hours for two days, and then in days. */
+export function cardHint(
+  { count, oldestHours, href }: WaitingCard,
+  words: Dictionary['dashboard'],
+): string | undefined {
+  if (count === null) return words.waiting.notReadHint;
+  if (oldestHours === undefined) return href ? undefined : words.waiting.exportsHint;
+  if (oldestHours < 1) return words.oldest.underHour;
+  if (oldestHours < 2) return words.oldest.oneHour;
+  return oldestHours < 48
+    ? words.oldest.hours.replace('{n}', String(oldestHours))
+    : words.oldest.days.replace('{n}', String(Math.floor(oldestHours / 24)));
+}
+
+/** What the menu shows beside a page, by its address. Nothing for a zero, or a count not read. */
+export function menuCounts(cards: readonly WaitingCard[]): Record<string, number> {
+  return Object.fromEntries(
+    cards.flatMap(({ queue, href, count }) =>
+      IN_MENU.includes(queue) && href && count ? [[href, count]] : [],
+    ),
+  );
 }

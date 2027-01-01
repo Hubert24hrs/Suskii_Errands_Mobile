@@ -50,6 +50,15 @@ test('a refusal says what was wrong, not to try again', () => {
   );
 });
 
+test('an error that is not one of ours says so, and keeps the code it came with', () => {
+  for (const code of ['22P02', '22P05', '22003', '57014', 'PGRST202']) {
+    const error = mapSupabaseError({ code, message: 'invalid input syntax', details: 'x', hint: null });
+    assert.deepEqual([error.code, error.details], ['ERR_UNKNOWN', code]);
+    assert.equal(errorText(en, error), GENERAL);
+  }
+  assert.equal(mapSupabaseError({ message: '<html>502 Bad Gateway</html>' }).details, undefined);
+});
+
 test('every code the site itself names has words', () => {
   const without = Object.values(ErrorCodes).filter((code) => !(code in en.errors));
   assert.deepEqual(without, []);

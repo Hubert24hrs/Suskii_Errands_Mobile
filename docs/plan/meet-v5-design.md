@@ -347,7 +347,8 @@ web-admin: Meet moderation, reports, verifications, readiness and testers (M1); 
 3. `meet-media-worker` strips metadata in `_shared/media/strip_metadata.ts`:
    - JPEG: APP1–APP15 and COM segments, except the first EXIF block's orientation, which is rewritten alone in a minimal APP1 (phones store a portrait photo as landscape pixels plus that tag, so without it the photo shows sideways). The app writes the same block before upload;
    - PNG: tEXt, iTXt, zTXt, eXIf and tIME chunks;
-   - WebP: EXIF and XMP chunks, clearing the VP8X flags.
+   - WebP: EXIF and XMP chunks, clearing the VP8X flags;
+   - (rev. 2026-12-31) a file in far more parts than encoders write is refused as `corrupt`: over 1,024 segments and scans in a JPEG or chunks in a WebP, or over 8,192 chunks in a PNG (`MAX_PARTS`). In a PNG of 8 MB, the inbox's limit, FFmpeg writes about 2,050 chunks and the phones and browsers 1,030 or fewer.
 4. It checks the magic bytes, the size and the dimensions (main 320–4096 px, thumb 160–480 px), and computes SHA-256.
 5. It writes both files to `meet-media` and deletes the inbox objects.
 6. `gateway_meet_media_ingested` sets the photo to `pending_review`, opens a `meet_photo` case and raises `photo_reuse` when the hash matches another user's photo.
@@ -1074,10 +1075,11 @@ Format below: **name(args) → returns** | key | feature/caller | errors (beyond
 - **`meet_set_discovery_prefs(p_idempotency_key, p_seeking text, p_age_min int, p_age_max int, p_max_band_km int, p_intents text[], p_sensitive_consent bool)` → void** | key.
   - Errors: `ERR_INVALID_ARGUMENT`, `ERR_CONSENT_REQUIRED` (the first non-'everyone' seeking value).
 - **`meet_get_my_profile()` → jsonb** | read. Returns `{profile, photos[{id, position, status, reason_code, media_path, thumb_path}], prompts[], prefs, privacy}`.
-- **`meet_submit_photo(p_idempotency_key, p_inbox_path text, p_thumb_inbox_path text, p_position int)` → `{photo_id, status:'processing'}`** | key.
+- **`meet_submit_photo(p_idempotency_key, p_inbox_path text, p_thumb_inbox_path text, p_position int, p_ask_person bool default false)` → `{photo_id, status:'processing'}`** | key.
   - Both objects must exist under `meet-inbox/<uid>/`.
   - Emits `meet.media.ingest`.
-  - Errors: `ERR_UPLOAD_NOT_FOUND`, `ERR_MEET_PHOTO_LIMIT`, `ERR_INVALID_ARGUMENT`.
+  - (rev. 2026-12-31, `20261231100100`, ADR-0073) With `p_ask_person` the photo waits for a person after the check, also where clean ones are approved at once.
+  - Errors: `ERR_UPLOAD_NOT_FOUND`, `ERR_MEET_PHOTO_LIMIT`, `ERR_INVALID_ARGUMENT`, `ERR_MEET_DAILY_LIMIT` (asked for a person too often today).
 - **`meet_remove_photo(p_idempotency_key, p_photo_id uuid)`** and **`meet_reorder_photos(p_idempotency_key, p_photo_ids uuid[])`** → void | key | owner.
   - Removal emits `storage.erase_object` for both files. Removing the last approved photo makes the profile undiscoverable.
   - Errors: `ERR_MEET_PHOTO_NOT_FOUND`.
@@ -1149,9 +1151,10 @@ Format below: **name(args) → returns** | key | feature/caller | errors (beyond
 
 **Statuses** (`meet.statuses`)
 
-- **`meet_post_status(p_idempotency_key, p_kind, p_body, p_background_key, p_inbox_path, p_thumb_inbox_path, p_audience)` → `{status_id, state}`** | key.
+- **`meet_post_status(p_idempotency_key, p_kind, p_body, p_background_key, p_inbox_path, p_thumb_inbox_path, p_audience, p_ask_person bool default false)` → `{status_id, state}`** | key.
   - A text status goes `live` after screening. A photo status goes to processing, then review.
-  - Errors: `ERR_MEET_CARD_REQUIRED` (below `post_min_card`), `ERR_MEET_VERIFICATION_REQUIRED` (a photo without verification), `ERR_MEET_STATUS_LIMIT`, `ERR_MEET_CONTACT_NOT_ALLOWED`, `ERR_MEET_SOLICITATION_NOT_ALLOWED`, `ERR_CONTENT_NOT_ALLOWED`, `ERR_UPLOAD_NOT_FOUND`.
+  - (rev. 2026-12-31, `20261231100100`, ADR-0073) `p_ask_person` for a photo status, as for a photo and from the same daily allowance.
+  - Errors: `ERR_MEET_CARD_REQUIRED` (below `post_min_card`), `ERR_MEET_VERIFICATION_REQUIRED` (a photo without verification), `ERR_MEET_STATUS_LIMIT`, `ERR_MEET_DAILY_LIMIT` (asked for a person too often today), `ERR_MEET_CONTACT_NOT_ALLOWED`, `ERR_MEET_SOLICITATION_NOT_ALLOWED`, `ERR_CONTENT_NOT_ALLOWED`, `ERR_UPLOAD_NOT_FOUND`.
 - **`meet_delete_status(p_idempotency_key, p_status_id)` → void** | key.
 - **`meet_status_ring()` → setof `{card-lite, is_me, statuses[{id, kind, body, background_key, media_path, thumb_path, expires_at, seen}]}`** | read. Own first, then unseen, then seen. Audience-checked.
 - **`meet_view_status(p_status_id)` → void** | idempotent on the PK.
@@ -1202,7 +1205,7 @@ All require aal2, call `private.audit_write` before returning, and restate count
 | `admin_meet_approve_ban(p_idempotency_key, p_approval_id)` | super_admin (four eyes via `approvals_four_eyes`) | |
 | `admin_meet_lift_suspension(p_idempotency_key, p_suspension_id, p_note)` | meet_moderator (own ≤ 30-day ones), super_admin | Errors: `ERR_MEET_SUSPENSION_NOT_FOUND` |
 | `admin_meet_correct_birth_date(p_idempotency_key, p_user_id, p_birth_date, p_evidence_note)` | super_admin | Sets `method='support_corrected'` |
-| `admin_meet_user_summary(p_user_id)` | meet_moderator, super_admin. support_agent gets `{has_profile, status, suspended_until}` only | Returns: eligibility (age and method, **never the birth date**), profile status, photo counts by status, reports received by reason, safety events in the last 30 days by kind, restrictions, suspensions. M2 adds wallet and purchases. **Never prefs, seeking or messages** |
+| `admin_meet_user_summary(p_user_id)` | meet_moderator, super_admin. support_agent gets `{has_profile, status, suspended_until}` only | Returns: eligibility (age and method, **never the birth date**), profile status, photo counts by status, the refused photos with their reason and (rev. 2026-12-31, `20261231100300`) whether the system or a person decided, reports received by reason, safety events in the last 30 days by kind, restrictions, suspensions. M2 adds wallet and purchases. **Never prefs, seeking or messages** |
 | `admin_meet_verification_queue(p_limit)` | verification_officer, meet_moderator, super_admin | |
 | `admin_meet_decide_verification(p_idempotency_key, p_verification_id, p_approve, p_reason_code)` | same roles | No self-review |
 | `admin_meet_verification_access(p_verification_id, p_reason_code)` → path | same roles | Called by `kyc-document-url`. Writes `audit.kyc_access` first; requires TOTP within 5 min |

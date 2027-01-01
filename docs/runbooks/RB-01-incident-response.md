@@ -35,7 +35,7 @@ Safety overrides everything: **any report that a person may be in danger is hand
 | Cost alarm | *suskii-prod: cost alarm* (`health?scope=cost`): AI spend, geocoding or auth email past its threshold. See [Cost and security alarms](#cost-and-security-alarms) |
 | Security alarm | *suskii-prod: security alarm* (`health?scope=security`): refused webhook signatures, new fraud flags or failed device integrity past their thresholds. Same section |
 | Money alarm | *suskii-prod: money alarm* (`health?scope=money`): a paid job with no progress for 48 hours, a payout the gateway has not answered for 24, a payout or a refund it refused for a reason of ours, a payout or a refund that has waited 24 hours for our balance, a payout nobody has paid by hand, a payout paid after it had ended, a payment that came in an hour ago and is not in the books, or a dispute an hour past its deadline. Not an outage. The body's `checks` says which: `stalled_paid_jobs`, support works the list (RB-02, *Stalled paid jobs*); `stuck_payouts`, finance looks each transfer up at the gateway (RB-04, *Payout stuck at the gateway*); `held_payouts`, `payouts_waiting_for_balance` and `payouts_by_hand`, finance (RB-04, *Payout held for staff*, *The balance is too low* and *Paying providers by hand*); `payouts_paid_after_end`, finance the same day, because a provider may be paid twice (RB-04, *A payout paid after it had ended*); `unbooked_payments`, finance the same day, because a customer may have paid twice (RB-03, *Payment exceptions*); `refunds_waiting`, finance fixes the cause and the refund goes by itself (RB-02, *A refund the gateway refused*); `overdue_disputes`, dispute officers decide the queue (RB-02, *Disputes*) |
-| Queue alarm | *suskii-prod: work waiting for staff* (`health?scope=queues`): a ticket, an ID or business check, a withdrawal to approve, a copy of somebody's data or a report has waited for staff more than 24 hours. Not an outage. The body's `checks` says which queue. See [Cost and security alarms](#cost-and-security-alarms) |
+| Queue alarm | *suskii-prod: work waiting for staff* (`health?scope=queues`): a ticket, an ID or business check, a Meet selfie, a withdrawal to approve, a copy of somebody's data or a report has waited for staff more than 24 hours. Not an outage. The body's `checks` says which queue. See [Cost and security alarms](#cost-and-security-alarms) |
 | Sentry | New issue spike on a function, filtered by `release` |
 | Budget alert | GCP budget at 50%, 80% or 100%, or forecast to pass 100% by the month's end; the same for the Vertex AI, Maps and `suskii-ops` budgets once their ids are set (`infra/terraform/modules/environment/budgets.tf`) |
 | Support / users | Tickets, social media, partner calls (SOS partner, gateway, KYC vendor) |
@@ -115,7 +115,7 @@ Read every check each time, not only the one you know.
 | `webhook_secret` | Webhooks refused since the gateway last accepted one, over the last 24 hours, by gateway (`refused_since_accepted`). One accepted webhook starts the count again | A wrong `FLW_SECRET_HASH` on a quiet platform, which refuses one or two webhooks a payment and never reaches `webhook_signatures`. Read the gateway's delivery log first: 401s from us mean the secret, no failed deliveries mean somebody else posted to the route (RB-02, Resolution E) | `ops.security_webhook_secret_refusals` (3) |
 | `fraud_flags` | New fraud flags in the window, by rule (`by_rule`), device integrity apart | Console → Risk. A burst from one rule just after the hourly sweep is often one pattern, such as one handset behind many accounts. A flag bans nobody (OD-25): suspending somebody is a person's decision | `ops.security_fraud_flags` (20) |
 | `device_integrity` | Accounts newly flagged for failing the device check. One open flag per account, so a handset failing all day is one | Many accounts on one platform at once, just after a release or a configuration change, is the verifier and not the users: read the `device-integrity` function's logs for its reasons before acting on any account. A few accounts: Console → Risk | `ops.security_integrity_failures` (10) |
-| `tickets`, `id_checks`, `withdrawals`, `exports`, `reports`, `meet_reports` | What waits for staff, by queue: how many (`waiting`), how many of those too long (`late`), and the hours of the oldest. A ticket counts from the first message nobody has answered, so a note to a colleague or taking the ticket does not start it again. An escalated report is counted and is never late. An ID number without a photo of the ID is not counted: it waits for the person (RB-05). What was already old when the alarm is switched on pages at once. While the alarm is open, something else that becomes late sends no email of its own: the same email is sent again every day (from the first `infra-deploy` after 2026-12-30), so look at every card each time | Console → Dashboard: each queue has a card and opens its page. The oldest first, until nothing is late. Late, and on no card you can see: it is about you, so somebody else has to do it, or it belongs to somebody who has given no country, or whose country is switched off, and a super admin finds it on the queue's own page. `exports` has no page: a super admin sends those copies from the database | `ops.queue_alarm_hours` (24). `exports` follows `ops.export_alarm_hours` where that is set: use it if the copies go out on one day of the week, or this alarm stays open and cannot page for the rest |
+| `tickets`, `id_checks`, `withdrawals`, `exports`, `reports`, `meet_reports`, `meet_selfies` | What waits for staff, by queue: how many (`waiting`), how many of those too long (`late`), and the hours of the oldest. A ticket counts from the first message nobody has answered, so a note to a colleague or taking the ticket does not start it again. An escalated report is counted and is never late. An ID number without a photo of the ID is not counted: it waits for the person (RB-05). A Meet selfie counts from the moment it was sent, while its owner is neither suspended nor turned away from Meet (RB-17 section 1). What was already old when the alarm is switched on pages at once. While the alarm is open, something else that becomes late sends no email of its own: the same email is sent again every day (from the first `infra-deploy` after 2026-12-30), so look at every card each time | Console → Dashboard: each queue has a card and opens its page. The oldest first, until nothing is late. Late, and on no card you can see: it is about you, so somebody else has to do it, or it belongs to somebody who has given no country, or whose country is switched off, and a super admin finds it on the queue's own page. `exports` has no page: a super admin sends those copies from the database | `ops.queue_alarm_hours` (24). `exports` follows `ops.export_alarm_hours` where that is set: use it if the copies go out on one day of the week, or this alarm stays open and cannot page for the rest |
 
 The window is `ops.security_window_minutes` (60; 5 to 1440). A body of
 `{"status":"fail","reason":"unreachable"}` means the alarm itself could not run: the function or
@@ -178,6 +178,7 @@ be read, so open that page and look there.
 |---|---|---|
 | Reports about people and content | Support, country admin, super admin | We review every report (terms 20.6). Child safety comes first: RB-17 section 1 |
 | Meet reports | Meet moderator, super admin | Within 24 hours, 2 hours for child safety: RB-17 section 1 |
+| Meet selfies to check | Verification officer, Meet moderator, super admin | They read that it is in review, not for how long. We answer within 24 hours: RB-17 section 1 |
 | Support tickets | Support, country admin, super admin | We aim to reply within one business day (terms 28.1) |
 | ID and document checks | Verification officer, country admin, super admin | A provider cannot take a job until this is done. A business reads "a working day or two" |
 | Withdrawals to approve | Finance, super admin | A large withdrawal is paid as soon as it is approved (terms 16.6) |
@@ -187,7 +188,13 @@ be read, so open that page and look there.
 The *Meet reports* card also counts *Content waiting* on the same page: photos and texts that wait for
 a person (RB-17 section 2). A new member cannot be found until their first photo is decided.
 
-Then open two pages that have no card. **Meet selfies**: people who asked for the verified tick.
+Then open two pages, whatever the cards say.
+
+**Meet selfies** (verification officer, Meet moderator, super admin), also when its card shows 0. The
+card leaves out a selfie whose owner is suspended or was turned away from Meet, and the page lists it.
+Decide those like any other: the decision starts the days until a selfie is deleted (RB-17 section 1).
+One that does not open cannot be decided there, so tell whoever looks after the server.
+
 **Finance**, *Payment exceptions* (finance, super admin): a customer who paid twice on one payment page
 stands there as a late capture. The second payment is returned at the payment company by hand (RB-03,
 case 2). The money alarm says so after an hour, on a server that has `20261225180000`. It says nothing of
@@ -222,8 +229,9 @@ steps 2, 3 and 5 for them, and write it on their ticket.
    FROM auth.users u WHERE u.id = '<user_id>';
    ```
 
-   Treat it like a passport: their mobile number, saved access notes and trusted contacts are in it
-   in clear. Only the database owner and the service role can make it, no app and no staff role.
+   Treat it like a passport: their mobile number, saved access notes, trusted contacts and the people
+   they named at a place are in it in clear. Only the database owner and the service role can make it,
+   no app and no staff role.
 3. **Send it.** Save the `copy` cell as `suskii-data-<reference>.json` and send it, from the mailbox
    that answers `support@suskiierrand.com`, to the `email` of the same row. Never to another address,
    whatever the reason given: somebody who has lost that mailbox proves who they are first (privacy

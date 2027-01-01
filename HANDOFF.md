@@ -8227,6 +8227,61 @@ word it differently, and never wave a real key through.**
   live server, so the owner says yes first.
 - **It waits for 1.6.1.** Nothing of 1.7 goes into `main` before build 40 is out.
 - Google Play needs the new icon and the new banner in the same release (RB-15), and new screenshots after that.
+## 2026-12-30: the three websites on Next.js 16.5.3 (Claude)
+
+**Branch `chore/next-16`, on top of `chore/next-15-5-31` (#291). Nothing is deployed.** The live sites follow with the
+next `web-deploy`, before 31 January 2027, when the security releases of Next.js 15 end. ADR-0076 has the decision and
+the figures, and R-38 is closed. A visitor sees no difference: the same pages, the same CSS, the same security headers.
+This also closes the request of October to upgrade (part 15). Its hint about the adapter is out of date: 1.20.10 does
+build a 16.5 site, and then every address answers 500.
+
+What to know when working on the websites:
+
+- **Run `npm ci` after the merge** in every folder that builds them. The code and its settings now belong to Next.js 16
+  and React 19.3.1.
+- **Webpack stays**, with `--webpack` in every `dev` and `build` script. `next build` without it is a Turbopack build.
+- **Two settings look odd and are needed.** `process.env.BROWSERSLIST_ENV = 'css'` in each `next.config.ts` keeps the CSS
+  tools away from the list of browsers that is meant for the scripts. `experimental.optimisticRouting: false` keeps the
+  title of a page from being empty for a moment after a click, which made a screen reader name the page that was left.
+- **Each site has a small file `src/instrumentation-client.ts`** that Next.js runs before anything else. It repairs Back in
+  a tab that was open while the site moved to version 16 (this part can go in the spring of 2027), and on the public site
+  it lets Safari up to 14.0 read the pages. `tests/web-smoke/smoke.spec.ts` checks both.
+- **`next-env.d.ts` is no longer in git.** `next dev` and `next build` write it, each with a text of its own. A type
+  check before the first build works without it.
+- **A new version of `next`** needs the steps in `README.md` (*The web apps*), because npm leaves `next` out of the lock file
+  when it resolves it together with the `postcss` override. The Cloudflare adapter in `web-deploy.yaml` has to know the
+  version too; `infra/web/README.md` says how to start a site as a Worker before it goes out.
+- **The invitation page is opened twice in one test again.** The two tests had been split because of React error #418,
+  which version 16 no longer has: 0 of 9,856 repeated openings, against 351 of 4,000 with version 15.
+- **A first visit loads about 32 KB more of scripts, and a page asks the server more often for the pages behind its
+  links**: the home page of the customer website on a phone 19 times instead of 9. Both come with version 16.
+- **The Worker hands out the finished pages** instead of making each again for every request (ADR-0076, decision 7), so
+  one visit costs it less than with version 15. The build puts them among the static files (`web-deploy.yaml`, *Finished
+  pages*). A page changes only with the next deployment, so send each site out once in January for the year in the
+  footer. Nothing that belongs to one person may ever be written into a page on the server: it would be in the copy.
+- **`npm run dev` from a phone:** the page comes but does not react until the address of the computer stands in
+  `allowedDevOrigins`. `README.md` (*The web apps*) has the details. `localhost` and `127.0.0.1` work as before.
+- Not done, on purpose: Turbopack, and a linter (`next lint` is gone, and none of the sites had one).
+## 2026-12-30: Meet selfies on the staff dashboard (Claude)
+
+Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.
+
+- **A selfie for the blue tick is now among what waits for staff** (`20261230200000`, pgTAP 185).
+  `private.staff_queue_items()` has the queue `meet_selfies`, `admin_overview` says how many wait and how many hours the
+  oldest has, and `health?scope=queues` has the check `meet_selfies` with the hours of the other queues. Which ones
+  count: RB-17 section 1.
+- **The dashboard has a card, and the menu shows the number beside the page**, for super admins, verification officers
+  and Meet moderators. A moderator with no other role has no dashboard, so no number either: they start on the page.
+- **The page lists more than the card counts**: a selfie whose owner is suspended or was turned away from Meet is on
+  no card and in no alarm. RB-01's daily look opens the page also when the card shows 0, and the console's
+  `runbooks.test.mjs` holds that step.
+- **A new queue for staff belongs in all of these places**: `staff_queue_items`, `may_work_queue`, the list in
+  `get_queue_alarm`, a column of `admin_overview`, `QUEUES` in `waitingCounts.ts` with its mock and its mapper, and the
+  table in RB-01, which a test compares with the cards. `IN_MENU` in `waitingCounts.ts` puts a number in the menu.
+- **Whoever changes one of these four functions next starts from `20261230200000`**: `staff_queue_items`,
+  `may_work_queue`, `admin_overview` and `get_queue_alarm`.
+- **The database goes before the console.** Until then the card shows a dash and says that the number could not be read.
+- The text of the alarm's email is in `alarms.tf` and changes only with an `infra-deploy`.
 ## 2026-12-31: a call asks for the microphone before it rings anybody (Claude)
 
 - **`CallRoom` has a new step, `openMicrophone()`, and it comes before `call-token`.** The server rings the other person as
@@ -8237,3 +8292,72 @@ word it differently, and never wave a real key through.**
 - **Try it on a real phone before it goes out**: a fresh install, "Don't allow", then allowed in the phone's settings and
   *Retry*; a call taken by the person who is being rung; sound in both directions. The tests use a stand-in for the room.
 - Meet's last sign-up page says "being checked" only while no photo is through.
+
+## 2027-01-01: an email when an ID was decided (Claude)
+
+Branch `feat/mail-when-an-id-was-decided`. Database, the worker that sends notices, and what Ask Suskii knows. No app, no website. ADR-0079, OD-109.
+
+- **Who gets it.** A provider whose ID was approved or refused and whose phone got no alert, above all people who only use the website. One email for a decision: "approved" goes out with the step that completes the standing, "refused" with the first refusal of what was sent, and again when something was sent after that and refused, also when it was one half of the ID alone.
+- **`private.notify` names the text (`mail`), the worker decides.** Only the worker knows whether an alert went out in the same run. No other notice carries `mail`, so nothing else is ever sent by email, also not to people whose older settings have that channel on.
+- **Silent without a key.** `RESEND_API_KEY` is set nowhere yet. Without it none goes out and nobody notices anything. The record of the delivery then says `skipped`; on staging the practice sender writes `sent` with the provider `console`, and nothing leaves. An email went out when the record says `sent` and `resend`.
+- **It holds nobody up and leaves nothing behind.** These notices come last in a run, all emails of a run share ten seconds, and one that cannot be sent is given up after seven tries, or at once when the refusal would stay the same. Then the event is closed and `notification_deliveries` says `failed`: the health check warns and does not fail. An ordinary alert that cannot be sent still counts as stuck after eight tries.
+- **An alert that reached one phone has arrived** (`_shared/notifications/fcm.ts`). When the line to a second phone broke, it all went out again every minute, up to eight times.
+- **Two settings:** `mail.id_decisions` switches the emails off, `mail.max_per_day` (30) keeps the free plan's 100 emails a day for the codes of sign-up.
+- **The address is read when the email goes out** (`public.dispatch_mail_address`, for the service role only). It is in no event, no log and no delivery row.
+- **Ask Suskii's facts say that such an email may come**, which is true before the key is set and after it. Nobody has to change them on that day.
+- **Whoever adds an email for another notice** gives it a name where `private.notify` asks for one (today it asks `private.id_decision_mail` alone) and a text in `MAILS` (`_shared/notifications/mail.ts`). A channel switched on in somebody's settings is not enough, on purpose.
+- **For an app version:** somebody who told Android to show no notifications gets neither the alert nor the email, because the app registers the phone all the same.
+## 2027-01-01: on the website one form or card posts one errand (Claude)
+
+Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no ADR.
+
+- **`PostedErrand`** (`apps/web-customer/src/lib/postedErrand.ts`) is the errand behind the request form or behind one
+  conversation with Ask Suskii, until it is posted. Tried again it stays the same errand. Corrected, a new one is written,
+  the old one is cancelled with `replaced`, and the new one is posted. With a planned time the old one goes first, because
+  each of them would post itself. It is `RequestDraft` of the app, with the business it is for.
+- **It never cancels an errand a provider answered to.** The next card of a conversation may ask for something else.
+- **A correction goes out with the key of the try that got no answer.** The server writes one errand for one key, so
+  nothing is written only to be cancelled.
+- **A page creates an errand in no other way.** A unit test reads the pages for it.
+- **It belongs to the conversation, not to the card.** Every answer of Ask Suskii brings a new card, and an errand held
+  by the card would leave its draft behind.
+- **One tap at a time.** While one is on its way the map, the fields and the buttons rest (`inert`), so what is posted is
+  what the screen shows. The buttons of the form stand outside the form element, with `form="new-request"`.
+- **A new field of `CreateRequestInput` has to be named in `postedErrand.ts`** before it compiles: the class compares the
+  row it gets back with what it sent.
+- **An errand that is personal again is told to the server.** `setRequestBusinessDetails` sends its null: the function
+  has no default for the business.
+- **What counts as refused.** Every `ERR_` code but four, and an error of the database about a value (SQLSTATE 22 and 23):
+  for that, `ERR_UNKNOWN` now keeps in `details` the code it came with.
+- **The stand-in server of the browser tests** answers a second posting with `ERR_ILLEGAL_TRANSITION`, as the real one does.
+- **`check_screen_parity.py` follows a class in `src/lib`** once a page hands it a repository.
+- **Two browser tests play it** (`tests/web-smoke/smoke.spec.ts`): the answer lost on the form, one word changed and Enter;
+  the answer lost in Ask Suskii, a new card, the pin moved, and the next errand after going back.
+- The memory lives as long as the page.
+
+## 2027-01-01: the alarm for an SOS says that it also stands for a report about a child (Claude)
+
+- **One alert, two reasons.** *SOS or child-safety report waiting* (it was *SOS unacknowledged*) names both, with the page to open and the step to take for each, and comes again every hour until somebody has it.
+- The Terraform name `sos_unacknowledged` stays, so nothing is made anew. **It changes in an environment only with its next `infra-deploy`.**
+
+## 2027-01-01: two small things in the worker that checks Meet photos (Claude)
+
+- **How many parts a file may have.** `_shared/media/strip_metadata.ts` takes up to 1,024 parts in a JPEG or a WebP and 8,192 in a PNG; a file with more is `corrupt`, which the worker, the database and the apps know already. The numbers come from what encoders write into 8 MB and are explained beside them. The app's copy of the walk (`image_metadata.dart`) has no such limit and needs none: the picker writes every picture anew.
+- **The light of a large photo is not measured** (over 2 MB with its small copy, or of unknown size). It is checked like every other, and its blur is asked about when that is switched on. The app's own photos have a tenth of that size.
+
+## 2027-01-01: Tag along in Meet, the server's part (Claude)
+
+ADR-0071 (written with the papers), branch `feat/meet-tag-along`, migrations `20261231180000` to `20261231180300`, pgTAP 182 to 184. The switch `meet.tag_along` is off.
+
+- What it is: a member with the photo tick and a paid plan says where they are going and when, and one other such member can come along. Everybody else in Meet sees that the feature exists, what it needs and how many people are looking for company, and nothing of a post.
+- Two tables nobody can read and nine functions: `meet_create_tag_along`, `meet_tag_alongs`, `meet_tag_along_count`, `meet_get_tag_along`, `meet_my_tag_alongs`, `meet_ask_tag_along`, `meet_withdraw_tag_along_request`, `meet_respond_tag_along_request`, `meet_cancel_tag_along`. One shape for every reader: `contracts/v1/fixtures/meet/tag-along.json`.
+- The exact place and times belong to the author and to the person they said yes to. Everybody else reads the city, whole kilometres to an area, the day and the part of the day.
+- A yes opens a match (`tag_along_accepted`) and a chat, or takes the pair's live one. A yes that comes too late is answered with `closed`.
+- "Closed" is one word for a no, a taken one, one that has begun, one hidden after a report, a held author and a block. The page, the order of the list, taking a request back, reporting and the export of personal data say the same of each, and no notice follows.
+- Words that may not stand here are answered (`blocked`, with the field and the reason), not raised. Talk of money for company is refused before anything is stored and never counts against its writer; what Meet refuses in every chat counts as it does there. At most 30 texts a day (`texts_per_day`). Somebody who writes that they are under 18, in any field, waits for a person of the team.
+- The report reason `asking_for_gifts` hides a post at once, and staff decide it in Meet's existing queue (kind `meet_tag_along`). Its author is not told.
+- Two people who agreed read the same about it at every moment. A suspension, a hold, a block, the end of the match, another country and a deleted profile or account end it for both, and both are told, in quiet hours too when the outing begins within twelve hours. `private.meet_sweeps()` has the new keys `parted_tag_alongs` and `ended_tag_alongs`.
+- `meet_get_state()` lists `tag_along` and has `unread.tag_along` only where the feature is on. `meet_tag_along_count()` is null for a member with the tick and a plan. With the switch off nothing of it is in any answer, except that `get_bootstrap()` names the switch and its setting, and the plans name the perk.
+- With the switch on or off: `change_my_country` takes three real changes a day (`ERR_RATE_LIMITED`), and the six hours between two Meet areas go on in the next country.
+- For the apps: four new codes (`ERR_MEET_TAG_ALONG_NOT_FOUND`, `_CLOSED`, `_LIMIT`, `_TIME_INVALID`), a new notice kind `meet_request` and four notices that need words. `apps/mobile/test/app/meet_l10n_test.dart` asks for the words of the codes.
+- Not yet: the domain and data packages, the app, the console and the papers. The switch goes on after them, and after the tick that follows the main photo is on the server.

@@ -87,12 +87,21 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW') THEN
     RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
   END IF;
+  -- Nigeria takes the NIN, the passport and the driver's licence, in the order the apps show them
+  -- (the owner, 2026-12-30; 20261230210500, ADR-0070).
+  IF (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'NG')
+       IS DISTINCT FROM '["nin", "passport", "drivers_licence"]'::jsonb THEN
+    RAISE EXCEPTION 'Nigeria does not accept a NIN, a passport and a driver''s licence: %',
+      (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'NG');
+  END IF;
   -- Any valid identification card (the owner, 2026-12-21; 20261221110000, ADR-0063): Rwanda takes
-  -- a driver's licence as Nigeria does. The dev seed sets the pack whole, so only a database built
-  -- from the migrations shows that the migration added it.
+  -- a driver's licence as Nigeria does, and since 20261230210600 the cards of foreign residents and
+  -- of refugees too. The dev seed sets the pack whole, so only a database built from the migrations
+  -- shows that they added them.
   IF (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW')
-       IS DISTINCT FROM '["national_id", "passport", "drivers_licence"]'::jsonb THEN
-    RAISE EXCEPTION 'Rwanda does not accept a national ID, a passport and a driver''s licence: %',
+       IS DISTINCT FROM '["national_id", "passport", "drivers_licence", "resident_id",
+                          "refugee_id"]'::jsonb THEN
+    RAISE EXCEPTION 'Rwanda does not accept its five kinds of ID: %',
       (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW');
   END IF;
 
@@ -153,6 +162,11 @@ BEGIN
   IF (SELECT value -> 'age_refusal_retry_days' FROM public.remote_config
       WHERE key = 'meet.retention' AND country_code IS NULL) IS DISTINCT FROM '30'::jsonb THEN
     RAISE EXCEPTION 'the wait before an under-18 refusal may be tried again is not 30 days';
+  END IF;
+  -- A selfie nobody answers is closed and erased after 30 days (20261230230100).
+  IF (SELECT value -> 'verification_undecided_days' FROM public.remote_config
+      WHERE key = 'meet.retention' AND country_code IS NULL) IS DISTINCT FROM '30'::jsonb THEN
+    RAISE EXCEPTION 'the wait before an unanswered Meet selfie is closed is not 30 days';
   END IF;
   -- The Meet guidelines and the CSAE standards page are published for Nigeria and Rwanda
   -- (20261202120100, M1-PR13) and the wave-1 countries (20261210130000); the Cowrie terms and the daily reward rules are M2's and must not
@@ -238,6 +252,22 @@ BEGIN
        IS DISTINCT FROM ARRAY['government_id', 'id_document_capture']::public.kyc_step_kind[] THEN
     RAISE EXCEPTION 'a provider is not asked for exactly the ID number and its photo: NG %, RW %',
       private.required_kyc_steps('NG', 'provider'), private.required_kyc_steps('RW', 'provider');
+  END IF;
+
+  -- An errand's places lie in its country (20261231110000, ADR-0074): the measured distances ship
+  -- with the migrations. A card is ticked first for nobody until the owner says so
+  -- (20261231110400).
+  IF (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+      WHERE key = 'requests.place_max_km')
+       IS DISTINCT FROM '{"all": 2500, "NG": 350, "RW": 100}'::jsonb THEN
+    RAISE EXCEPTION 'the distances for an errand''s places are not the measured ones: %',
+      (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+       WHERE key = 'requests.place_max_km');
+  END IF;
+  IF (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+      WHERE key = 'payments.card_first_abroad')
+       IS DISTINCT FROM '{"all": false}'::jsonb THEN
+    RAISE EXCEPTION 'payments.card_first_abroad must ship false, for every country';
   END IF;
 
   -- Dev-only rows must not reach production.

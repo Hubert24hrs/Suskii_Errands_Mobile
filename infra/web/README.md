@@ -14,17 +14,53 @@ workflow alone.
 `workers_dev` and `preview_urls` are off for all three: a `*.workers.dev` address would be a way
 round Access for the console.
 
-## Measured (2026-10-25, adapter 1.20.10, Next 15.5.28)
+## Measured (2026-12-31, adapter 1.21.2, Next.js 16.5.3)
 
-Compressed Worker size: `web-customer` 1,371 KiB, `web-admin` 1,248 KiB. Workers Free allows
-3 MiB [S], so `WORKERS_PLAN=free`, and the workflow refuses a larger Worker before uploading it.
-`next/image` is served unoptimised: without an `IMAGES` binding the adapter returns the original
-file, which for a 28 px logo is what we want.
+Compressed Worker size, built with the steps of `web-deploy` and with a stand-in for every value a
+deployment sets: `web-marketing` 1,114 KiB, `web-customer` 1,403 KiB, `web-admin` 1,396 KiB. Without the
+values, on demo data, it is up to 2 KiB less. With adapter 1.20.10 and Next.js 15.5.31 it was 1,103, 1,505
+and 1,455, and a few KiB more or less from one build to the next. With `WORKERS_PLAN=free` the workflow
+refuses a Worker over 3 MiB before uploading it. That is a line of our own now: Cloudflare counts only the
+size before compression, 64 MiB on every plan [V]. `next/image` is served unoptimised: without an `IMAGES` binding the adapter returns the original file, which for a
+28 px logo is what we want.
 
-**Next.js 15 is out of the Next.js team's support window** (two years from its October 2024
-release), and the adapter builds it only with `--dangerouslyUseUnsupportedNextVersion`. The owner
-chose to deploy now and upgrade after (2026-10-25); the upgrade to Next 16 is filed in HANDOFF
-part 15.
+The Worker hands out the pages that were finished when the site was built (`x-nextjs-cache: HIT`). The step
+*Finished pages* of `web-deploy` puts them among the static files, under `cdn-cgi/`, where only the Worker can
+read them (`static-assets-incremental-cache`). A page the build could not finish, such as one errand, is made
+for each request as before. Without that step the sites would work too, but every page would be made again for
+every request, at two to three times the processor time. ADR-0076 has the figures. "Failed to set to read-only
+cache" in a Worker's log is no fault: somebody asked for an address that does not exist, and Next.js tried to keep
+the answer.
+
+### After a deployment
+
+Look at each Worker's metrics (*Errors*, *CPU time*, *Requests*). What the plan allows stands on Cloudflare's own
+pages, *Limits* and *Pricing* (developers.cloudflare.com/workers/platform). A Worker uploaded before a change of plan
+keeps its old limits until the next `web-deploy`.
+
+## Trying a build without deploying
+
+For every new version of Next.js, of the adapter or of wrangler, before `web-deploy` gets it. The adapter
+follows Next.js: one that is too old builds without a word, and then every address answers 500. No key
+and no Cloudflare account is needed. Use a checkout whose `node_modules` nobody shares, on Linux or in
+a temporary branch on GitHub:
+
+```bash
+npm ci
+npm install --no-save "@opennextjs/cloudflare@<version>" "wrangler@<version>"   # the pair in web-deploy.yaml
+bash infra/web/write-cloudflare-config.sh web-marketing example.com
+cd apps/web-marketing
+../../node_modules/.bin/opennextjs-cloudflare build
+../../node_modules/.bin/opennextjs-cloudflare populateCache local
+sed -i 's/"routes": \[.*\],/"routes": [],/' wrangler.jsonc   # answer here, not on the site's own address
+../../node_modules/.bin/wrangler dev --port 3102
+```
+
+`/en` has to answer 200 and `/none` 404. Then the other two sites in the same way, `web-customer` on port
+3101 and `web-admin` on 3103. Built without a backend address they run on their demo data, and
+`npx playwright test -c tests/web-smoke` finds all three on these ports and runs against them (in a
+workflow with `CI: ''`). `web-deploy` with *deploy* off builds with the real settings and tells the
+size, but starts nothing.
 
 ## Deployed (2026-10-25, web-deploy run 40215313910)
 

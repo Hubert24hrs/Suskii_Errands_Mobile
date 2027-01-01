@@ -122,10 +122,22 @@ export class MockSessionRepository extends MockRepo {
 }
 
 export class MockMetricsRepository extends MockRepo {
-  /** Overview metrics for every live/beta country. */
+  /** Overview metrics for every live/beta country. The selfies are counted from their own queue. */
   async getOverview(): Promise<CountryMetrics[]> {
     await this.gate();
     this.requirePermission('metrics.read');
-    return Object.values(this.db.metrics);
+    return Object.values(this.db.metrics).map((metrics) => {
+      const sent = Object.values(this.db.meetVerifications)
+        .filter((v) => v.status === 'submitted' && v.country === metrics.country)
+        .map((v) => v.submittedAt.getTime());
+      return {
+        ...metrics,
+        meetSelfiesWaiting: sent.length,
+        meetSelfiesOldestHours:
+          sent.length > 0
+            ? Math.floor((this.now().getTime() - Math.min(...sent)) / 3_600_000)
+            : undefined,
+      };
+    });
   }
 }

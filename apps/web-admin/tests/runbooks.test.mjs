@@ -263,6 +263,33 @@ test('every queue on the overview is in the daily look, by the name on its card'
   }
 });
 
+/** The paragraph of a section that starts with these words, on one line. */
+function paragraph(text, start) {
+  const found = text.split('\n\n').map((part) => part.trim().replaceAll(/\s+/g, ' '));
+  const one = found.find((part) => part.startsWith(start));
+  assert.ok(one, `nothing starts with "${start}"`);
+  return one;
+}
+
+test('somebody opens the page of the selfies every day, also when its card shows 0', () => {
+  // The card leaves out whoever is suspended or was turned away from Meet, and the page lists them.
+  const page = dict.nav.meetVerification;
+  const look = paragraph(section('RB-01', 'The queues, every day'), `**${page}**`);
+  assert.match(look, /also when its card shows 0/);
+  assert.match(look, /Decide those like any other/);
+
+  const more = paragraph(section('RB-17', '1. Queues and service levels'), '**The page can list more');
+  assert.match(more, /open the page every day, also when the card shows 0 \(RB-01, \*The queues, every day\*\)/);
+  assert.match(more, /a selfie is deleted 30 days after its decision/);
+});
+
+test('RB-17 says what ends the alarm when the only person who decides selfies sent one', () => {
+  const own = paragraph(section('RB-17', '1. Queues and service levels'), '**Nobody decides their own selfie');
+  assert.match(own, /the alarm counts it/);
+  assert.match(own, /until a second person has one of the three roles and decides it/);
+  assert.match(own, /delete their Meet profile/);
+});
+
 test('RB-13 says which switches the app and the website read, and which nothing reads', () => {
   const read = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
   const app = read('apps/mobile/lib/app/feature_switches.dart');
