@@ -424,9 +424,11 @@ SELECT is((SELECT array_agg(DISTINCT pg_temp.if_so(w, c)) FROM unnest(ARRAY['mus
     $$UPDATE public.meet_profiles SET paused_at = now() WHERE user_id = $me$$,
     $$UPDATE public.meet_profiles SET photo_verified_at = NULL WHERE user_id = $me$$,
     $$UPDATE public.meet_profiles SET status = 'pending_review' WHERE user_id = $me$$,
-    $$UPDATE public.meet_subscriptions SET gives_access = false WHERE user_id = $me$$]) c),
+    $$UPDATE public.meet_subscriptions SET gives_access = false WHERE user_id = $me$$,
+    $$INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash) VALUES ($me, 'android', '\x0184');
+      INSERT INTO public.meet_age_refusal_devices (device_fingerprint_hash, refused_at, expires_at) VALUES ('\x0184', now() - interval '31 days', now() - interval '1 day')$$]) c),
   ARRAY[ARRAY['filled with Ngozi | accepted Musa Freedom Park, Hospital Road', 'filled with Ngozi | accepted Musa Freedom Park, Hospital Road', 'no news', 'no news']],
-  'what either of them can put right changes nothing for the two');
+  'what either of them can put right, and a refusal that is long over, change nothing for the two');
 SELECT is((SELECT array_agg(DISTINCT pg_temp.if_so(w, format('UPDATE public.meet_profiles SET hold_reason = %L, hold_at = now() WHERE user_id = $me', h)))
            FROM unnest(ARRAY['musa', 'ngozi']) w, unnest(ARRAY['child_safety_report', 'underage_report', 'report_threshold', 'moderation']) h),
   ARRAY[ARRAY['open with nobody | called_off nobody nowhere', 'open with nobody | called_off nobody nowhere', 'tag_along.left', 'tag_along.called_off']],
