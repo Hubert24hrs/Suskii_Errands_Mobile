@@ -170,9 +170,9 @@ SELECT is((SELECT jsonb_agg(p - 'decided_at') FROM jsonb_array_elements(pg_temp.
   jsonb_build_array(
     jsonb_build_object('photo_id', pg_temp.id('b_refused'), 'status', 'rejected', 'media_path', pg_temp.path('b_refused'),
                        'thumb_path', pg_temp.id('b') || '/pt/' || pg_temp.id('b_refused') || '.jpg',
-                       'reason_code', 'low_quality', 'decided_by', pg_temp.uid('s')),
+                       'reason_code', 'low_quality', 'review_source', 'person', 'decided_by', pg_temp.uid('s')),
     jsonb_build_object('photo_id', pg_temp.id('b_down'), 'status', 'removed', 'media_path', NULL, 'thumb_path', NULL,
-                       'reason_code', 'explicit', 'decided_by', pg_temp.uid('s'))),
+                       'reason_code', 'explicit', 'review_source', 'person', 'decided_by', pg_temp.uid('s'))),
   'the summary lists the photos staff refused or took down, why and who, and not one she removed');
 SELECT set_eq($$SELECT x.report_id, x.reason_code, x.status, x.outcome
                 FROM got, jsonb_to_recordset(got.val -> 'recent_reports')

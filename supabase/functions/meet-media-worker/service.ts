@@ -33,7 +33,7 @@ async function answered<T>(call: string, asked: PromiseLike<Answer<T>>): Promise
 
 export function connect(
   options: { env?: CreateAdminClientOptions["env"]; fetch?: typeof fetch; limitMs?: number } = {},
-): Omit<MediaWorkerDeps, "scan" | "log"> {
+): Omit<MediaWorkerDeps, "scan" | "blur" | "log"> {
   const { fetch: fetchFn = fetch, limitMs = CALL_LIMIT_MS } = options;
   const limited: typeof fetch = (input, init) => {
     const limit = AbortSignal.timeout(limitMs);
@@ -72,7 +72,7 @@ export function connect(
     },
     async waiting(kind, id) {
       const data = await rpc("gateway_meet_media_waiting", { p_kind: kind, p_id: id });
-      return data as { waiting: boolean; stored: boolean; bytes: number | null };
+      return data as Awaited<ReturnType<MediaWorkerDeps["waiting"]>>;
     },
     async ingested(item) {
       const data = await rpc("gateway_meet_media_ingested", ingestedArgs(item)) as { accepted?: boolean } | null;

@@ -8,7 +8,9 @@
 //      could write and nobody but this worker can read;
 //   3. checks the magic bytes and dimensions and strips metadata byte by byte (no re-encode);
 //   4. asks Google what the two pictures show (ADR-0065). Both, because the thumbnail is a file of
-//      its own that the uploader chose, and in a list it is the one people see;
+//      its own that the uploader chose, and in a list it is the one people see. Beside that it
+//      measures what the database asked for in step 1 (ADR-0073): how much light there was, on the
+//      thumbnail, and how blurred Google finds the largest face, on the photo;
 //   5. asks the database again whether the photo still waits. An event can come back after its photo
 //      was decided, and by then the inbox may hold another picture under the same names: nothing is
 //      ever written over a decided photo;
@@ -16,16 +18,20 @@
 //      `meet-media/<profile_id>/s/<status_id>.<ext>` and `.../s/<thumb_id>.<ext>` (the one folder
 //      the erase allowlist names for a status), a path with no auth uid in it, because these are
 //      the files other people's apps fetch (D15);
-//   7. reports through `gateway_meet_media_ingested`, with Google's answer or why there is none.
-//      The database decides: a clean photo appears at once where that is on (ADR-0031), any other
-//      waits for a person and nobody else sees it before that;
+//   7. reports through `gateway_meet_media_ingested`, with Google's answer or why there is none,
+//      and with what was measured. The database decides: a clean photo appears at once where that is
+//      on (ADR-0031), any other waits for a person and nobody else sees it before that;
 //   8. closes the event and only then deletes the inbox copies.
 //
 // A photo the worker cannot use is reported through `gateway_meet_media_failed` with a reason the
 // app can turn into "try another photo"; that is an answer, not a retry. Storage or database
-// trouble is retried, and so is a check Google did not answer, a few times.
+// trouble is retried, and so is a check Google did not answer, a few times. Measuring is neither:
+// what cannot be measured, or not in the time a run has for it, is counted as that, and the photo goes
+// on.
 
+import type { FaceBlur, FaceBlurCheck } from "../_shared/google/face_blur.ts";
 import type { NotCheckedReason, SafeSearchCheck, SafeSearchLevels } from "../_shared/google/safe_search.ts";
+import { type Light, measureLight } from "../_shared/media/measure_light.ts";
 import { MediaError, type MediaFailure, metadataBlocks, stripMetadata } from "../_shared/media/strip_metadata.ts";
 
 export type ClaimedEvent = {
@@ -42,6 +48,12 @@ export type MediaKind = "photo" | "status";
 /** Google's own levels for each picture it rated, and why it did not rate both. */
 export type Scan = { main?: SafeSearchLevels; thumb?: SafeSearchLevels; reason?: NotCheckedReason };
 
+/** What the database wants measured about a photo. */
+export type Measure = { light: boolean; blur: boolean };
+
+/** What was measured, only as far as it was asked for. The light is null when it was not. */
+export type Quality = Partial<Light | Record<keyof Light, null>> & { blur?: FaceBlur };
+
 export type Ingested = {
   kind: MediaKind;
   id: string;
@@ -52,6 +64,7 @@ export type Ingested = {
   height: number;
   mime: string;
   scan: Scan;
+  quality?: Quality;
 };
 
 export type FailureReason = MediaFailure | "not_found" | "too_large" | "bad_dimensions";
@@ -73,14 +86,18 @@ export type MediaWorkerDeps = {
   upload(bucket: string, path: string, bytes: Uint8Array, contentType: string): Promise<void>;
   remove(bucket: string, paths: string[]): Promise<void>;
   scan: SafeSearchCheck;
+  blur: FaceBlurCheck;
   /** Google gave no answer about the event's photo: counts that, and hands the event back for another run. */
   unanswered(id: number): Promise<void>;
   /**
    * Whether the photo still waits for its files, and the size of its two uploads, null when that is
    * not known. Once it no longer waits, `stored` says that its row names stored files, which are then
-   * the database's to erase.
+   * the database's to erase. A database that does not say what to measure wants nothing measured.
    */
-  waiting(kind: string, id: string): Promise<{ waiting: boolean; stored: boolean; bytes: number | null }>;
+  waiting(
+    kind: string,
+    id: string,
+  ): Promise<{ waiting: boolean; stored: boolean; bytes: number | null; measure?: Measure }>;
   /** False when the photo is no longer waiting for its files (removed, or the profile deleted). */
   ingested(item: Ingested): Promise<boolean>;
   /** False when the photo was no longer waiting, so nothing was recorded. */
@@ -127,6 +144,12 @@ const ORDINARY_BYTES = 2 * 1024 * 1024;
  * hangs up after 30 seconds, and five minutes after its claim an event is another run's to take.
  */
 export const RUN_BUDGET_MS = 22_000;
+/**
+ * What a run may spend on measuring light, of the two seconds of processor time the platform gives it
+ * for everything. Ten small copies from the app need about 250 ms; a file can be made to need far more
+ * than its size says, and then it is the measuring that ends, not the run.
+ */
+export const LIGHT_BUDGET_MS = 400;
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const INBOX_PATH = new RegExp(`^(${UUID})/${UUID}\\.(jpg|png|webp)$`);
@@ -175,7 +198,7 @@ const everyStoredPath = (target: Target) => ["jpg", "png", "webp"].flatMap((ext)
 /**
  * `gateway_meet_media_ingested`'s arguments. `p_scan` is always one of them: a database that does
  * not have it yet refuses the call and the photo waits, where the eight-argument call would have
- * published it unchecked.
+ * published it unchecked. What was measured travels in it, and only to a database that asked.
  */
 export function ingestedArgs(item: Ingested) {
   return {
@@ -187,7 +210,7 @@ export function ingestedArgs(item: Ingested) {
     p_width: item.width,
     p_height: item.height,
     p_mime: item.mime,
-    p_scan: item.scan,
+    p_scan: { ...item.scan, ...(item.quality && { quality: item.quality }) },
   };
 }
 
@@ -236,7 +259,26 @@ function places(free: number) {
   };
 }
 
-export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs?: number } = {}) {
+/**
+ * Measures one small copy after the other, for `left` milliseconds in all. Measuring waits for
+ * nothing, so the time that passes is the processor's.
+ */
+function lightMeter(left: number) {
+  const turn = places(1);
+  return (small: Uint8Array): Promise<Light | null> =>
+    turn(async () => {
+      const start = performance.now();
+      const light = await measureLight(small, start + left);
+      left -= performance.now() - start;
+      return light;
+    });
+}
+type LightMeter = ReturnType<typeof lightMeter>;
+
+export function createMeetMediaWorker(
+  deps: MediaWorkerDeps,
+  options: { budgetMs?: number; lightBudgetMs?: number } = {},
+) {
   /** Both pictures as they will be stored. The originals, up to 8 MB each, end with this call. */
   async function pictures(target: Target) {
     const [main, thumb] = await Promise.all([
@@ -264,6 +306,22 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
     if (!again) return { ...rated, reason: answer.reason };
     await deps.unanswered(event.id);
     return null;
+  }
+
+  /** Never throws, and has less time than the check it runs beside. */
+  async function measured(
+    wanted: Measure | undefined,
+    photo: Uint8Array,
+    small: Uint8Array,
+    deadline: AbortSignal,
+    meter: LightMeter,
+  ): Promise<Quality | undefined> {
+    if (!wanted?.light && !wanted?.blur) return undefined;
+    const [light, blur] = await Promise.all([
+      wanted.light ? meter(small) : undefined,
+      wanted.blur ? deps.blur(photo, deadline).catch((): FaceBlur => "NO_ANSWER") : undefined,
+    ]);
+    return { ...(light === null ? { light, white: null } : light), ...(blur && { blur }) };
   }
 
   /** Past its budget a run starts nothing: the event goes back. The oldest are claimed first, so it is next. */
@@ -300,7 +358,13 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
   }
 
   /** One photo, from its download to its report. */
-  async function ingest(event: ClaimedEvent, target: Target, deadline: AbortSignal): Promise<Outcome> {
+  async function ingest(
+    event: ClaimedEvent,
+    target: Target,
+    wanted: Measure | undefined,
+    deadline: AbortSignal,
+    meter: LightMeter,
+  ): Promise<Outcome> {
     if (await outOfTime(event, deadline)) return "failed";
     let photo, small;
     try {
@@ -317,7 +381,10 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
     }
 
     if (await outOfTime(event, deadline)) return "failed";
-    const scan = await check(event, [photo.bytes, small.bytes], deadline);
+    const [scan, quality] = await Promise.all([
+      check(event, [photo.bytes, small.bytes], deadline),
+      measured(wanted, photo.bytes, small.bytes, deadline, meter),
+    ]);
     if (!scan) return "failed";
 
     const { waiting, stored } = await deps.waiting(target.kind, target.id);
@@ -337,6 +404,7 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
       height: photo.height,
       mime: photo.mime,
       scan,
+      ...(quality && { quality }),
     });
     // Removed while it waited, or the profile was deleted: nothing may keep its files.
     if (!accepted) await deps.remove(MEDIA, [mediaPath, thumbPath]);
@@ -348,6 +416,7 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
     const events = await deps.claim(["meet_media"], limit);
     const result: MediaWorkerResult = { claimed: events.length, ingested: 0, rejected: 0, discarded: 0, failed: 0 };
     const deadline = AbortSignal.timeout(options.budgetMs ?? RUN_BUDGET_MS);
+    const meter = lightMeter(options.lightBudgetMs ?? LIGHT_BUDGET_MS);
     const [ordinary, large] = [places(AT_ONCE), places(1)];
 
     const handle = async (event: ClaimedEvent): Promise<Outcome> => {
@@ -363,10 +432,13 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps, options: { budgetMs
         return "failed";
       }
       try {
-        const { waiting, stored, bytes } = await deps.waiting(target.kind, target.id);
+        const { waiting, stored, bytes, measure } = await deps.waiting(target.kind, target.id);
         if (!waiting) return await drop(event, target, stored);
         const turn = bytes !== null && bytes <= ORDINARY_BYTES ? ordinary : large;
-        return await turn(() => ingest(event, target, deadline));
+        // A large photo needs the run's processor time for itself. The app's own are a tenth of that size,
+        // so what is counted stays about the same without them.
+        const wanted = turn === large && measure ? { ...measure, light: false } : measure;
+        return await turn(() => ingest(event, target, wanted, deadline, meter));
       } catch (error) {
         deps.log("warn", "meet_media.worker.retry", { event_id: event.id, error: loggable(error) });
         await deps.fail(event.id, "ERR_STORAGE_UNAVAILABLE", true);

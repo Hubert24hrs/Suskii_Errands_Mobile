@@ -99,7 +99,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `data_export_requests` | — | R:own, F (`request_data_export`) | — | R:scope | — | — | — | R |
 | `admin_users` | — | — | — | — | — | — | — | R + F (four-eyes) |
 
-`profiles.customer_verification`, `provider_verification`, `trust_level` and `active_mode` have **no client grant**. `active_mode` changes through `set_active_mode()`. `contact_phone_set_at` (rev. 2026-12-21) has none either: it changes through `set_contact_phone()`, and erasure clears it. Super admin deliberately has no read on `trusted_contacts` and `saved_places`: nobody operates on them, so nobody sees them.
+`profiles.customer_verification`, `provider_verification`, `trust_level` and `active_mode` have **no client grant**. `active_mode` changes through `set_active_mode()`. `contact_phone_set_at` (rev. 2026-12-21) has none either: it changes through `set_contact_phone()`, and erasure clears it. Nor has `country_code` (rev. 2026-12-31): `set_first_country()` or `set_initial_country()` sets it once, `change_my_country()` changes it. Super admin deliberately has no read on `trusted_contacts` and `saved_places`: nobody operates on them, so nobody sees them.
 
 ## 3. Providers, businesses and fleets
 
@@ -113,7 +113,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `organization_members` | — | R:own | — | R:org, F (`invite_member`, `set_member_role`) | R:scope | R:scope | R |
 | `private.org_email_invitations` (rev. 2026-12-22, `20261222130500`) | — | F only: `my_organization_invitations()` lists what waits for the caller's own **confirmed** address, `accept_organization_invite()` turns one into a membership; no grant on the table | — | F, the owner alone invites and withdraws: `invite_member_by_email()`, `remove_member()`; `my_organization_members()` lists each under an opaque id with the address masked. Nothing here differs between an address with an account and one without, before or after the person looks | — | — | — |
 | `vehicles` | — | R:own (the plate as `plate_masked` only, 2026-12-18), F (`register_vehicle`; an assigned worker must be a worker of the same business) | vehicle type/colour via job snapshot | R:org, F | R:scope | R:scope | R |
-| `request_business_details` | — | R:own (the request's customer), F (`set_request_business_details`, draft only) | R:part (assigned provider, after funding) | R:org | R:scope | — | R |
+| `request_business_details` (rev. 2026-12-31, ADR-0074: a personal errand has a row too when its customer names somebody at the place; it holds that name and number and no org) | — | R:own (the request's customer), F (`set_request_business_details`, draft only) | R:part (assigned provider, after funding) | R:org | R:scope | — | R |
 | `admin_onboardings` | — | — | — | — | — | — | R; a country admin reads only their own countries' rows, F (`admin_onboardings_list`) |
 
 Business accounts (20261210170100): `organizations` gains company details and `is_customer` / `is_provider`; registration goes through F (`register_business`), and a business bids only once verified (BU-01, enforced on `offer_threads`). `requests.organization_id` names the business a request is for, and owners and dispatchers read their business's requests. **Country admin** (`country_admin`, always with a `country_scope`) holds the Support and Verification columns inside their countries and onboards people and businesses (F `admin_onboarding_authorise` + the `admin-onboard` Edge Function).
@@ -127,14 +127,18 @@ No role has table privileges on `kyc.*`. The matrix is expressed as **functions*
 | Function | User | Verification Officer | Support | Super admin |
 |---|---|---|---|---|
 | `start_verification_session(kind)` / `submit_kyc_step(kind, input)` | own | — | — | — |
-| `get_my_kyc_profile()` → outcomes + reason keys | own | — | — | — |
+| `submit_identity(kind, number, photo, issuing country)`, the number and the photo of an ID in one call, with the legal name and the birth date while `kyc.id_details` is on; the country counts for a passport and a driver's licence, and a photo on file counts for the kind of ID it was sent with (rev. 2026-12-30); `submit_identity_document(kind, number)` for the number alone, which installed apps still call. Ten accepted a day, both together | own | — | — | — |
+| `get_my_kyc_profile()` → outcomes + reason keys, and which kind of ID is on file (rev. 2026-12-30), never its number | own | — | — | — |
 | payout name check: not a client function (rev. 2026-10-13). `add_payout_account()` takes the account; the gateway's name enquiry runs in `payments-worker` and returns through `gateway_record_account_verification()` | own | — | — | — |
 | `kyc_review_queue()` (the ID number's row carries the same person's ID photo, whatever was decided about the photo; rev. 2026-12-22), `business_verification_queue()` (one queue per surface, rev. 2026-10-13) | — | scope | — | — |
 | `decide_kyc_step(step_id, decision, reason_key)` | — | scope; **writes `audit.log`** | — | — |
+| `reopen_kyc_step(step_id, reason_key, reviewed_at)` takes back the approval that was given at that time, and no later one (rev. 2026-12-30) | — | scope, never their own and never of an account they onboarded; **writes `audit.log`**; TOTP code within 5 min | — | as Verification, every country |
+| `kyc_decided_steps()`: who was approved or refused in the last 90 days, by whom and why; no number and no file (rev. 2026-12-30) | — | scope, never their own | — | as Verification, every country |
+| `get_kyc_step_payload(step_id, reason_code)`: what was typed for a step. Either step of an ID answers with all of it: kind, number, issuing country, name, birth date, how each half stands, and whether the number is on another account under another country, without saying whose (rev. 2026-12-30) | — | scope, never their own; **writes `audit.kyc_access` and `audit.log`**, one line for the number and one for the name with the birth date; TOTP code within 5 min | — | as Verification, every country |
 | `request_document_access(upload_ref, reason_code)`, then the `kyc-document-url` Edge Function signs → URL valid 60 s | — | scope; **writes `audit.kyc_access`**; TOTP code within 5 min | — | — |
 | `verification_summary(user_id)` — status only, no documents | — | scope | scope | yes |
 
-**Deny cases that must have tests:** a user reading their own uploaded document (upload-only bucket — denied, spec); support viewing any document; a Verification Officer deciding their *own* KYC; a signed URL used after expiry.
+**Deny cases that must have tests:** a user reading their own uploaded document (upload-only bucket — denied, spec); support viewing any document; a Verification Officer deciding their *own* KYC, or taking back their own approval; a signed URL used after expiry.
 
 ## 5. Marketplace
 
@@ -255,6 +259,7 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 | Object | Access |
 |---|---|
 | `private.idempotency_keys`, `private.outbox` | No role. Written only inside `SECURITY DEFINER` functions |
+| `private.first_country_counts` (2026-12-31, ADR-0074) | No role. How many accounts chose a country, by day and by the country their phone was in; it names no account. `set_first_country()` adds to it. Finance (own countries) and super admin read it by the month through `analytics_report('first_countries_monthly')`, where a number below `ai.kpi_min_cell` is left out |
 | `approvals` | Requester R:own; approvers R:scope + F (`approve`); `CHECK (approved_by <> requested_by)`. (rev. 2026-11-27) A `meet_ban` row is read by a meet moderator in scope and a super admin, never a finance officer, and signed only through `admin_meet_approve_ban()`; (rev. 2026-11-30, review of M1-PR4) never by the person it names, staff included (`payload.user_id`) |
 | `ai_conversations`, `ai_messages` | User R:own (conversation list, redacted content); support R:scope (ticket-linked) |
 | `ai_usage`, `ai_usage_accounts` | No client role (rev. 2026-11-03). The person reads their own allowance through `my_ai_usage()`; the concierge reserves through `concierge_begin_turn()`, made as the customer, and settles through `gateway_concierge_record_turn()` and `gateway_concierge_release_turn()`, which only the service role may call, for the person the function verified (rev. 2026-12-18). Finance and super admin read the spend through `admin_ai_usage_summary()`; support, finance and super admin list people through `admin_ai_users()` (audited, country-scoped); support and super admin change one person's allowance, credits or suspension (`admin_set_ai_quota()`, `admin_grant_ai_credits()`, `admin_set_ai_suspension()`); super admin alone moves the budget, the tiers and the switch (`admin_set_ai_budget()`, `admin_set_ai_tier()`, `admin_set_ai_enabled()`) |
@@ -275,10 +280,11 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_age_refusal_devices` (rev. 2026-12-22, `20261222130000`) | — | — (no user id, no date) | — | — | — | — (written by `admin_meet_correct_birth_date()` to a date under 18, and by nothing else) |
 | `meet_profiles` (rev. 2026-11-26, M1-PR3) | — | — (F, own: `meet_save_profile()`, `meet_set_area()`, `meet_set_discoverable()`, `meet_pause()`, `meet_set_privacy()`, `meet_delete_profile()`, `meet_get_my_profile()`; others see a card from M1-PR5) | — | — | — (through `admin_meet_user_summary()` and the queues, M1-PR4, in scope) | — (the same functions) |
 | `meet_discovery_prefs` (rev. 2026-11-26, M1-PR3) | — | — (F, own: `meet_set_discovery_prefs()`, `meet_get_my_profile()`). Never staff, never analytics, never an export but the owner's (D5, §8.7) | — | — | — | — |
-| `meet_photos` (rev. 2026-11-26, M1-PR3) | — | — (F, own: `meet_submit_photo()`, `meet_remove_photo()`, `meet_reorder_photos()`, `meet_get_my_profile()`) | — | — | — (the review queue, M1-PR4, in scope) | — (the same) |
+| `meet_photos` (rev. 2026-11-26, M1-PR3) | — | — (F, own: `meet_submit_photo()`, `meet_remove_photo()`, `meet_reorder_photos()`, `meet_get_my_profile()`; (rev. 2026-12-31, `20261231100100`) an owner may ask for a person to look at a photo, a few a day, and is not told when it waits for one for another reason) | — | — | — (the review queue, M1-PR4, in scope; the case's label says why a photo needs a person) | — (the same) |
+| `meet_photo_quality_counts` (schema `private`; rev. 2026-12-31, `20261231100000`) | — | — | — | — | — | — (no role: a day, a version of the app, a result and a number, written by `gateway_meet_media_ingested()`; no person and no photo) |
 | `meet_prompts` (rev. 2026-11-26, M1-PR3) | — | — (F, own: `meet_save_prompt()`, `meet_remove_prompt()`, `meet_get_my_profile()`) | — | — | — (the text queue, M1-PR4, in scope) | — (the same) |
 | `meet_interest_keys`, `meet_prompt_keys` (rev. 2026-11-26, M1-PR3) | — | — (the active keys in `meet_get_my_profile().catalogue`) | — | — | — | — (reference data, changed by migration) |
-| `gateway_meet_media_waiting()`, `gateway_meet_media_unanswered()`, `gateway_meet_media_ingested()`, `gateway_meet_media_failed()` (rev. 2026-12-22, `20261222140000`) | — | — | — | — | — | — (`service_role` only: the `meet-media-worker` asks and reports) |
+| `gateway_meet_media_waiting()`, `gateway_meet_media_unanswered()`, `gateway_meet_media_ingested()`, `gateway_meet_media_failed()` (rev. 2026-12-22, `20261222140000`; rev. 2026-12-31, `20261231100000`: the answer says what the worker may measure) | — | — | — | — | — | — (`service_role` only: the `meet-media-worker` asks and reports) |
 | `meet_daily_set()`, `meet_get_profile()`, `meet_nearby()`, `meet_swipe()`, `meet_send_signal()`, `meet_likes_summary()`, `meet_matches()`, `meet_unmatch()` (rev. 2026-11-30, built in `20261126120400_meet_v5_discovery`) | — | F: another member is reached only through `private.meet_may_view` (discoverable, a live match, or today's lists) and `private.meet_reachable`, which re-check blocks either way, holds, an unmatch, and **both** people's Meet access on every read; one `ERR_MEET_PROFILE_NOT_FOUND` for every reason. Cards carry a distance band, never a distance or a point. `meet_unmatch()` is a way out (`meet_require_exit`) | — | — | — | — |
 | `meet_daily_sets`, `meet_swipes`, `meet_signals`, `meet_daily_counters`, `meet_matches`, `meet_profile_view_counts` (rev. 2026-11-30, M1-PR5) | — | — (F, own: today's set, Nearby, swipes, signals, the Likes tab and matches through the functions above; a view count is a number per profile per day with no viewer, D14) | — | — | — | — |
 | `dispatch_push_targets_for_kind()` (rev. 2026-11-30, M1-PR5) | — | — | — | — | — | — (`service_role` only: `notifications-worker`. A `meet_*` kind reaches devices on `meet.min_client_version`, never below 1.5.0) |
@@ -293,11 +299,13 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_report()`, `meet_block()`, `meet_unblock()`, `meet_blocked_profiles()` (rev. 2026-11-27, built in `20261126120300_meet_v5_safety`) | — | F, also while suspended or with outdated guidelines (`private.meet_require_safety`); a block is by Meet profile id and the list never shows an auth uid. (rev. 2026-12-22, `20261222150600`) `meet_report()` with subject `none` and reason `child_safety`: everybody Meet is open to, also without a Meet account or turned away as under 18 | — | — | — | — |
 | `meet_ended_chats()` (rev. 2026-12-22, built in `20261222150700_meet_ended_chats`) | — | F, own: the chats the member was in and can no longer open (ended, or the other member held, suspended or blocked), each with the other member's last message and first name, until the 30-day purge, so that somebody who left can still be reported. Also while suspended or with outdated guidelines (`private.meet_require_safety`); never how or by whom a chat was ended | — | — | — | — |
 | `meet_verification_pose()`, `meet_submit_verification()` (rev. 2026-11-30, built in `20261126120800_meet_v5_verification`) | — | F, own: a pose for one's own attempt, and a submission only with one's biometric consent (`record_consent('biometric')`), for one's own issued pose, of the one file that pose waits for | — | — | — | — |
-| `meet_verifications` (rev. 2026-11-30, M1-PR9) | — | — (F, own: the functions above. The selfie is never readable by its owner) | — | — (F: the queue, the decision and the selfie through `kyc-document-url`, in scope, never their own) | — (the same) | — (the same) |
+| `meet_verifications` (rev. 2026-11-30, M1-PR9; rev. 2026-12-31, `20261230230000`: `compared_photo_ids`, the photos an approval was given with) | — | — (F, own: the functions above, and through `meet_get_my_profile()` which of their photos were compared, whether a selfie waits and whether the tick is away because of the main photo. The selfie is never readable by its owner) | — | — (F: the queue, the decision and the selfie through `kyc-document-url`, in scope, never their own) | — (the same) | — (the same) |
+| `meet_refresh_tick()`, `meet_main_photo()`, `meet_approve_verification()`, `meet_photo_shown_from()`, `meet_ask_for_selfie()`, `meet_may_take_selfie()`, `meet_adopt_ticks()` (schema `private`; rev. 2026-12-31, `20261230230000`, ADR-0072) | — | — | — | — | — | — (no role calls them. The tick follows the main photo inside every function that changes a photo) |
+| `meet_verification_daily()` (schema `private`; rev. 2026-12-31, `20261230230100`) | — | — | — | — | — | — (cron `meet-verify-daily`, by day: a selfie nobody answered for `meet.retention.verification_undecided_days` is closed and erased, unless an open under-18 or child-safety report names the person; one whose picture is not there is closed after a day) |
 | `meet_purge_verifications()`, `meet_verification_held()`, `meet_may_review_verification()`, `meet_erase_selfie()` (schema `private`; rev. 2026-11-30, M1-PR9) | — | — | — | — | — | — (cron `meet-verify-purge`: selfies erased 30 days after the decision through `storage.erase_object` on `meet-verify`, later only while an open under-18 or child-safety report names the person) |
 | `admin_meet_moderation_queue()`, `admin_meet_decide_case()`, `admin_meet_decide_photo()`, `admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_take_report()`, `admin_meet_resolve_report()`, `admin_meet_suspend()`, `admin_meet_lift_suspension()` (rev. 2026-12-22, `20261222130400`) | — | — | — | — | R:scope + F, suspensions up to 30 days, lifting only their own; never a case or report about themselves (rev. 2026-11-30: nor a case or photo their own report is about, nor an escalated report, which is a super admin's; rev. 2026-12-22: nor taking a report they filed). A child-safety case or report comes with the whole profile as it is now. The queue and the report say who took it. Every decision needs a TOTP code within 5 min; taking a report does not | R + F, suspensions up to 365 days (the rest the same) |
 | `admin_meet_approve_ban()`, `admin_meet_correct_birth_date()` (rev. 2026-11-27, built) | — | — | — | — | — | F, the ban as the second person (`meet_suspensions_check_signed` refuses a permanent row without it) |
-| `admin_meet_user_summary()` (rev. 2026-12-22, `20261222130400`) | — | — | R:scope, three fields only | — | R:scope (age and method; photos refused or taken down and why, the latest reports by id, the note on each suspension; never the birth date, "show me" or anything the person wrote) | R |
+| `admin_meet_user_summary()` (rev. 2026-12-22, `20261222130400`; rev. 2026-12-31, `20261231100300`) | — | — | R:scope, three fields only | — | R:scope (age and method; photos refused or taken down, why, and whether the system or a person decided, the latest reports by id, the note on each suspension; never the birth date, "show me" or anything the person wrote) | R |
 | `meet_text_rules`, `meet_number_words` (rev. 2026-11-27, M1-PR4) | — | — (read by `private.meet_screen_text` alone: a readable filter teaches evasion) | — | — | — | — (reference data `[A]`, changed by migration) |
 | `meet_digit_tails` (schema `private`; rev. 2026-11-27, M1-PR4) | — | — (one sender's last digits in one conversation, kept minutes, written by the filter) | — | — | — | — |
 | `meet_safety_events` (rev. 2026-11-27, M1-PR4; partitioned monthly, no content) | — | — (written by the filter and the 18+ gate) | — | — | — (counts by kind in `admin_meet_user_summary()`, in scope) | — (the same) |
@@ -305,7 +313,7 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_suspensions`, `meet_banned_devices` (rev. 2026-11-27, M1-PR4) | — | — (own end, as `meet_get_state().suspension`) | — (`suspended_until` in the three-field summary) | — | — (F: `admin_meet_suspend()`, `admin_meet_lift_suspension()`, in scope) | — (F, and `admin_meet_approve_ban()`) |
 | `meet_reports`, `meet_report_evidence` (rev. 2026-11-27, M1-PR4) | — | — (F: `meet_report()`; the reporter cannot read reports back, theirs included, and the subject is never told) | — | — | — (`admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_take_report()`, `admin_meet_resolve_report()`, in the subject's country) | — (the same) |
 | `meet_collect_personal_data()`, `meet_erase_account()`, `meet_purge_evidence()` (schema `private`; rev. 2026-11-30, M1-PR8, `20261126120700_meet_v5_lifecycle`) | — | — (the person's own Meet data reaches them only inside the data export `collect_personal_data()` builds for their request: their own rows, never the other member's messages or answers, never a like or report about them, never anybody's "show me", D5, D14, D25, §8.7) | — | — | — | — (no staff function reads them: `erase_account()` and `meet-daily` call them, service side) |
-| `admin_meet_verification_queue()`, `admin_meet_decide_verification()`, `admin_meet_verification_access()` (rev. 2026-11-30, built in `20261126120800_meet_v5_verification`) | — | — | — | R:scope + F, never their own: aal2; a decision or opening a selfie needs a TOTP code within 5 min, and opening one writes `audit.kyc_access` before the path is returned | R:scope + F, never their own (the same) | R + F (the same) |
+| `admin_meet_verification_queue()`, `admin_meet_decide_verification()`, `admin_meet_verification_access()` (rev. 2026-11-30, built in `20261126120800_meet_v5_verification`) | — | — | — | R:scope + F, never their own: aal2; a decision or opening a selfie needs a TOTP code within 5 min, and opening one writes `audit.kyc_access` before the path is returned (rev. 2026-12-31, `20261230230000`: a yes may name the photos that were shown; one that is not this member's, or a main photo that is not among them, is refused. A yes that names none counts for the photos that were in the queue when this person first read it after the selfie came in) | R:scope + F, never their own (the same) | R + F (the same) |
 
 ## Storage bucket policies
 
@@ -368,6 +376,36 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 
 ## Revisions
 
+**2026-12-31** (ADR-0074, `20261231110000` to `20261231110400`, owner). Ordering at home from abroad. §3:
+a personal errand can name who will be at the place, in the table and under the policy a business
+errand has: the same people read it, and the provider from the same moment, when the errand is paid
+for. The name and number are in the customer's data export and go with the account. §10 gets a row for
+`private.first_country_counts`, numbers without accounts, and §2 says how `profiles.country_code`
+changes. New function: `set_first_country()`, for the caller's own profile. An errand whose pickup or
+drop-off lies outside its country is not published (`ERR_PLACE_OUTSIDE_COUNTRY`), whoever asks.
+**2026-12-31** (`20261231100000` to `20261231100300`, ADR-0073). §11: a member may ask for a person to look at
+a photo or a photo status of their own, six a day for both together, and nobody else sees it before that
+person said yes. The case tells the reviewer why it needs a person. Its owner reads that it is in review, as
+for any other photo. Of a refused photo the moderators read whether the system or a person decided.
+`private.meet_photo_quality_counts` counts how photos came out, by day and version of the app; it names no
+account and no photo, and no role reads it. Nobody reads more about a member than before.
+**2026-12-31** (`20261230230000`, `20261230230100`, ADR-0072). §11: the blue tick belongs to the photos a
+selfie was compared with. No role gains a right: `meet_verifications` and `meet_profiles` stay readable
+through functions alone, the member learns which of their own photos were compared
+(`meet_get_my_profile()`), and staff may say with a decision which photos they were shown. A daily job
+closes the selfies nobody answered.
+**2026-12-30** (ADR-0070, `20261230210000` to `20261230210600`, owner). §4: an ID is sent in one call,
+`submit_identity()`, and an approval can be taken back. `reopen_kyc_step()` is for whoever may decide
+the step, by the same rules and with a TOTP code within 5 min, and does what a refusal does: the
+number goes off file and the person is asked again. `kyc_decided_steps()` lists the decisions of the
+last 90 days without a number or a file. `get_kyc_step_payload()` gets the row it lacked: both steps
+of an ID now answer with the whole ID, so opening the page of the photo is written down as opening the
+number, and the name with the birth date gets a line of its own. The name and the birth date on
+`kyc.identity_documents` are sealed like the number, and no role reads them. "One ID, one account"
+goes by the country that issued a passport or a driver's licence once the person has named it, by
+the holder's countries where only one of two named it, and sees Rwanda's three cards of the national
+register as one kind. A number is letters A to Z and digits, so what an officer reads is all there
+is. Somebody whose number is approved has one answer to every other number, on file or not.
 **2026-12-30** (`20261230200000`). §1: `admin_overview()` counts the Meet selfies that wait for a
 decision and says how long the oldest has, to the roles that decide them. Nobody new reads a selfie, or
 whose it is.

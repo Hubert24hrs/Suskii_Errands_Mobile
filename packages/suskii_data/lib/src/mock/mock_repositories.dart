@@ -1886,6 +1886,9 @@ class MockPaymentRepository extends _MockRepo implements PaymentRepository {
     if (job.customerId != currentUser.id) {
       throw const AppError(ErrorCodes.permissionDenied);
     }
+    if (behavior.providerMayNotWork) {
+      throw const AppError(ErrorCodes.offerNotActive);
+    }
     return simulatePaymentQuote(
       agreed,
       discount: promoCode == null || promoCode.trim().isEmpty

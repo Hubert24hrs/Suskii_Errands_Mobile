@@ -136,7 +136,8 @@ export class MockRequestRepository extends MockRepo {
     idempotencyKey: string,
   ): Promise<JobRequest> {
     await this.gate();
-    return this.idempotent('createRequest', idempotencyKey, JSON.stringify(input), () => {
+    // Asked again under its key nothing is done, but the errand is read back as it is now.
+    const written = await this.idempotent('createRequest', idempotencyKey, JSON.stringify(input), () => {
       // As the server: a time that has passed, or is over 92 days ahead, is refused.
       const ahead = input.scheduledAt && input.scheduledAt.getTime() - this.now().getTime();
       if (ahead !== undefined && (ahead <= 0 || ahead > 92 * 86_400_000)) {
@@ -163,8 +164,9 @@ export class MockRequestRepository extends MockRepo {
       };
       this.db.requests[id] = request;
       this.db.jobEvents.emit(request);
-      return request;
+      return id;
     });
+    return this.db.requests[written];
   }
 
   /** Edits a draft. Anything past draft is a server-side ERR_INVALID_STATE. */
@@ -195,14 +197,13 @@ export class MockRequestRepository extends MockRepo {
    */
   async publishRequest(jobId: string, idempotencyKey: string): Promise<JobRequest> {
     await this.gate();
-    return this.idempotent(`publishRequest:${jobId}`, idempotencyKey, '', () => {
+    await this.idempotent(`publishRequest:${jobId}`, idempotencyKey, '', () => {
       const user = this.currentUser;
+      const request = this.db.requests[jobId];
+      if (!request || request.customerId !== user.id) throw new AppError(ErrorCodes.requestNotFound);
+      if (request.status !== 'draft') throw new AppError(ErrorCodes.illegalTransition);
       if (this.behavior.customerVerificationRequired && user.customerVerification !== 'verified') {
         throw new AppError(ErrorCodes.verificationRequired);
-      }
-      const request = this.db.requests[jobId];
-      if (!request || request.status !== 'draft') {
-        throw new AppError(ErrorCodes.permissionDenied);
       }
       const updated: JobRequest = {
         ...request,
@@ -211,8 +212,9 @@ export class MockRequestRepository extends MockRepo {
       };
       this.db.requests[jobId] = updated;
       this.db.jobEvents.emit(updated);
-      return updated;
+      return jobId;
     });
+    return this.db.requests[jobId];
   }
 
   /** Cancellation is a server decision (fees depend on state and timing). */
@@ -224,7 +226,7 @@ export class MockRequestRepository extends MockRepo {
     await this.gate();
     return this.idempotent(`cancelRequest:${jobId}`, idempotencyKey, reasonKey, () => {
       const request = this.db.requests[jobId];
-      if (!request) throw new AppError(ErrorCodes.unknown);
+      if (!request) throw new AppError(ErrorCodes.requestNotFound);
       if (!CANCELLABLE.has(request.status)) {
         throw new AppError(ErrorCodes.jobNotCancellable);
       }
