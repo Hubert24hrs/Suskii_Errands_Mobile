@@ -8305,3 +8305,9 @@ Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no AD
 - **Two browser tests play it** (`tests/web-smoke/smoke.spec.ts`): the answer lost on the form, one word changed and Enter;
   the answer lost in Ask Suskii, a new card, the pin moved, and the next errand after going back.
 - The memory lives as long as the page.
+
+## 2027-01-01: the alarm for an SOS says that it also stands for a report about a child (Claude)
+
+- **One alert, two reasons.** *SOS or child-safety report waiting* (it was *SOS unacknowledged*) names both, with the page to open and the step to take for each, and comes again every hour until somebody has it.
+- The Terraform name `sos_unacknowledged` stays, so nothing is made anew. **It changes in an environment only with its next `infra-deploy`.**
+

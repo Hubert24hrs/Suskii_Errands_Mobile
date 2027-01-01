@@ -116,7 +116,7 @@ that name, and delete any such variable (`infra/terraform/README.md`); then `inf
 | Alert | Fires when | Then |
 |---|---|---|
 | *health check failing* | `/health` returns 503 from multiple regions: the database, the outbox, the audit chain, partitions, backups, the ledger reconciliation, notifications or scheduled jobs | RB-01, and the body says which |
-| *SOS unacknowledged* (CRITICAL) | An SOS was escalated after three minutes and nobody has acknowledged it | RB-06, now. It is an email, not a pager: a live country needs the console staffed |
+| *SOS or child-safety report waiting* (CRITICAL; *SOS unacknowledged* until the next `infra-deploy`) | An SOS was escalated after three minutes and nobody has acknowledged it, or nobody has taken a report about a child (RB-17, section 3) | RB-06, now. It is an email, not a pager: a live country needs the console staffed |
 | Budgets | 50, 80 and 100% of $20 (dev), $20 (staging), $50 (prod) a month | Look; budgets are alerts, not caps |
 
 **What it costs today**: GCP within the budgets above, Supabase Free, Cloudflare Free, Resend's free
