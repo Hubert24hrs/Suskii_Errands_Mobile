@@ -9,8 +9,7 @@
 -- What it does to somebody at work is what a document that ran out does (`expire_kyc_documents`):
 -- every place that gives out work asks for the standing `verified` and for no other, so nothing
 -- new can be taken on, and an errand already under way is finished. One that was agreed and is not
--- paid yet is given out when its payment arrives, which asks for the same standing; where it is
--- not given out, the customer is paid back.
+-- paid yet can no longer be paid, and money that arrives from a page opened before goes back whole.
 
 -- ---------------------------------------------------------------------------
 -- 1. Taking an approval back.
