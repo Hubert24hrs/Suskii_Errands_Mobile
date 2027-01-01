@@ -153,7 +153,9 @@ SELECT pg_temp.paid_job('sb', 'd7a00002-0000-4000-8000-000000000002');
 UPDATE public.requests SET status = 'assigned'
 WHERE id IN (pg_temp.id('sa'), pg_temp.id('sb')) AND status <> 'assigned';
 -- Nothing has happened on either for 50 hours. The trail is append-only, so the test sets its
--- clock back with the guard off, as 128 does.
+-- clock back with the guard off, as 128 does. On the first days of a month that is last month,
+-- which has no partition in a new database.
+CREATE TABLE public.job_events_backdated PARTITION OF public.job_events DEFAULT;
 ALTER TABLE public.job_events DISABLE TRIGGER job_events_no_update_delete;
 UPDATE public.job_events SET created_at = now() - interval '50 hours'
 WHERE request_id IN (pg_temp.id('sa'), pg_temp.id('sb'));

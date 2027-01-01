@@ -38,7 +38,14 @@ interface Expect {
   custom_has_label?: boolean;
   /** With open_request: the id the tool returned. */
   action_target?: string;
+  /** The clock time where the errand is done that the errand must carry, like 2027-01-15T10:00. */
+  planned_for?: string;
+  /** The errand must carry no time. */
+  not_planned?: boolean;
 }
+
+// What the model is told about the day: a Thursday, 15:05 in Lagos and 16:05 in Kigali.
+const NOW = Date.parse("2027-01-14T14:05:00Z");
 
 // What concierge_begin_turn sends for each country a case can be in.
 const CURRENCIES = { NG: { code: "NGN", exponent: 2 }, RW: { code: "RWF", exponent: 0 } };
@@ -95,6 +102,7 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
   const handler = createConciergeHandler({
     llm,
     log: () => {},
+    now: () => NOW,
     // Settling, which the deployed function does with the service role.
     meter(fn, args) {
       if (fn === "gateway_concierge_record_turn") {
@@ -220,6 +228,10 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
     !state.custom_category_label
   ) fail.push("custom publish card with no label");
   if (e.action_target && last.p_action_target !== e.action_target) fail.push(`target ${last.p_action_target}`);
+  if (e.planned_for && !(state.scheduled_at ?? "").startsWith(e.planned_for)) {
+    fail.push(`planned for ${state.scheduled_at ?? "no time"}`);
+  }
+  if (e.not_planned && state.scheduled_at) fail.push(`planned for ${state.scheduled_at}`);
 
   const bucket = totals[c.set];
   bucket[1]++;

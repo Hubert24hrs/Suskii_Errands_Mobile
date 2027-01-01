@@ -9,8 +9,8 @@
 //   the details carry an FcmError rather than a BadRequest, which is a bug in our payload instead.
 //
 // The payload is `pushPayload(message)` and nothing else (data-flow rule 1, SH-17): an id, a kind,
-// a title key and a request id. The visible text is the brand and a generic line, so a lock screen
-// shows that something happened and not what.
+// a title key and a request id. The visible text is the brand and one line that names nobody, no
+// place and no amount.
 
 import { type ServiceAccount, ServiceAccountTokens } from "../google/access_token.ts";
 import {
@@ -34,9 +34,12 @@ const TITLE = "Suskii : Errands & Meet";
 const BODY = "You have a new update. Open the app to see it.";
 // A push that arrives an hour late is noise; the in-app inbox still has it.
 const TTL = "3600s";
-// Somebody is waiting on the line. The text says that and not who or about what (SH-17), and the push
-// is dropped with the call: the server gives one up after a minute.
-const CALL = { body: "Someone is calling you about an errand. Tap to answer.", ttl: "60s" };
+// These two are answered within minutes or not at all, so they say what they are, and not who, what or
+// where (SH-17, ADR-0078). A call's push is dropped with the call: the server gives one up after a minute.
+const WORDS: Record<string, { body: string; ttl: string }> = {
+  request_matched: { body: "New errand near you. Open the app to see it.", ttl: TTL },
+  call_incoming: { body: "Someone is calling you about an errand. Tap to answer.", ttl: "60s" },
+};
 
 // A job alert (ADR-0059), and a call (ADR-0067). Read 2026-12-19 from the v1 reference
 // (projects.messages, AndroidNotification): `sound` names a file in res/raw, `channel_id` must already have been created
@@ -74,7 +77,7 @@ export class FcmSender implements NotificationSender {
     const accessToken = await this.tokens.get(signal);
     const url = `https://fcm.googleapis.com/v1/projects/${this.options.serviceAccount.project_id}/messages:send`;
 
-    const { body: text, ttl } = message.kind === "call_incoming" ? CALL : { body: BODY, ttl: TTL };
+    const { body: text, ttl } = WORDS[message.kind] ?? { body: BODY, ttl: TTL };
 
     let sent = 0;
     let lastReason = "fcm_failed";

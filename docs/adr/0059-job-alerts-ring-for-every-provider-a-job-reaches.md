@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted; the words in decision 4 superseded by ADR-0078 (2026-12-31) |
 | Date | 2026-12-19 |
 | Deciders | The owner, 2026-12-19: that a job alert beeps and vibrates, and that it reaches every provider the job reaches, online or offline. Claude Code: how |
 | Supersedes | Nothing. Restates `private.notify` (from `20260921120600`) whole, to add one key to the event it writes |

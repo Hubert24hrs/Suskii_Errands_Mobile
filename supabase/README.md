@@ -131,7 +131,7 @@ Edge Functions (from `supabase/functions`; Deno via npm works without installing
 npx deno@2.9.6 fmt --check
 npx deno@2.9.6 lint
 npx deno@2.9.6 check */index.ts
-npx deno@2.9.6 test --allow-env
+npx deno@2.9.6 test --allow-env --allow-read=../migrations
 ```
 
 Without Docker (plain PostgreSQL 17 + PostGIS with the pgTAP extension files installed):

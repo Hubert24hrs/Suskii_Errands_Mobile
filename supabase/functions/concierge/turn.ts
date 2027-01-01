@@ -7,6 +7,7 @@
 // cards that open a page (20261202140000). Every one is a card the customer taps: none of them
 // does anything on its own, and `show_offer_comparison` is still never proposed.
 
+import { errandTime } from "./clock.ts";
 import { filterSlot } from "./filter.ts";
 
 export const URGENCIES = ["flexible", "standard", "urgent", "emergency"] as const;
@@ -42,7 +43,8 @@ const SLOT_HELP: Record<typeof SLOT_KEYS[number], string> = {
   destination_label: "Where it ends, for anything taken somewhere: 'to Ikeja GRA' gives 'Ikeja GRA'.",
   destination_landmark_note: "Extra detail to find the destination.",
   urgency: "Only if the customer said how soon: flexible, standard, urgent or emergency.",
-  scheduled_at: "Only if they gave a date and time, ISO 8601.",
+  scheduled_at:
+    "Only if they gave a day and a time: the clock time where the errand is, like 2027-01-31T16:00. No time zone.",
 };
 
 export const REQUIRED_SLOTS = ["category_key", "description", "pickup_label"] as const;
@@ -151,6 +153,9 @@ export interface ValidateOptions {
   requestIds?: ReadonlySet<string>;
   /** The pages `open_page` may name. */
   pageKeys?: ReadonlySet<string>;
+  /** Where the errand is done, whose clock `scheduled_at` is in. */
+  countryCode?: string;
+  now?: number;
 }
 
 function readFlags(o: Record<string, unknown>): Flag[] {
@@ -197,8 +202,12 @@ export function validateTurn(raw: unknown, categories: Category[], opts: Validat
       return { ok: false, reason: "unknown_category" };
     }
     if (key === "urgency" && !(URGENCIES as readonly string[]).includes(v)) continue;
-    // requests_scheduled_future: a time already past would fail the post.
-    if (key === "scheduled_at" && !(Date.parse(v) > Date.now())) continue;
+    if (key === "scheduled_at") {
+      // requests_scheduled_future: a time already past would fail the post.
+      const at = errandTime(v, opts.countryCode ?? "");
+      if (at && Date.parse(at) > (opts.now ?? Date.now())) slotUpdates.scheduled_at = at;
+      continue;
+    }
     slotUpdates[key as keyof Slots] = v;
   }
   const flags = readFlags(o);
