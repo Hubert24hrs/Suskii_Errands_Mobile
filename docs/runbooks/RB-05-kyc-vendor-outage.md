@@ -108,8 +108,9 @@ account is.
    not the one that stands now. The list is read again: look at it once more.
 
 **While a provider is suspended** the approval of their ID number is not taken back (from
-`20261231210100` on). Nobody takes on work during a suspension, so nothing is lost by waiting until it is
-over. The photo can be taken back at any time.
+`20261231210100` on), so with an approved number the photo cannot be refused with *Document expired*
+either. Nobody takes on work during a suspension, so nothing is lost by waiting until it is over. With any
+other reason the photo can be refused, and its approval taken back, at any time.
 
 **An approval older than 90 days** is not in the list any more. As long as something else of that ID waits,
 the person is in *ID documents*, and the button is there. With nothing waiting the page has no way to it yet, so
