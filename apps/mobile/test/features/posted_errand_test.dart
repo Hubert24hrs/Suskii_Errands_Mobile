@@ -317,8 +317,10 @@ final _Screen _rerouted = _errand(
     point: const GeoPoint(latitude: 4, longitude: 4),
   ),
 );
+
+/// Neither these nor the other way round are they in the order of their names.
 final _Screen _pictured = _errand(
-  mediaPaths: <String>['me/front.jpg', 'me/back.jpg'],
+  mediaPaths: <String>['me/2.jpg', 'me/3.jpg', 'me/1.jpg'],
 );
 final _Screen _another = _errand(
   categoryId: 'repairs',
@@ -806,6 +808,21 @@ void main() {
       _onlyThat(server, _shown, await _post(errand, _shown.input));
       expect(first.status, JobStatus.published);
     }
+  });
+
+  test('however often a correction failed, it is looked for once', () async {
+    final (server, errand) = await _afterFirst(_shown, <Object, String>{
+      'publish': 'lost',
+    });
+    for (var i = 0; i < 3; i++) {
+      server.wrong = <Object, String>{'create': 'lost'};
+      await expectLater(_post(errand, _reworded.input), throwsA(anything));
+    }
+    server
+      ..limit = 1
+      ..calls = <String>[];
+    _onlyThat(server, _shown, await _post(errand, _shown.input));
+    expect(server.calls, <String>['create', 'publish']);
   });
 
   test('one place is left under the limit: a correction gets it, whatever '
