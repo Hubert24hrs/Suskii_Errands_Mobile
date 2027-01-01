@@ -1368,6 +1368,54 @@ void main() {
       },
     );
   });
+
+  // A page that wrote an errand by itself would leave it behind, and one that
+  // held its errand in a card would lose it with the card.
+  test('nothing in the app writes an errand in another way, and the two pages '
+      'hold one each for as long as they are open', () {
+    final files = <String, String>{
+      for (final file in Directory('lib').listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart'))
+          file.path.replaceAll(r'\', '/'): file.readAsStringSync().replaceAll(
+            '\r\n',
+            '\n',
+          ),
+    };
+    Map<String, int> having(Pattern pattern) => <String, int>{
+      for (final MapEntry(key: path, value: source) in files.entries)
+        if (pattern.allMatches(source).length case final int times
+            when times > 0)
+          path: times,
+    };
+    const folder = 'lib/features/customer';
+    expect(
+      having(RegExp(r"\bcreateRequest\b|create_request\b(?=')")),
+      <String, int>{'$folder/posted_errand.dart': 1},
+    );
+    expect(having(RegExp(r'\bsetRequestBusinessDetails\b')), <String, int>{
+      '$folder/posted_errand.dart': 1,
+    });
+    // Posting a saved one from its own page, and one Ask Suskii had written.
+    expect(having(RegExp(r'\bpublishRequest\(')), <String, int>{
+      '$folder/posted_errand.dart': 1,
+      '$folder/request_detail_page.dart': 1,
+      '$folder/concierge_page.dart': 1,
+    });
+    // A field of the page's own State, which outlives the cards on it.
+    final held = RegExp(
+      r'State<(?:ConciergePage|CreateRequestPage)> \{\n(?:(?!\n\}\n)[^])*?'
+      r'\n  late final PostedErrand _errand = PostedErrand\(',
+    );
+    for (final pattern in <Pattern>[held, RegExp(r'\bPostedErrand\(')]) {
+      expect(
+        having(pattern)..remove('$folder/posted_errand.dart'),
+        <String, int>{
+          '$folder/concierge_page.dart': 1,
+          '$folder/create_request_page.dart': 1,
+        },
+      );
+    }
+  });
 }
 
 /// The tables behind [SupabaseRequestRepository], with the errand that was

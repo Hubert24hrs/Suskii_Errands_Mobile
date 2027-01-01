@@ -14,8 +14,9 @@ import '../../app/labels.dart';
 import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../shared/rest_while.dart';
 import 'concierge_pages.dart';
-import 'request_draft.dart';
+import 'posted_errand.dart';
 
 final _messagesProvider = StreamProvider.family<List<ConciergeMessage>, String>(
   (ref, conversationId) =>
@@ -24,10 +25,10 @@ final _messagesProvider = StreamProvider.family<List<ConciergeMessage>, String>(
 
 /// Ask Suskii (text). The assistant only structures the request and proposes
 /// actions; it never publishes, accepts or pays (A.1). Each action is a card
-/// the customer taps: post the errand it gathered (create, then publish, one
-/// key each per draft), open the form with it, open one of their requests,
-/// the requests list, support or settings, or the SOS card. "Use the form
-/// instead" is always there (A.3).
+/// the customer taps: post the errand it gathered (as the form does, through
+/// one [PostedErrand] for the whole conversation), open the form with it, open
+/// one of their requests, the requests list, support or settings, or the SOS
+/// card. "Use the form instead" is always there (A.3).
 class ConciergePage extends ConsumerStatefulWidget {
   const ConciergePage({super.key});
 
@@ -48,11 +49,23 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
   Object? _startError;
   bool _sending = false;
   String _streaming = '';
+
+  /// A tap on a card's Post request is on its way. Ask Suskii may bring the
+  /// next card meanwhile, and that one waits for it too.
   bool _publishing = false;
 
-  /// Per assistant message: the pin the customer set, the draft behind the
-  /// card, and the request it became once posted. A second tap after posting
-  /// only opens it.
+  /// The errand the cards post. When the customer has Ask Suskii correct it,
+  /// that comes with a new card, which must not leave behind what the last one
+  /// wrote.
+  late final PostedErrand _errand = PostedErrand(
+    ref.read(requestRepositoryProvider),
+  );
+
+  /// For [_postWritten].
+  final IdempotencyKeys _publishKeys = IdempotencyKeys();
+
+  /// Per assistant message: the pin the customer set, and the request it
+  /// became once posted. A second tap after posting only opens it.
   final Map<String, GeoPoint> _pins = <String, GeoPoint>{};
 
   /// The address found where each card's pin is, shown under the map so the
@@ -62,7 +75,6 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
   /// The cards whose pin is still on its way somewhere: a tap would post the
   /// errand from the spot before.
   final Set<String> _pinsWaiting = <String>{};
-  final Map<String, RequestDraft> _drafts = <String, RequestDraft>{};
   final Map<String, String> _postedIds = <String, String>{};
 
   @override
@@ -166,24 +178,28 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     // counts without touching the map. Never the map's default centre.
     final point =
         _pins[message.id] ?? _homeStart(ref.read(homePlaceProvider).value);
-    if (draft.requestId == null && point == null) {
+    final written = draft.requestId;
+    if (written == null && point == null) {
       showSToast(context, l10n.conciergePinNeeded, isError: true);
       return;
     }
+    final input = written == null ? _inputFor(draft, point!) : null;
+    if (input != null && !_errand.has(input)) {
+      final problem = _timeProblem(l10n, input.scheduledAt);
+      if (problem != null) {
+        showSToast(context, problem, isError: true);
+        return;
+      }
+    }
     setState(() => _publishing = true);
     try {
-      final requests = ref.read(requestRepositoryProvider);
-      final posting = _drafts.putIfAbsent(message.id, RequestDraft.new);
-      if (draft.requestId == null) {
-        await posting.ensure(requests, _inputFor(draft, point!));
-      }
-      final published = await posting.publish(requests, id: draft.requestId);
-      _postedIds[message.id] = published.id;
+      final id = input == null
+          ? await _postWritten(written!)
+          : await _errand.post(input);
+      _postedIds[message.id] = id;
       if (mounted) {
         showSToast(context, l10n.conciergePosted);
-        unawaited(
-          context.push(AppRoutes.customerRequestDetailPath(published.id)),
-        );
+        unawaited(context.push(AppRoutes.customerRequestDetailPath(id)));
       }
     } on Object catch (error) {
       if (mounted) {
@@ -196,6 +212,25 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
+  }
+
+  /// Posts a request that is written already ([ConciergeDraft.requestId]).
+  Future<String> _postWritten(String id) async {
+    await ref
+        .read(requestRepositoryProvider)
+        .publishRequest(id, idempotencyKey: _publishKeys.forIntent(id));
+    return id;
+  }
+
+  /// What is wrong with the time the errand is wanted at, or null. It was
+  /// ahead when Ask Suskii took it down, and may have passed on the open card.
+  /// The server refuses it too, but by then the errand before this one is
+  /// cancelled: with a time the old one goes first.
+  String? _timeProblem(AppLocalizations l10n, DateTime? at) {
+    if (at == null) return null;
+    final ahead = at.difference(ref.read(serverClockProvider).now());
+    if (ahead <= Duration.zero) return l10n.createSchedulePast;
+    return ahead > const Duration(days: 92) ? l10n.errInvalidInput : null;
   }
 
   /// What the publish card posts. Every field read here is shown on
@@ -517,9 +552,13 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: () => _handoffToForm(
-                    _latestDraft(messages.value ?? const <ConciergeMessage>[]),
-                  ),
+                  onPressed: _publishing
+                      ? null
+                      : () => _handoffToForm(
+                          _latestDraft(
+                            messages.value ?? const <ConciergeMessage>[],
+                          ),
+                        ),
                   child: Text(l10n.conciergeUseForm),
                 ),
               ),
@@ -708,16 +747,19 @@ class _PublishCard extends StatelessWidget {
             Text(l10n.conciergePublishCardBody),
             if (needsPin && !posted) ...<Widget>[
               const SizedBox(height: SSpacing.sm),
-              PickupMap(
-                key: const ValueKey<String>('concierge.pin'),
-                point: point,
-                height: 200,
-                showSearch: true,
-                onChanged: onPin,
-                onAddress: onPinAddress,
-                onNoAddress: onNoPinAddress,
-                onWaiting: onPinWaiting,
-                startFromLastKnown: startFromLastKnown,
+              RestWhile(
+                resting: publishing,
+                child: PickupMap(
+                  key: const ValueKey<String>('concierge.pin'),
+                  point: point,
+                  height: 200,
+                  showSearch: true,
+                  onChanged: onPin,
+                  onAddress: onPinAddress,
+                  onNoAddress: onNoPinAddress,
+                  onWaiting: onPinWaiting,
+                  startFromLastKnown: startFromLastKnown,
+                ),
               ),
               if (address != null) ...<Widget>[
                 const SizedBox(height: SSpacing.xs),
@@ -752,7 +794,7 @@ class _PublishCard extends StatelessWidget {
             if (!posted)
               TextButton(
                 key: const ValueKey<String>('concierge.openForm'),
-                onPressed: onUseForm,
+                onPressed: publishing ? null : onUseForm,
                 child: Text(l10n.conciergeOpenForm),
               ),
           ],
