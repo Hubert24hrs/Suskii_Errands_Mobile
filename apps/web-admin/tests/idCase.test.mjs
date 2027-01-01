@@ -246,7 +246,8 @@ test('RB-05 leads an officer through an ID by the words and the rules of the pag
     assert.ok(text.includes(`*${words}*`), words);
   }
   // A message is named by how it begins.
-  for (const message of [verification.id.otherAccount, errors.ERR_SENT_AGAIN, errors.ERR_DECIDED_AGAIN]) {
+  const { otherAccount, countryNotNamed } = verification.id;
+  for (const message of [otherAccount, countryNotNamed, errors.ERR_SENT_AGAIN, errors.ERR_DECIDED_AGAIN]) {
     assert.ok(text.includes(message.split('. ')[0]), message);
   }
 

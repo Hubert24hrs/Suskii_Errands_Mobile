@@ -64,9 +64,10 @@ out, nothing led back to a new one.
 5. **First name, surname and birth date, as printed on the ID**, for the officer to compare. They are
    asked only while the switch `kyc.id_details` is on. It starts off. It goes on once the published
    privacy policy names the three, and once it is decided what somebody with a single legal name
-   types, because the form wants both names. While it is off, the server keeps nothing that is sent
-   for them. They are sealed the way the number is and stand on the number's own row: whatever takes
-   the number off file takes them too. Somebody under 18 is refused.
+   types, because the form wants both names. While it is off, none of the three is kept, also when an
+   app sends them. Only the keyed fingerprint by which the server knows a form that is sent again is made
+   of everything that was sent. The three are sealed the way the number is and stand on the number's own
+   row: whatever takes the number off file takes them too. Somebody under 18 is refused.
 6. **Ten forms a day** for each person, `submit_identity` and `submit_identity_document` together
    (`limits.id_submissions_per_day`). The day begins at midnight UTC, and a form that is refused does
    not count.

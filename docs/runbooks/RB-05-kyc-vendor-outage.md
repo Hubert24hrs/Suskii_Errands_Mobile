@@ -63,7 +63,9 @@ an account they opened for somebody.
    that nobody was asked for it.
 3. **Compare** the kind, the number character by character, the country that issued it, and the name and
    the birth date where they are given. Read the end date on the photo too: an ID that has run out is
-   refused.
+   refused. *The person did not name a country* stands beside a passport or a licence that an older
+   version of the app has sent. It does not ask, so you see the country of the account. That is no reason
+   to refuse, also when the photo shows another country: the rest decides.
 4. **Decide the number and the photo, each by itself**, in any order. *Approve* stays off until the photo
    was on your screen, and a number cannot be approved without a photo that waits or is approved. Once
    both are approved, and nothing else is asked for in that country, the person can work at once.
@@ -91,10 +93,15 @@ midnight UTC.
 ### "This number is also on file for another account, under another country"
 
 Two countries can give out the same number, so the warning alone proves nothing. Look at the country on the
-photo first. Approve only when the number **and** the country are the ones on the photo. When the country that
-was named is another one, refuse the number with *Details do not match*. When you believe that both accounts
-show one and the same ID, approve neither and tell a super admin: the page does not say whose the other
-account is.
+photo first.
+
+- **A country was named.** Approve only when the number and the country are the ones on the photo. When
+  the photo shows another country, refuse the number with *Details do not match*.
+- **None was named.** The country on the photo counts. When it is not the one of this account, tell a super
+  admin before you decide, because the other account may show the same ID.
+
+When you believe that both accounts show one and the same ID, approve neither and tell a super admin: the
+page does not say whose the other account is.
 
 ### Taking an approval back
 
@@ -167,7 +174,8 @@ has no bypass and must not be given one.
 
 ## Impact
 
-- **Customers** are not affected: nobody asks them for an ID (ADR-0021).
+- **Customers** are not affected: they are not asked for an ID (ADR-0021), unless the setting
+  `customer_verification_required` is on for their country. It is off everywhere by default.
 - **Providers** cannot complete onboarding, so supply stops growing.
 - Nobody already verified is affected. Existing jobs, payments and chats are untouched.
 
