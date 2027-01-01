@@ -775,6 +775,12 @@ const en = {
     expiredTitle: 'The payment window has closed',
     expiredBody: 'The job is back at the agreed price, so you can try again.',
     expiredMoneyLeft: 'If your bank shows the money has left, do not pay again.',
+    goesBackTitle: 'Your money is on its way back',
+    goesBackBody:
+      "This provider can't take your errand any more, so your payment goes back to you in full.",
+    // Where the price would stand.
+    providerGone:
+      "This provider can't take your errand any more. You can cancel the errand at no cost and post it again.",
     contactSupport: 'Contact support',
     tryAgain: 'Try again',
     tryAgainTotal: 'Try again ({amount})',

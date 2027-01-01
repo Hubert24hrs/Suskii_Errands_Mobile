@@ -8212,6 +8212,41 @@ word it differently, and never wave a real key through.**
   `infra-deploy` runs with its own yes: until then the email does not speak of payments that came in twice, though it
   is sent for them.
 
+## 2026-12-30: the three websites on Next.js 16.5.3 (Claude)
+
+**Branch `chore/next-16`, on top of `chore/next-15-5-31` (#291). Nothing is deployed.** The live sites follow with the
+next `web-deploy`, before 31 January 2027, when the security releases of Next.js 15 end. ADR-0076 has the decision and
+the figures, and R-38 is closed. A visitor sees no difference: the same pages, the same CSS, the same security headers.
+This also closes the request of October to upgrade (part 15). Its hint about the adapter is out of date: 1.20.10 does
+build a 16.5 site, and then every address answers 500.
+
+What to know when working on the websites:
+
+- **Run `npm ci` after the merge** in every folder that builds them. The code and its settings now belong to Next.js 16
+  and React 19.3.1.
+- **Webpack stays**, with `--webpack` in every `dev` and `build` script. `next build` without it is a Turbopack build.
+- **Two settings look odd and are needed.** `process.env.BROWSERSLIST_ENV = 'css'` in each `next.config.ts` keeps the CSS
+  tools away from the list of browsers that is meant for the scripts. `experimental.optimisticRouting: false` keeps the
+  title of a page from being empty for a moment after a click, which made a screen reader name the page that was left.
+- **Each site has a small file `src/instrumentation-client.ts`** that Next.js runs before anything else. It repairs Back in
+  a tab that was open while the site moved to version 16 (this part can go in the spring of 2027), and on the public site
+  it lets Safari up to 14.0 read the pages. `tests/web-smoke/smoke.spec.ts` checks both.
+- **`next-env.d.ts` is no longer in git.** `next dev` and `next build` write it, each with a text of its own. A type
+  check before the first build works without it.
+- **A new version of `next`** needs the steps in `README.md` (*The web apps*), because npm leaves `next` out of the lock file
+  when it resolves it together with the `postcss` override. The Cloudflare adapter in `web-deploy.yaml` has to know the
+  version too; `infra/web/README.md` says how to start a site as a Worker before it goes out.
+- **The invitation page is opened twice in one test again.** The two tests had been split because of React error #418,
+  which version 16 no longer has: 0 of 9,856 repeated openings, against 351 of 4,000 with version 15.
+- **A first visit loads about 32 KB more of scripts, and a page asks the server more often for the pages behind its
+  links**: the home page of the customer website on a phone 19 times instead of 9. Both come with version 16.
+- **The Worker hands out the finished pages** instead of making each again for every request (ADR-0076, decision 7), so
+  one visit costs it less than with version 15. The build puts them among the static files (`web-deploy.yaml`, *Finished
+  pages*). A page changes only with the next deployment, so send each site out once in January for the year in the
+  footer. Nothing that belongs to one person may ever be written into a page on the server: it would be in the copy.
+- **`npm run dev` from a phone:** the page comes but does not react until the address of the computer stands in
+  `allowedDevOrigins`. `README.md` (*The web apps*) has the details. `localhost` and `127.0.0.1` work as before.
+- Not done, on purpose: Turbopack, and a linter (`next lint` is gone, and none of the sites had one).
 ## 2026-12-30: Meet selfies on the staff dashboard (Claude)
 
 Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.

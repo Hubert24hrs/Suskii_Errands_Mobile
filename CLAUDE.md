@@ -244,6 +244,8 @@ npm audit                               # 2026-10-12: only braces + postcss-sele
 
 Addressed by workspace **path**, not package name: the names are scoped (`@suskii/…`) because `web-admin` unscoped collides with a package flagged malicious on the public registry (MAL-2025-38963).
 
+The three sites run on Next.js 16.5.3 with React 19.3.1 and are still built with webpack (`--webpack`, ADR-0076). `README.md` says how to take a new version, `infra/web/README.md` how to try one before `web-deploy` gets it.
+
 Mobile app (environments come from the define file, ADR-0015; there is no `--flavor`):
 
 ```bash

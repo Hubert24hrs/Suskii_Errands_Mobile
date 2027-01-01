@@ -237,6 +237,8 @@ ten payments individually before declaring it over.
     `failed_reason_key` `provider_unavailable`, the request `agreed`, and the same full refund. Nothing
     to do, unless finance has a `late_capture` case for it. Before you return money by hand for such a
     case, look at the payment: if it is `held`, the errand is paid for and nothing goes back.
+    The customer's payment page says "Your money is on its way back" (the website, and the app from
+    1.7; 1.6.1 and older say "Payment failed" and to ask support before paying again).
   - Reconcile also asks about a `failed` payment with no charge seen and no refund, for one day:
     every 15 minutes for the first 2 hours, then hourly (about 30 lookups at most).
   - `gateway_capture_payment` can now answer `refunded` and `already_refunded` as well as `held`,

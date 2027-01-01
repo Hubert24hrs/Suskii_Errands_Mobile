@@ -30,6 +30,11 @@ export interface MockBehavior {
   paymentConfirmDelayMs: number;
   /** The next initialized payment confirms as FAILED instead of HELD. */
   failNextPayment: boolean;
+  /**
+   * No agreed errand can be paid, and money from an open payment goes back: the provider may not
+   * work any more.
+   */
+  providerMayNotWork: boolean;
   /** Simulated ops-review delay before a dispute resolves. */
   disputeResolveDelayMs: number;
   /** Simulated delay before AI triage replies to a support ticket. */
@@ -101,6 +106,7 @@ const defaults: MockBehavior = {
   offerTtlOverrideMs: null,
   paymentConfirmDelayMs: 3000,
   failNextPayment: false,
+  providerMayNotWork: false,
   disputeResolveDelayMs: 5000,
   supportTriageDelayMs: 2000,
   offerArrivalDelaysMs: [5000, 9000, 13000],
