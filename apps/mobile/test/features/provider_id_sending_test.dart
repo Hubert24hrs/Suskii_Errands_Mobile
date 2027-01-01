@@ -298,12 +298,13 @@ void main() {
           line.waiting.single.completeError(const AppError(ErrorCodes.network));
         }
         await settle(tester);
+        // Looked for at once: a toast goes away by itself.
+        expect(find.text(l10n.idNotSent), findsNothing);
         await tester.pump(const Duration(minutes: 2));
         await settle(tester);
         // Not made again in the name of whoever is signed in now.
         expect(line.keys, hasLength(1));
         expect(idForm, findsOneWidget);
-        expect(find.text(l10n.idNotSent), findsNothing);
         expect(kycOf(app).steps, idNotStarted);
         expect(kycOf(app).submittedForReviewAt, isNull);
         await app.dispose(tester);
