@@ -246,10 +246,11 @@ function StandingCard({
 }) {
   const t = dict.provider;
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
-  const { id } = useIdGlance(bootstrap.data?.countryPack, true);
+  const { id, reading } = useIdGlance(bootstrap.data?.countryPack, true);
   const stage = id?.stage === 'verified' ? undefined : id?.stage;
   const begun = id !== undefined && stage !== undefined && stage !== 'notStarted';
   const action = stage !== undefined ? idActionLabel(dict, stage) : status === 'in_review' ? undefined : t.nav.verification;
+  if (reading) return null;
   return (
     <div data-testid="provider-standing" className={`${card} flex flex-wrap items-center justify-between gap-md`}>
       <div className="flex min-w-0 flex-col gap-xs">
