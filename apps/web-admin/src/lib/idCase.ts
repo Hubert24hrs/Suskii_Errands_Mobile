@@ -79,7 +79,7 @@ export function idCaseRows(
 ): IdCaseRow[] {
   const people = new Map<string, { number?: VerificationQueueItem; photo?: VerificationQueueItem }>();
   for (const item of queue) {
-    const half = item.status === 'in_review' ? idHalfOf(item.stepKind) : undefined;
+    const half = idHalfOf(item.stepKind);
     if (half) people.set(item.subjectId, { ...people.get(item.subjectId), [half]: item });
   }
   const refused = (personId: string) =>

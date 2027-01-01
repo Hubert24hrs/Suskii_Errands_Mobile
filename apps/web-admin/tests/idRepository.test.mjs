@@ -319,6 +319,8 @@ test('whichever of the two calls is lost, the next press brings both to an end',
       // In between the person has the whole form, or nothing has changed. Never a photo alone, which
       // would leave them unable to send an ID with another number.
       assert.ok(!(standing()[0] === 'n1 verified' && standing()[1].startsWith('p1 rejected')), `${name} ${how}`);
+      // What did happen is on the page, whatever came of the second call.
+      assert.equal(seen.number.status, name === 'decide_kyc_step' ? 'rejected' : 'verified', `${name} ${how}`);
       await refuseIdHalf(repository, seen, 'photo', 'docExpired', again);
       assert.deepEqual(standing(), BOTH_REFUSED, `${name} ${how}`);
       const keys = sent(name).map((args) => args.p_idempotency_key);
