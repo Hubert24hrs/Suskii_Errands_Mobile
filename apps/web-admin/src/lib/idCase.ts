@@ -137,19 +137,17 @@ export function isApproved(half: IdHalf | null): half is IdHalf & { status: 'ver
  */
 export type NumberBlock = 'notOnFile' | 'photoNotSent' | 'photoRefused' | 'photoExpired' | 'noFile';
 
-export function numberBlock({ numberOnFile, photo }: IdCase): NumberBlock | undefined {
-  if (!numberOnFile) return 'notOnFile';
-  switch (photo?.status) {
-    case 'in_review':
-    case 'verified':
-      return photo.uploadRefs.length === 0 ? 'noFile' : undefined;
-    case 'rejected':
-      return 'photoRefused';
-    case 'expired':
-      return 'photoExpired';
-    default:
-      return 'photoNotSent';
-  }
+export function numberBlock(idCase: IdCase): NumberBlock | undefined {
+  if (!idCase.numberOnFile) return 'notOnFile';
+  if (!photoWasSent(idCase)) return 'photoNotSent';
+  if (idCase.photo?.status === 'rejected') return 'photoRefused';
+  if (idCase.photo?.status === 'expired') return 'photoExpired';
+  return photoHasNoFile(idCase) ? 'noFile' : undefined;
+}
+
+/** Whether anything has come of the photo yet. A step can be there without that. */
+export function photoWasSent({ photo }: IdCase): boolean {
+  return photo !== null && ['in_review', 'verified', 'rejected', 'expired'].includes(photo.status);
 }
 
 /** A photo step that has no file behind it. Nobody can have looked at that. */

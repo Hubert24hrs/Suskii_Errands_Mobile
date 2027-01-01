@@ -14,6 +14,7 @@ import {
   numberBlock,
   numberGoesToo,
   photoHasNoFile,
+  photoWasSent,
 } from '@/lib/idCase';
 import { idTypeLabel, namesItsCountry } from '@/lib/idTypes';
 import { ID_REASONS, reasonOfKey } from '@/lib/kycReasons';
@@ -216,9 +217,9 @@ export function IdCaseDrawer({
 
               <section data-testid="id-half-photo" aria-label={t.half.photo} className={cardClass}>
                 <h3 className={`text-title-large ${strong}`}>{t.half.photo}</h3>
-                {photo === null ? (
+                {photoWasSent(idCase) ? null : (
                   <p className={`text-body-large ${strong}`}>{t.noPhoto}</p>
-                ) : null}
+                )}
                 {shown?.files.map((file) => (
                   <DocumentOnScreen
                     key={file.uploadRef}

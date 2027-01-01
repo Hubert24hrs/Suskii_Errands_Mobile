@@ -123,7 +123,8 @@ export function useIdDesk({
   const deciding = useStepUp('verification.take_back');
   const [desk, setDesk] = useState<IdOnDesk | null>(null);
   const openings = useRef(0);
-  const openedAt = useRef(0);
+  /** The opening that is on the desk now, and since when. */
+  const current = useRef<{ id: number; at: number } | null>(null);
   // One key for each call of a decision, kept until the decision went through.
   const keys = useRef<Record<string, string>>({});
 
@@ -181,7 +182,7 @@ export function useIdDesk({
 
   const open = (target: IdTarget) => {
     const id = (openings.current += 1);
-    openedAt.current = Date.now();
+    current.current = { id, at: Date.now() };
     setDesk({ id, target, reading: true, timeUp: false, seen: [], deciding: false });
     void read(id, target, true);
   };
@@ -236,11 +237,14 @@ export function useIdDesk({
   };
 
   const close = () => {
-    if (Date.now() - openedAt.current > DOUBLE_CLICK_MS) setDesk(null);
+    if (current.current && Date.now() - current.current.at <= DOUBLE_CLICK_MS) return;
+    current.current = null;
+    setDesk(null);
   };
 
-  /** Closes this opening, if it is still the one on the desk, and says why on the page. */
+  /** Says on the page what came of it, and closes this opening if it is still the one on the desk. */
   const leave = (id: number, notice: Notice) => {
+    if (current.current?.id === id) current.current = null;
     change(id, () => null);
     onLeft(notice);
   };
@@ -282,14 +286,15 @@ export function useIdDesk({
     });
 
     if (!result.ok) {
-      const { error } = result;
-      if (isOutOfDate(error)) {
-        onChanged();
-        leave(id, { ok: false, text: `${target.personName}: ${refusalText(error)}` });
-        return;
+      const refusal = refusalText(result.error);
+      const old = isOutOfDate(result.error);
+      if (old || seen !== desk.idCase) onChanged();
+      // An officer who has closed it meanwhile reads on the page that nothing came of it.
+      if (old || current.current?.id !== id) {
+        leave(id, { ok: false, text: `${target.personName}: ${refusal}` });
+      } else {
+        change(id, (now) => ({ ...now, deciding: false, refusal }));
       }
-      if (seen !== desk.idCase) onChanged();
-      change(id, (now) => ({ ...now, deciding: false, refusal: refusalText(error) }));
       return;
     }
 
