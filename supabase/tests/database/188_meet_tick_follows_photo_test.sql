@@ -360,6 +360,8 @@ SELECT is((SELECT mp.photo_verified_at = v.decided_at FROM public.meet_profiles 
 SELECT pg_temp.reorder('ada', 'ada-4', 'ada_three', 'ada_one', 'ada_two');
 SELECT is(pg_temp.tick('ada'), 'none | approved, photo_changed',
   'to and fro on one day is one notice');
+-- On the first day of a month yesterday has no partition in a new database.
+CREATE TABLE public.notifications_backdated PARTITION OF public.notifications DEFAULT;
 UPDATE public.notifications SET created_at = now() - interval '25 hours'
 WHERE user_id = pg_temp.uid('ada');
 SELECT pg_temp.reorder('ada', 'ada-5', 'ada_two', 'ada_one', 'ada_three');
