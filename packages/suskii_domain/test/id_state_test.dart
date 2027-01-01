@@ -8,6 +8,9 @@ import 'package:test/test.dart';
 ///
 /// The last columns say it for a number step with a kind of ID on file and,
 /// where that is something else, for one without.
+///
+/// A number that is refused here did not match, and a photo could not be read.
+/// Where the reason makes a difference, [_reasons] says it.
 const String _table = '''
 notStarted     | notStarted     | notStarted    all    ask           |
 notStarted     | consentPending | notStarted    all    ask           |
@@ -31,7 +34,7 @@ inProgress     | inProgress     | photoMissing  photo  fixed another | notStarte
 inProgress     | inReview       | photoMissing  photo  fixed another | numberMissing number ask another
 inProgress     | verified       | photoMissing  photo  fixed another | numberMissing number ask another
 inProgress     | rejected       | photoRefused  photo  fixed another | photoRefused  all    ask
-inProgress     | expired        | expired       photo  fixed another | expired       all    ask
+inProgress     | expired        | expired       all    known         | expired       all    ask
 
 inReview       | notStarted     | photoMissing  photo  fixed another |
 inReview       | consentPending | photoMissing  photo  fixed another |
@@ -39,7 +42,7 @@ inReview       | inProgress     | photoMissing  photo  fixed another |
 inReview       | inReview       | waiting       -      fixed         |
 inReview       | verified       | waiting       -      fixed         |
 inReview       | rejected       | photoRefused  photo  fixed another |
-inReview       | expired        | expired       photo  fixed another |
+inReview       | expired        | expired       all    known         | expired       all    ask
 
 verified       | notStarted     | photoMissing  photo  fixed         |
 verified       | consentPending | photoMissing  photo  fixed         |
@@ -47,7 +50,7 @@ verified       | inProgress     | photoMissing  photo  fixed         |
 verified       | inReview       | waiting       -      fixed         |
 verified       | verified       | verified      -      fixed         |
 verified       | rejected       | photoRefused  photo  fixed         |
-verified       | expired        | expired       photo  fixed         |
+verified       | expired        | expired       photo  fixed staff   |
 
 rejected       | notStarted     | numberRefused all    ask           |
 rejected       | consentPending | numberRefused all    ask           |
@@ -66,24 +69,57 @@ expired        | rejected       | expired       all    known         | expired  
 expired        | expired        | expired       all    known         | expired       all    ask
 ''';
 
-KycStep _step(KycStepKind kind, KycStepStatus status, {String? idType}) =>
-    KycStep(
-      kind: kind,
-      status: status,
-      attemptCount: status == KycStepStatus.notStarted ? 0 : 1,
-      // On every status, so that a reason that is shown for a half that was
-      // not refused would be seen.
-      rejectionReasonKey: kind == KycStepKind.governmentId
+/// Where the reason an officer gave decides what is sent next: for which half,
+/// the reason, the number and the photo, and then as in [_table].
+///
+/// "Upload a clearer photo" and "Upload a current one" need a place for that
+/// photo, and an ID that has run out is followed by another one. `staff` is
+/// where that one cannot come in with a number of its own.
+const String _reasons = '''
+number | kycRejectMismatch      | rejected   | inReview | numberRefused number ask another
+number | kycRejectOther         | rejected   | verified | numberRefused number ask another
+number | kycRejectSomethingNew  | rejected   | inReview | numberRefused number ask another
+number | kycRejectDocUnreadable | rejected   | inReview | numberRefused all    ask
+number | kycRejectDocUnreadable | rejected   | verified | numberRefused all    ask
+number | kycRejectDocExpired    | rejected   | inReview | numberRefused all    ask
+number | kycRejectDocExpired    | rejected   | verified | numberRefused all    ask
+number | kycRejectDocExpired    | rejected   | rejected | bothRefused   all    ask
+
+photo  | kycRejectMismatch      | inProgress | rejected | photoRefused  photo  fixed another
+photo  | kycRejectOther         | inReview   | rejected | photoRefused  photo  fixed another
+photo  | kycRejectDocUnreadable | inReview   | rejected | photoRefused  photo  fixed another
+photo  | kycRejectDocUnreadable | verified   | rejected | photoRefused  photo  fixed
+photo  | kycRejectDocExpired    | inProgress | rejected | photoRefused  all    known
+photo  | kycRejectDocExpired    | inReview   | rejected | photoRefused  all    known
+photo  | kycRejectDocExpired    | verified   | rejected | photoRefused  photo  fixed staff
+photo  | kycRejectDocExpired    | notStarted | rejected | photoRefused  all    ask
+photo  | kycRejectDocExpired    | rejected   | rejected | bothRefused   all    ask
+''';
+
+KycStep _step(
+  KycStepKind kind,
+  KycStepStatus status, {
+  String? idType,
+  String? reason,
+}) => KycStep(
+  kind: kind,
+  status: status,
+  attemptCount: status == KycStepStatus.notStarted ? 0 : 1,
+  // On every status, so that a reason that is shown for a half that was
+  // not refused would be seen.
+  rejectionReasonKey:
+      reason ??
+      (kind == KycStepKind.governmentId
           ? 'kycRejectMismatch'
-          : 'kycRejectDocUnreadable',
-      idType: idType,
-    );
+          : 'kycRejectDocUnreadable'),
+  idType: idType,
+);
 
-KycStep _number(KycStepStatus status, {String? idType}) =>
-    _step(KycStepKind.governmentId, status, idType: idType);
+KycStep _number(KycStepStatus status, {String? idType, String? reason}) =>
+    _step(KycStepKind.governmentId, status, idType: idType, reason: reason);
 
-KycStep _photo(KycStepStatus status) =>
-    _step(KycStepKind.idDocumentCapture, status);
+KycStep _photo(KycStepStatus status, {String? reason}) =>
+    _step(KycStepKind.idDocumentCapture, status, reason: reason);
 
 /// One state in the words of the table.
 String _told(IdState state) => <String>[
@@ -96,6 +132,7 @@ String _told(IdState state) => <String>[
   },
   state.kindRule.name,
   if (state.anotherIdAllowed) 'another',
+  if (state.newNumberNeedsStaff) 'staff',
 ].join(' ');
 
 String _words(String cell) => cell.trim().split(RegExp(' +')).join(' ');
@@ -156,33 +193,85 @@ void main() {
     });
   }
 
+  for (final line in _reasons.split('\n')) {
+    if (line.split('|') case [
+      final half,
+      final why,
+      final number,
+      final photo,
+      final expected,
+    ]) {
+      final numberStatus = KycStepStatus.values.byName(number.trim());
+      test('${_words(line)}', () {
+        final state = idStateOf(
+          number: _number(
+            numberStatus,
+            // The server forgets the kind together with a number it refuses.
+            idType: switch (numberStatus) {
+              KycStepStatus.notStarted || KycStepStatus.rejected => null,
+              _ => 'passport',
+            },
+            reason: half.trim() == 'number' ? why.trim() : null,
+          ),
+          photo: _photo(
+            KycStepStatus.values.byName(photo.trim()),
+            reason: half.trim() == 'photo' ? why.trim() : null,
+          ),
+        );
+        expect(_told(state), _words(expected));
+        expect(
+          state.idType,
+          state.kindRule == IdKindRule.ask ? null : 'passport',
+        );
+      });
+    }
+  }
+
+  test('the reason of an earlier refusal decides nothing', () {
+    final state = idStateOf(
+      number: _number(
+        KycStepStatus.inReview,
+        idType: 'nin',
+        reason: 'kycRejectDocExpired',
+      ),
+      photo: _photo(KycStepStatus.verified, reason: 'kycRejectDocExpired'),
+    );
+    expect(_told(state), 'waiting - fixed');
+  });
+
   test('what is sent next is always something the server takes', () {
     for (final number in KycStepStatus.values) {
       for (final photo in KycStepStatus.values) {
         for (final idType in <String?>['nin', null]) {
-          final state = idStateOf(
-            number: _number(number, idType: idType),
-            photo: _photo(photo),
-          );
-          final reason = '${number.name}, ${photo.name}, $idType';
-          final photoStays =
-              photo == KycStepStatus.inReview ||
-              photo == KycStepStatus.verified;
-          switch (state.sending) {
-            // `submit_identity` without a photo wants a good one on file.
-            case IdSending.numberOnly:
-              expect(photoStays, isTrue, reason: reason);
-              expect(number, isNot(KycStepStatus.verified), reason: reason);
-            // A photo alone needs the number it belongs to.
-            case IdSending.photoOnly:
-              expect(number, isNot(KycStepStatus.rejected), reason: reason);
-              expect(number, isNot(KycStepStatus.notStarted), reason: reason);
-            // An approved number refuses every other one.
-            case IdSending.numberAndPhoto:
-              expect(number, isNot(KycStepStatus.verified), reason: reason);
-            // Nobody is told to wait while a half is not there.
-            case IdSending.nothing:
-              expect(photoStays, isTrue, reason: reason);
+          for (final why in <String>[
+            'kycRejectMismatch',
+            'kycRejectDocUnreadable',
+            'kycRejectDocExpired',
+          ]) {
+            final state = idStateOf(
+              number: _number(number, idType: idType, reason: why),
+              photo: _photo(photo, reason: why),
+            );
+            final reason = '${number.name}, ${photo.name}, $idType, $why';
+            final photoStays =
+                photo == KycStepStatus.inReview ||
+                photo == KycStepStatus.verified;
+            switch (state.sending) {
+              // `submit_identity` without a photo wants a good one on file.
+              case IdSending.numberOnly:
+                expect(photoStays, isTrue, reason: reason);
+                expect(number, isNot(KycStepStatus.verified), reason: reason);
+              // A photo alone needs the number it belongs to.
+              case IdSending.photoOnly:
+                expect(number, isNot(KycStepStatus.rejected), reason: reason);
+                expect(number, isNot(KycStepStatus.notStarted), reason: reason);
+              // An approved number refuses every other one.
+              case IdSending.numberAndPhoto:
+                expect(number, isNot(KycStepStatus.verified), reason: reason);
+              // Nobody is told to wait while a half is not there.
+              case IdSending.nothing:
+                expect(photoStays, isTrue, reason: reason);
+            }
           }
         }
       }

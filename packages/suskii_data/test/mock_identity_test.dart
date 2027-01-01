@@ -118,11 +118,14 @@ void main() {
     ),
   );
 
-  void decide(KycStepKind half, KycStepStatus outcome) => kyc.decideStep(
-    half,
-    outcome,
-    reasonKey: outcome == KycStepStatus.rejected ? 'kycRejectMismatch' : null,
-  );
+  void decide(KycStepKind half, KycStepStatus outcome, {String? reason}) =>
+      kyc.decideStep(
+        half,
+        outcome,
+        reasonKey: outcome == KycStepStatus.rejected
+            ? reason ?? 'kycRejectMismatch'
+            : null,
+      );
   void approve(KycStepKind half) => decide(half, KycStepStatus.verified);
   void refuse(KycStepKind half) => decide(half, KycStepStatus.rejected);
 
@@ -1113,15 +1116,18 @@ void main() {
   /// `idStateOf` tells the screens which call sends what is missing. Here
   /// every state somebody can get into is sent on exactly as it says.
   group('what the app sends next is taken', () {
-    const halves = <KycStepStatus>[
-      KycStepStatus.notStarted,
-      KycStepStatus.inReview,
-      KycStepStatus.verified,
-      KycStepStatus.rejected,
-      KycStepStatus.expired,
+    const halves = <(KycStepStatus, String?)>[
+      (KycStepStatus.notStarted, null),
+      (KycStepStatus.inReview, null),
+      (KycStepStatus.verified, null),
+      (KycStepStatus.rejected, 'kycRejectMismatch'),
+      // These two ask for a new photo, and the second for another ID.
+      (KycStepStatus.rejected, 'kycRejectDocUnreadable'),
+      (KycStepStatus.rejected, 'kycRejectDocExpired'),
+      (KycStepStatus.expired, null),
     ];
-    for (final number in halves) {
-      for (final photo in halves) {
+    for (final (KycStepStatus number, String? numberReason) in halves) {
+      for (final (KycStepStatus photo, String? photoReason) in halves) {
         // No officer approves a number without its photo.
         if (photo == KycStepStatus.notStarted &&
             number == KycStepStatus.verified) {
@@ -1136,23 +1142,25 @@ void main() {
           await kyc.getKycProfile();
           if (number != KycStepStatus.notStarted &&
               number != KycStepStatus.inReview) {
-            decide(_number, number);
+            decide(_number, number, reason: numberReason);
           }
           if (photo != KycStepStatus.notStarted &&
               photo != KycStepStatus.inReview) {
-            decide(_photo, photo);
+            decide(_photo, photo, reason: photoReason);
           }
           return state();
         }
 
-        test('number ${number.name}, photo ${photo.name}', () async {
+        test('number ${numberReason ?? number.name}, '
+            'photo ${photoReason ?? photo.name}', () async {
           final now = await reach();
           final idType = now.idType ?? 'passport';
           final sent = switch (now.sending) {
             IdSending.nothing => null,
+            // The whole form is for the next ID too, which has a new number.
             IdSending.numberAndPhoto => await form(
               idType,
-              'A1234567',
+              'B7654321',
               photo: 'second.jpg',
             ),
             IdSending.numberOnly => await form(idType, 'A1234567'),
@@ -1168,6 +1176,25 @@ void main() {
           if ((await reach()).anotherIdAllowed) {
             expect(
               await form('nin', _nin(1), photo: 'third.jpg'),
+              'inReview / inReview',
+            );
+          }
+
+          // And where somebody is sent to Help & support for their new number,
+          // it is taken once staff have taken the approval back.
+          if ((await reach()).newNumberNeedsStaff) {
+            expect(
+              await form('passport', 'B7654321', photo: 'third.jpg'),
+              ErrorCodes.kycStepInvalid,
+            );
+            decide(
+              _number,
+              KycStepStatus.rejected,
+              reason: 'kycRejectDocExpired',
+            );
+            expect(state().sending, IdSending.numberAndPhoto);
+            expect(
+              await form('passport', 'B7654321', photo: 'third.jpg'),
               'inReview / inReview',
             );
           }

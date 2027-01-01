@@ -29,10 +29,12 @@ enum IdStage {
   /// the other is not refused.
   waiting,
 
-  /// The number was refused. A photo that waits or is approved stays.
+  /// The number was refused. A photo that waits or is approved stays, unless
+  /// the reason asks for a new one.
   numberRefused,
 
-  /// The photo was refused. A number that waits or is approved stays.
+  /// The photo was refused. A number that waits or is approved stays, unless
+  /// the ID has run out: the next one may have another number.
   photoRefused,
 
   bothRefused,
@@ -91,8 +93,20 @@ abstract class IdState with _$IdState {
     /// Whether the person may take another ID instead of finishing this one:
     /// the whole form with a new photo. An approved number cannot be changed.
     @Default(false) bool anotherIdAllowed,
+
+    /// The ID behind an approved number has run out. Its successor is sent as
+    /// a photo as long as it kept the number. One with a new number is refused
+    /// until staff have taken the approval back, so its holder has to write to
+    /// them first.
+    @Default(false) bool newNumberNeedsStaff,
   }) = _IdState;
 }
+
+const String _ranOut = 'kycRejectDocExpired';
+
+/// The reasons whose words send the person for a new picture. An officer may
+/// give them for the number as well.
+const Set<String> _wantNewPhoto = <String>{_ranOut, 'kycRejectDocUnreadable'};
 
 /// What is true about somebody's ID, from its two steps. A step that is not
 /// listed counts as not started. Pass [photoNeeded] false for a kind on file
@@ -118,6 +132,9 @@ IdState idStateOf({
     if (numberHalf == _Half.incomplete) numberHalf = _Half.waiting;
     photoHalf = _Half.approved;
   }
+  final photoRanOut =
+      photoHalf == _Half.expired ||
+      (photoHalf == _Half.refused && photo?.rejectionReasonKey == _ranOut);
 
   final (IdStage stage, IdSending sending) = switch ((numberHalf, photoHalf)) {
     // Another ID was issued by now, so its photo is a new one too.
@@ -134,17 +151,27 @@ IdState idStateOf({
     ),
     (_Half.none, _Half.expired) => (IdStage.expired, IdSending.numberAndPhoto),
 
-    (_Half.refused, _Half.waiting || _Half.approved) => (
-      IdStage.numberRefused,
-      IdSending.numberOnly,
-    ),
+    (_Half.refused, _Half.waiting || _Half.approved)
+        when !_wantNewPhoto.contains(number?.rejectionReasonKey) =>
+      (IdStage.numberRefused, IdSending.numberOnly),
     (_Half.refused, _Half.refused) => (
       IdStage.bothRefused,
       IdSending.numberAndPhoto,
     ),
     (_Half.refused, _) => (IdStage.numberRefused, IdSending.numberAndPhoto),
 
-    // The number is on file from here on, so what is left is its photo.
+    // The number is on file from here on. While nobody has approved it, an ID
+    // that has run out is followed by another one, with a number of its own.
+    (_Half.incomplete || _Half.waiting, _Half.refused) when photoRanOut => (
+      IdStage.photoRefused,
+      IdSending.numberAndPhoto,
+    ),
+    (_Half.incomplete || _Half.waiting, _Half.expired) => (
+      IdStage.expired,
+      IdSending.numberAndPhoto,
+    ),
+
+    // Otherwise what is left is its photo.
     (_, _Half.refused) => (IdStage.photoRefused, IdSending.photoOnly),
     (_, _Half.expired) => (IdStage.expired, IdSending.photoOnly),
     (_Half.incomplete, _) ||
@@ -153,10 +180,10 @@ IdState idStateOf({
     (_, _) => (IdStage.waiting, IdSending.nothing),
   };
 
-  final kindRule = switch (sending) {
-    IdSending.photoOnly || IdSending.nothing => IdKindRule.fixed,
-    IdSending.numberAndPhoto
-        when numberHalf == _Half.expired && onFile != null =>
+  final kindRule = switch ((sending, numberHalf)) {
+    (IdSending.photoOnly || IdSending.nothing, _) => IdKindRule.fixed,
+    (_, _Half.incomplete || _Half.waiting || _Half.expired)
+        when onFile != null =>
       IdKindRule.known,
     _ => IdKindRule.ask,
   };
@@ -174,6 +201,7 @@ IdState idStateOf({
     anotherIdAllowed:
         numberHalf != _Half.approved &&
         (sending == IdSending.numberOnly || sending == IdSending.photoOnly),
+    newNumberNeedsStaff: numberHalf == _Half.approved && photoRanOut,
   );
 }
 
