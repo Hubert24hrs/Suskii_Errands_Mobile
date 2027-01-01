@@ -9,7 +9,10 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/external_links.dart';
 import 'package:suskii_mobile/app/providers.dart';
+import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/app/secure_screen.dart';
+import 'package:suskii_mobile/features/customer/support_page.dart';
+import 'package:suskii_mobile/features/provider/birth_date_field.dart';
 import 'package:suskii_mobile/features/provider/issuing_country_page.dart';
 
 import '../support/drive.dart';
@@ -23,7 +26,7 @@ void main() {
 
   final useAnother = find.byKey(const ValueKey<String>('id.another'));
   final changeCountry = find.byKey(const ValueKey<String>('id.country'));
-  final birthDate = find.byKey(const ValueKey<String>('id.birthDate'));
+  final birthDate = find.byType(BirthDateField);
 
   Future<void> openForm(WidgetTester tester) async {
     await tapOn(tester, kycNext);
@@ -45,27 +48,6 @@ void main() {
   List<int> pictures(TestApp app) => app.database.uploadedObjects.values
       .where((int length) => length >= FakePicker.lengthOf(1))
       .toList();
-
-  Future<void> pickBirthDate(WidgetTester tester, String year) async {
-    await tapOn(tester, birthDate);
-    // The years open around the one that was chosen last: from the newest
-    // one up, each of them comes by.
-    final years = find.descendant(
-      of: find.byType(YearPicker),
-      matching: find.byType(Scrollable),
-    );
-    final at = tester.state<ScrollableState>(years).position;
-    at.jumpTo(at.maxScrollExtent);
-    await settle(tester);
-    await tester.scrollUntilVisible(find.text(year), -100, scrollable: years);
-    await settle(tester);
-    await tester.tap(find.text(year));
-    await settle(tester);
-    await tester.tap(find.text('15'));
-    await settle(tester);
-    await tester.tap(find.text('OK'));
-    await settle(tester);
-  }
 
   group('what it asks for', () {
     testWidgets('only the kind of ID, until there is one', (tester) async {
@@ -298,7 +280,7 @@ void main() {
 
       await enterInto(tester, l10n.idFirstName, 'Adaeze');
       await enterInto(tester, l10n.idSurname, 'Okafor');
-      await pickBirthDate(tester, '1995');
+      await enterBirthDate(tester, '15', 'September', '1995');
       expect(find.text(l10n.idNameRefused), findsNothing);
       expect(find.text(l10n.idBirthDateEmpty), findsNothing);
       await tapOn(tester, idSend);
@@ -307,8 +289,35 @@ void main() {
           app.database.identityDocuments[app.behavior.currentUserId]!.details!;
       expect(details.firstName, 'Adaeze');
       expect(details.lastName, 'Okafor');
-      expect(details.dateOfBirth.year, 1995);
-      expect(details.dateOfBirth.day, 15);
+      expect(details.dateOfBirth, DateTime(1995, DateTime.september, 15));
+      await app.dispose(tester);
+    });
+
+    testWidgets('a date that there never was is said here, and not sent', (
+      tester,
+    ) async {
+      final app = await openKyc(tester, idNotStarted, detailsAsked: true);
+      await openForm(tester);
+      await chooseKind(tester, l10n.idNin);
+      await enterInto(tester, l10n.idNumberNin, '12345678901');
+      await enterInto(tester, l10n.idFirstName, 'Adaeze');
+      await enterInto(tester, l10n.idSurname, 'Okafor');
+      await takePhoto(tester);
+      for (final (String day, String month, String year, String says)
+          in <(String, String, String, String)>[
+            ('31', 'February', '1995', l10n.idBirthDateImpossible),
+            ('15', 'February', '95', l10n.idBirthYearShort),
+            ('', 'February', '1995', l10n.idBirthDateEmpty),
+          ]) {
+        await enterBirthDate(tester, day, month, year);
+        await tapOn(tester, idSend);
+        expect(find.text(says), findsOneWidget, reason: '$day $month $year');
+      }
+      expect(formsTaken(app), 0);
+      expect(pictures(app), isEmpty);
+      await enterBirthDate(tester, '28', 'February', '1995');
+      await tapOn(tester, idSend);
+      expect(idForm, findsNothing);
       await app.dispose(tester);
     });
 
@@ -335,10 +344,10 @@ void main() {
       await enterInto(tester, l10n.idSurname, 'Okafor');
 
       // Too young: said at the date.
-      await pickBirthDate(tester, '${clock.now().year - 10}');
+      await enterBirthDate(tester, '15', 'May', '${clock.now().year - 10}');
       await tapOn(tester, idSend);
       expect(find.text(l10n.idBirthDateRefused), findsOneWidget);
-      await pickBirthDate(tester, '1995');
+      await enterBirthDate(tester, '15', 'May', '1995');
       expect(find.text(l10n.idBirthDateRefused), findsNothing);
       await tapOn(tester, idSend);
       expect(idForm, findsNothing);
@@ -362,9 +371,31 @@ void main() {
       await takePhoto(tester);
       expect(find.text(l10n.idPhotoNeeded), findsNothing);
       await tapOn(tester, idSend);
-      expect(find.text(l10n.verifyIdElevenDigits), findsOneWidget);
+      expect(
+        find.text(l10n.idNumberElevenDigits(l10n.idNumberNin)),
+        findsOneWidget,
+      );
       expect(pictures(app), isEmpty);
       expect(formsTaken(app), 0);
+      await app.dispose(tester);
+    });
+
+    testWidgets('of too few digits is called by its own name', (tester) async {
+      final app = await openKyc(
+        tester,
+        idNotStarted,
+        pack: MockDatabase().countryPacks['NG']!.copyWith(
+          acceptedIdTypes: const <String>['nin', 'bvn'],
+        ),
+      );
+      await openForm(tester);
+      await chooseKind(tester, l10n.idBvn);
+      await enterInto(tester, l10n.idNumberBvn, '1234567890');
+      await tapOn(tester, idSend);
+      expect(
+        find.text(l10n.idNumberElevenDigits(l10n.idNumberBvn)),
+        findsOneWidget,
+      );
       await app.dispose(tester);
     });
 
@@ -430,7 +461,7 @@ void main() {
         await enterInto(tester, l10n.idNumberPassport, 'A12345678');
         await enterInto(tester, l10n.idFirstName, 'Adaeze');
         await enterInto(tester, l10n.idSurname, 'Okafor');
-        await pickBirthDate(tester, '1995');
+        await enterBirthDate(tester, '15', 'September', '1995');
         await takePhoto(tester);
 
         Finder textField(String label) => find.ancestor(
@@ -597,6 +628,127 @@ void main() {
       await app.dispose(tester);
     });
 
+    for (final (String reason, String Function(AppLocalizations) says)
+        in <(String, String Function(AppLocalizations))>[
+          ('kycRejectDocUnreadable', (t) => t.kycRejectDocUnreadable),
+          ('kycRejectDocExpired', (t) => t.kycRejectDocExpired),
+        ]) {
+      testWidgets('the number, and the reason asks for a new photo: there is a '
+          'place for one ($reason)', (tester) async {
+        final app = await openKyc(
+          tester,
+          idHalves(
+            KycStepStatus.rejected,
+            KycStepStatus.inReview,
+            numberReason: reason,
+          ),
+          overall: KycStepStatus.rejected,
+        );
+        await openForm(tester);
+        expect(find.text(says(l10n)), findsOneWidget);
+        // That would not be true.
+        expect(find.text(l10n.idOnlyNumberRefused), findsNothing);
+        await chooseKind(tester, l10n.idNin);
+        await enterInto(tester, l10n.idNumberNin, '12345678901');
+        await tapOn(tester, idSend);
+        expect(find.text(l10n.idPhotoNeeded), findsOneWidget);
+        await takePhoto(tester);
+        await tapOn(tester, idSend);
+        expect(idForm, findsNothing);
+        expect(pictures(app), <int>[FakePicker.lengthOf(1)]);
+        expect(statusOf(app, KycStepKind.governmentId), KycStepStatus.inReview);
+        expect(
+          statusOf(app, KycStepKind.idDocumentCapture),
+          KycStepStatus.inReview,
+        );
+        await app.dispose(tester);
+      });
+    }
+
+    testWidgets('the photo, because the ID ran out: the next one can be of '
+        'another kind and has a number of its own', (tester) async {
+      final app = await openKyc(
+        tester,
+        idHalves(
+          KycStepStatus.inReview,
+          KycStepStatus.rejected,
+          idType: 'passport',
+          photoReason: 'kycRejectDocExpired',
+        ),
+        overall: KycStepStatus.rejected,
+      );
+      await openForm(tester);
+      expect(find.text(l10n.kycRejectDocExpired), findsOneWidget);
+      expect(find.text(l10n.idOnlyPhotoRefused), findsNothing);
+      expect(find.text(l10n.idNewNumberHelp), findsNothing);
+      // It starts with the kind it was, and that can be changed.
+      expect(find.text(l10n.idNumberPassport), findsOneWidget);
+      await chooseKind(tester, l10n.idNin);
+      await enterInto(tester, l10n.idNumberNin, '12345678901');
+      await takePhoto(tester);
+      await tapOn(tester, idSend);
+      expect(idForm, findsNothing);
+      final sent = app.database.identityDocuments[app.behavior.currentUserId]!;
+      expect(sent.idType, 'nin');
+      expect(sent.number, '12345678901');
+      await app.dispose(tester);
+    });
+
+    testWidgets('the photo of an approved number, because the ID ran out: a '
+        'new number goes over Help & support first', (tester) async {
+      final app = await openKyc(
+        tester,
+        idHalves(
+          KycStepStatus.verified,
+          KycStepStatus.rejected,
+          idType: 'passport',
+          photoReason: 'kycRejectDocExpired',
+        ),
+        overall: KycStepStatus.rejected,
+      );
+      await openForm(tester);
+      expect(find.text(l10n.idNewNumberHelp), findsOneWidget);
+      expect(find.byType(STextField), findsNothing);
+      await takePhoto(tester);
+      await tapOn(tester, find.byKey(const ValueKey<String>('id.support')));
+      expect(find.byType(SupportPage), findsOneWidget);
+      expect(
+        app.container.read(routerProvider).state.matchedLocation,
+        AppRoutes.customerSupport,
+      );
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+
+      // Nothing was lost on the way there, and the same number is still fine.
+      expect(idForm, findsOneWidget);
+      expect(idPicture, findsOneWidget);
+      await tapOn(tester, idSend);
+      expect(idForm, findsNothing);
+      expect(statusOf(app, KycStepKind.governmentId), KycStepStatus.verified);
+      expect(
+        statusOf(app, KycStepKind.idDocumentCapture),
+        KycStepStatus.inReview,
+      );
+      await app.dispose(tester);
+    });
+
+    testWidgets('the photo of an approved number, for another reason: nothing '
+        'is said about a new number', (tester) async {
+      final app = await openKyc(
+        tester,
+        idHalves(
+          KycStepStatus.verified,
+          KycStepStatus.rejected,
+          photoReason: 'kycRejectDocUnreadable',
+        ),
+        overall: KycStepStatus.rejected,
+      );
+      await openForm(tester);
+      expect(find.text(l10n.kycRejectDocUnreadable), findsOneWidget);
+      expect(find.text(l10n.idNewNumberHelp), findsNothing);
+      await app.dispose(tester);
+    });
+
     testWidgets('the photo: the number stays, and only the photo is sent', (
       tester,
     ) async {
@@ -750,9 +902,8 @@ void main() {
       await app.dispose(tester);
     });
 
-    testWidgets('an answer that got lost is looked up, not sent again', (
-      tester,
-    ) async {
+    testWidgets('an answer that got lost is asked for again, and the form '
+        'counts once', (tester) async {
       final app = await filled(tester);
       app.behavior.loseNextAnswer = true;
       await tapOn(tester, idSend);
@@ -889,6 +1040,58 @@ void main() {
       await app.dispose(tester);
     });
 
+    for (final bool left in <bool>[false, true]) {
+      testWidgets('a number approved meanwhile: the list says where it stands'
+          '${left ? ', also when the form was left' : ''}', (tester) async {
+        final app = await filled(
+          tester,
+          overrides: [
+            providerKycRepositoryProvider.overrideWith(
+              (ref) => _QuietList(
+                ref.watch(mockDatabaseProvider),
+                ref.watch(mockBehaviorProvider),
+              ),
+            ),
+          ],
+        );
+        // Sent from another phone, and looked at, while this form was open.
+        final id = app.behavior.currentUserId;
+        app.database.kycProfiles[id] = kycOf(app).copyWith(
+          steps: idHalves(
+            KycStepStatus.verified,
+            KycStepStatus.rejected,
+            photoReason: 'kycRejectDocUnreadable',
+          ),
+        );
+        app.behavior.latency = const Duration(seconds: 10);
+        await tester.tap(idSend);
+        await tester.pump();
+        if (left) {
+          await tester.binding.handlePopRoute();
+          await settle(tester);
+          expect(idForm, findsNothing);
+        }
+        await tester.pump(const Duration(seconds: 10));
+        app.behavior.latency = Duration.zero;
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+        expect(idForm, findsNothing);
+        expect(find.text(l10n.idCheckedMeanwhile), findsOneWidget);
+        expect(find.text(l10n.errKycStepInvalid), findsNothing);
+        expect(find.text(l10n.idNotSent), findsNothing);
+        expect(
+          find.descendant(
+            of: idTile,
+            matching: find.text(l10n.kycRejectDocUnreadable),
+          ),
+          findsOneWidget,
+        );
+        expect(kycButton(l10n.idActionAgain), findsOneWidget);
+        expect(formsTaken(app), 0);
+        await app.dispose(tester);
+      });
+    }
+
     testWidgets('a turned screen keeps what was typed', (tester) async {
       final app = await filled(tester);
       tester.view.physicalSize = Size(kPhoneSize.height, kPhoneSize.width);
@@ -938,7 +1141,9 @@ void main() {
         l10n.idNumberPassport,
         l10n.idFirstName,
         l10n.idSurname,
-        l10n.idBirthDate,
+        '${l10n.idBirthDate}: ${l10n.idBirthDay}',
+        '${l10n.idBirthDate}: ${l10n.idBirthMonth}',
+        '${l10n.idBirthDate}: ${l10n.idBirthYear}',
       ]) {
         expect(
           find.semantics.byLabel(RegExp('^${RegExp.escape(label)}')),
@@ -1006,7 +1211,13 @@ void main() {
             );
           }
           // Everything can be reached above the keyboard.
-          for (final place in <Finder>[birthDate, idPhoto, idSend]) {
+          for (final place in <Finder>[
+            birthDay,
+            birthMonth,
+            birthYear,
+            idPhoto,
+            idSend,
+          ]) {
             await reveal(tester, place);
             final at = tester.getRect(place);
             expect(at.bottom, lessThanOrEqualTo(size.height - keyboard));

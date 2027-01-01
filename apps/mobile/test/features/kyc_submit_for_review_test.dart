@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_core/suskii_core.dart';
@@ -23,6 +25,9 @@ class _Kyc extends MockProviderKycRepository {
   /// While true this one call never reaches the server.
   bool cutOff = false;
 
+  /// And while this is, the app does not even hear that.
+  bool hangs = false;
+
   /// How long each look at the list takes.
   Duration listTakes = Duration.zero;
 
@@ -40,6 +45,7 @@ class _Kyc extends MockProviderKycRepository {
   }) async {
     keys.add(idempotencyKey);
     if (cutOff) throw const AppError(ErrorCodes.network);
+    if (hangs) return Completer<ProviderKycProfile>().future;
     return super.submitForReview(idempotencyKey: idempotencyKey);
   }
 }
@@ -177,6 +183,25 @@ void main() {
     expect(standingOf(app), VerificationStatus.inReview);
     await leaveAndComeBack(tester, app);
     expect(kyc.keys, hasLength(tries + 1));
+    await app.dispose(tester);
+  });
+
+  testWidgets('and so is one that never got an answer', (tester) async {
+    final app = await open(tester, idNotStarted);
+    kyc.hangs = true;
+    await sendForm(tester);
+    expect(kyc.keys, hasLength(1));
+    kyc.hangs = false;
+    // Still under way, so it is not made a second time.
+    await leaveAndComeBack(tester, app);
+    expect(kyc.keys, hasLength(1));
+
+    await tester.pump(const Duration(seconds: 60));
+    await settle(tester);
+    await leaveAndComeBack(tester, app);
+    expect(kyc.keys, hasLength(2));
+    expect(kyc.keys.toSet(), hasLength(1));
+    expect(standingOf(app), VerificationStatus.inReview);
     await app.dispose(tester);
   });
 

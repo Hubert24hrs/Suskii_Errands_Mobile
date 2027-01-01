@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -16,7 +16,9 @@ import '../../app/id_labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/provider_kyc.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 import '../../app/secure_screen.dart';
+import 'birth_date_field.dart';
 import 'issuing_country_page.dart';
 
 /// The ID in one form: which one it is, its number, and a photo of it. It asks
@@ -47,6 +49,7 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
   final TextEditingController _number = TextEditingController();
   final TextEditingController _firstName = TextEditingController();
   final TextEditingController _lastName = TextEditingController();
+  final BirthDateController _birthDate = BirthDateController();
 
   /// What is asked for. Not only [ProviderIdForm.id]: the person may take
   /// another ID instead, and the server may have heard of a half meanwhile.
@@ -55,14 +58,13 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
 
   /// The country chosen by hand, else the account's own.
   String? _country;
-  DateTime? _birthDate;
 
   CapturedMedia? _photo;
   Uint8List? _photoBytes;
 
-  /// Where the server has [_photo]. Kept for every further try: a second
-  /// upload would be another form to the server, and it takes ten a day.
-  String? _photoPath;
+  /// [_photo] on its way to the server, kept for every further try: a second
+  /// copy would be another form to the server, and it takes ten a day.
+  _PhotoUpload? _upload;
 
   /// One key for one set of answers (M3.14), kept until they have arrived.
   final IntentKey _key = IntentKey();
@@ -93,6 +95,7 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     _number.dispose();
     _firstName.dispose();
     _lastName.dispose();
+    _birthDate.dispose();
     super.dispose();
   }
 
@@ -149,7 +152,7 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
   void _dropPhoto() {
     _photo = null;
     _photoBytes = null;
-    _photoPath = null;
+    _upload = null;
   }
 
   /// Another kind is another ID: its number and its picture are new.
@@ -198,34 +201,14 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     setState(() {
       _photo = taken;
       _photoBytes = Uint8List.fromList(taken.bytes);
-      _photoPath = null;
+      _upload = null;
       _problems.remove(IdentityField.photoPath);
       _failure = null;
     });
   }
 
-  Future<void> _pickBirthDate() async {
-    final now = clock.now();
-    final picked = await showDatePicker(
-      context: context,
-      // Nothing is chosen until the person chooses, so OK alone does not give
-      // somebody else's birthday. The years open where most people's are.
-      initialDate: _birthDate,
-      currentDate: DateTime(now.year - 25, DateTime.december),
-      firstDate: DateTime(now.year - 100),
-      lastDate: now,
-      initialEntryMode: DatePickerEntryMode.calendarOnly,
-      initialDatePickerMode: DatePickerMode.year,
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      _birthDate = picked;
-      _problems.remove(IdentityField.dateOfBirth);
-    });
-  }
-
-  /// What can be said without the server: something is empty, or a NIN has
-  /// too few digits. It judges the rest.
+  /// What can be said without the server: something is empty, a NIN has too
+  /// few digits, or there is no such date. It judges the rest.
   Map<IdentityField, String> _missing(
     AppLocalizations l10n,
     AppBootstrap? start,
@@ -239,14 +222,15 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
           IdentityField.idNumber: l10n.idNumberEmpty
         else if (kind != null &&
             !(pack?.idNumberFits(kind, _number.text) ?? true))
-          IdentityField.idNumber: l10n.verifyIdElevenDigits,
+          IdentityField.idNumber: l10n.idNumberElevenDigits(
+            kind == 'bvn' ? l10n.idNumberBvn : l10n.idNumberNin,
+          ),
       if (_asksDetails(start)) ...<IdentityField, String>{
         if (_firstName.text.trim().isEmpty)
           IdentityField.firstName: l10n.idNameRefused,
         if (_lastName.text.trim().isEmpty)
           IdentityField.lastName: l10n.idNameRefused,
-        if (_birthDate == null)
-          IdentityField.dateOfBirth: l10n.idBirthDateEmpty,
+        IdentityField.dateOfBirth: ?_birthDate.problem(l10n),
       },
       if (_asksPhoto(pack) && _photo == null)
         IdentityField.photoPath: l10n.idPhotoNeeded,
@@ -264,7 +248,7 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
       issuingCountry: _countryFor(start),
       firstName: details ? _firstName.text.trim() : null,
       lastName: details ? _lastName.text.trim() : null,
-      dateOfBirth: details ? _birthDate : null,
+      dateOfBirth: details ? _birthDate.date : null,
     );
   }
 
@@ -294,59 +278,41 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     final route = ModalRoute.of(context);
     final kyc = container.read(providerKycRepositoryProvider);
     final photo = _asksPhoto(pack) ? _photo : null;
-    void at(IdTrip? trip) => container.read(idTripProvider.notifier).at(trip);
+    final run = IdTripRun(container);
 
     ProviderKycProfile? answer;
     Object? failure;
     var uploaded = photo == null;
     try {
+      String? path;
       if (photo != null) {
-        if (_photoPath == null) {
-          at(IdTrip.uploading);
-          _photoPath = await container
-              .read(mediaUploadRepositoryProvider)
-              .upload(
-                bucket: UploadBucket.kycDocuments,
-                bytes: photo.bytes,
-                contentType: photo.contentType,
-              );
-        }
+        run.at(IdTrip.uploading);
+        path = await (_upload ??= _PhotoUpload(container, photo)).arrival();
         uploaded = true;
       }
-      at(IdTrip.sending);
-      final input = _input(start, photo == null ? null : _photoPath);
-      final key = _key.of(input);
-      answer = input is IdentityInput
-          ? await kyc.submitIdentity(input, idempotencyKey: key)
-          : await kyc.submitStep(
-              KycStepKind.idDocumentCapture,
-              input,
-              idempotencyKey: key,
-            );
+      if (!run.over) {
+        run.at(IdTrip.sending);
+        answer = await _deliver(kyc, _input(start, path), run);
+      }
     } on Object catch (error) {
       failure = error;
     }
 
-    if (failure != null && uploaded && _mayHaveArrived(failure)) {
-      final now = await _readAgain(kyc);
-      final wanted = now?.idState(pack)?.sending;
-      if (wanted == IdSending.nothing) {
-        // It did arrive; only the answer got lost.
-        answer = now;
-        failure = null;
-      } else if (wanted != null &&
-          wanted != widget.id.sending &&
-          _codeOf(failure) == ErrorCodes.kycStepInvalid) {
-        // Sent or decided elsewhere meanwhile. This form asks for the wrong
-        // thing now, and the list says for the right one.
-        answer = now;
-      }
+    final signedOut = run.over;
+    run.end();
+    if (signedOut) {
+      // Not for the next person to hear about, and a form that is still here
+      // is free again.
+      if (mounted) setState(() => _busy = false);
+      return;
     }
 
+    // Staff have approved the number meanwhile, so the form asks for the wrong
+    // thing now. The list says for the right one.
+    final checked = _codeOf(failure) == ErrorCodes.kycStepInvalid;
     // On its way out already when the person went back while it sent.
     final here = mounted && (route?.isActive ?? true);
-    if (answer == null) {
-      at(null);
+    if (answer == null && !checked) {
       if (here) {
         setState(() {
           _busy = false;
@@ -360,46 +326,58 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     }
 
     _key.done();
-    if (!here) {
-      container.invalidate(providerKycProfileProvider);
-    } else if (route == null || route.isCurrent) {
-      navigator.pop(answer);
-    } else {
-      // Something was opened over it, by a notice that was tapped.
-      navigator.removeRoute(route, answer);
+    if (!here || checked) container.invalidate(providerKycProfileProvider);
+    if (here) {
+      if (route == null || route.isCurrent) {
+        navigator.pop(answer);
+      } else {
+        // Something was opened over it, by a notice that was tapped.
+        navigator.removeRoute(route, answer);
+      }
     }
-    at(null);
-    if (failure != null && navigator.mounted) {
-      showSToast(
-        navigator.context,
-        localizedError(l10n, failure),
-        isError: true,
-      );
+    if (checked && navigator.mounted) {
+      showSToast(navigator.context, l10n.idCheckedMeanwhile);
     }
-    await container.read(kycHandOverProvider).afterSending(answer);
+    if (answer != null) {
+      await container.read(kycHandOverProvider).afterSending(answer);
+    }
   }
 
-  static String? _codeOf(Object error) => error is AppError ? error.code : null;
-
-  /// Whether the server may have taken the form although this is what came
-  /// back. These four say that it did not.
-  static bool _mayHaveArrived(Object error) => !const <String>{
-    ErrorCodes.invalidArgument,
-    ErrorCodes.uploadNotFound,
-    ErrorCodes.rateLimited,
-    ErrorCodes.identityAlreadyRegistered,
-  }.contains(_codeOf(error));
-
-  /// How everything stands now, or null when that cannot be told either.
-  static Future<ProviderKycProfile?> _readAgain(
+  /// Sends [input] and answers how everything stands then.
+  ///
+  /// A call without an answer may have arrived all the same. The server keeps
+  /// what it said under the key, so the same call once more tells for certain,
+  /// or brings there what was lost on the way.
+  Future<ProviderKycProfile> _deliver(
     ProviderKycRepository kyc,
+    Object input,
+    IdTripRun run,
   ) async {
+    final key = _key.of(input);
+    Future<ProviderKycProfile> call(Duration limit) => _within(
+      limit,
+      input is IdentityInput
+          ? kyc.submitIdentity(input, idempotencyKey: key)
+          : kyc.submitStep(
+              KycStepKind.idDocumentCapture,
+              input,
+              idempotencyKey: key,
+            ),
+    );
     try {
-      return await kyc.getKycProfile().timeout(const Duration(seconds: 10));
-    } on Object {
-      return null;
+      return await call(const Duration(seconds: 60));
+    } on Object catch (error) {
+      final noAnswer = switch (_codeOf(error)) {
+        null || ErrorCodes.network || ErrorCodes.unknown => true,
+        _ => false,
+      };
+      if (run.over || !noAnswer) rethrow;
     }
+    return call(const Duration(seconds: 30));
   }
+
+  static String? _codeOf(Object? error) =>
+      error is AppError ? error.code : null;
 
   /// Puts what [error] says where it belongs: at the answer the server names,
   /// else above the button.
@@ -413,11 +391,11 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     var field = IdentityField.of(error);
     if (code == ErrorCodes.uploadNotFound) {
       // It never got there. The picture is still here and goes up again.
-      _photoPath = null;
+      _upload = null;
     } else if (code == ErrorCodes.invalidArgument && field == null) {
       // The picture itself was turned away, where nothing else was sent.
       if (!uploaded || !_asksNumber) field = IdentityField.photoPath;
-      _photoPath = null;
+      _upload = null;
     }
     switch (field) {
       case null:
@@ -438,9 +416,7 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
         _problems[field] = l10n.idNameRefused;
       case IdentityField.dateOfBirth:
         _detailsWanted = true;
-        _problems[field] = _birthDate == null
-            ? l10n.idBirthDateEmpty
-            : l10n.idBirthDateRefused;
+        _problems[field] = _birthDate.problem(l10n) ?? l10n.idBirthDateRefused;
       case IdentityField.photoPath:
         // Without a picture from here it is the one on file that is no good.
         _problems[field] = _photo == null
@@ -487,6 +463,7 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               _Intro(id: _id),
+              if (_id.newNumberNeedsStaff) const _NewNumberHelp(),
               _kindPart(l10n, pack, kind),
               if (open) ..._answers(l10n, start, kind),
               const SizedBox(height: SSpacing.xl),
@@ -663,16 +640,17 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
           enabled: !_busy,
           keyboardType: TextInputType.name,
           textCapitalization: TextCapitalization.words,
-          textInputAction: TextInputAction.done,
+          textInputAction: TextInputAction.next,
           errorText: _problems[IdentityField.lastName],
           onChanged: (_) => _typed(IdentityField.lastName),
         ),
         const SizedBox(height: SSpacing.lg),
-        _BirthDate(
+        BirthDateField(
           key: _places[IdentityField.dateOfBirth],
-          date: _birthDate,
+          controller: _birthDate,
           problem: _problems[IdentityField.dateOfBirth],
-          onPick: _busy ? null : () => unawaited(_pickBirthDate()),
+          enabled: !_busy,
+          onChanged: () => _typed(IdentityField.dateOfBirth),
         ),
       ],
       if (_asksPhoto(pack)) ...<Widget>[
@@ -686,6 +664,45 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
         ),
       ],
     ];
+  }
+}
+
+/// [work], or the same as no connection when it takes longer than [limit]. A
+/// call on a line that has died may never end by itself.
+Future<T> _within<T>(Duration limit, Future<T> work) => work.timeout(
+  limit,
+  onTimeout: () => throw const AppError(ErrorCodes.network),
+);
+
+/// The picture on its way to where the server keeps it.
+class _PhotoUpload {
+  _PhotoUpload(this._container, this._photo);
+
+  final ProviderContainer _container;
+  final CapturedMedia _photo;
+  final Completer<String> _arrived = Completer<String>();
+
+  /// Where it is once it is there. On a slow line it can take longer than
+  /// anybody is asked to wait, and arrive all the same: a further try takes
+  /// whichever gets there first.
+  Future<String> arrival() async {
+    if (!_arrived.isCompleted) {
+      final another = _container
+          .read(mediaUploadRepositoryProvider)
+          .upload(
+            bucket: UploadBucket.kycDocuments,
+            bytes: _photo.bytes,
+            contentType: _photo.contentType,
+          )
+          .then((String path) {
+            if (!_arrived.isCompleted) _arrived.complete(path);
+          });
+      await _within(
+        const Duration(minutes: 2),
+        Future.any(<Future<void>>[_arrived.future, another]),
+      );
+    }
+    return _arrived.future;
   }
 }
 
@@ -714,6 +731,35 @@ class _Intro extends StatelessWidget {
                 color: theme.colorScheme.error,
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// For somebody whose next ID has a number of its own. This form can only send
+/// its photo, and the server would refuse the number.
+class _NewNumberHelp extends StatelessWidget {
+  const _NewNumberHelp();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            l10n.idNewNumberHelp,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          TextButton(
+            key: const ValueKey<String>('id.support'),
+            onPressed: () =>
+                unawaited(context.push<void>(AppRoutes.customerSupport)),
+            child: Text(l10n.supportTitle),
+          ),
         ],
       ),
     );
@@ -760,61 +806,6 @@ class _IssuedBy extends StatelessWidget {
   }
 }
 
-class _BirthDate extends StatelessWidget {
-  const _BirthDate({
-    required this.date,
-    required this.onPick,
-    this.problem,
-    super.key,
-  });
-
-  final DateTime? date;
-  final String? problem;
-  final VoidCallback? onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final date = this.date;
-    final shown = date == null
-        ? null
-        : MaterialLocalizations.of(context).formatShortDate(date);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        ExcludeSemantics(
-          child: Text(l10n.idBirthDate, style: theme.textTheme.labelLarge),
-        ),
-        const SizedBox(height: SSpacing.xs),
-        Semantics(
-          button: true,
-          label: l10n.idBirthDate,
-          child: InkWell(
-            key: const ValueKey<String>('id.birthDate'),
-            onTap: onPick,
-            borderRadius: SRadius.borderMd,
-            child: InputDecorator(
-              isEmpty: shown == null,
-              decoration: InputDecoration(
-                enabled: onPick != null,
-                helperText: l10n.idAsPrinted,
-                helperMaxLines: 5,
-                errorText: problem,
-                errorMaxLines: 5,
-                suffixIcon: const Icon(Icons.calendar_today_outlined, size: 20),
-              ),
-              child: shown == null
-                  ? null
-                  : Text(shown, style: theme.textTheme.bodyLarge),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// The picture, small, with the button that takes it, or takes it again.
 class _Photo extends StatelessWidget {
   const _Photo({
@@ -851,7 +842,7 @@ class _Photo extends StatelessWidget {
         const SizedBox(height: SSpacing.sm),
         if (picture != null) ...<Widget>[
           // From memory: the server's store cannot be read by any app, and
-          // nothing of it stays on the phone.
+          // the picker's file is gone already (see captureImage).
           ClipRRect(
             borderRadius: SRadius.borderMd,
             child: Image.memory(

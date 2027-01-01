@@ -31,8 +31,57 @@ class IdTripNotifier extends Notifier<IdTrip?> {
   @override
   IdTrip? build() => null;
 
-  /// How far it is now; null once it has arrived or failed.
-  void at(IdTrip? trip) => state = trip;
+  /// How far it is now; null once it has arrived or failed. Only an
+  /// [IdTripRun] says so.
+  void _at(IdTrip? trip) {
+    if (ref.mounted) state = trip;
+  }
+}
+
+/// One sending of an ID, from the tap on the button to its answer. It goes on
+/// when the form is left, but only for the person who tapped: once they have
+/// signed out it is [over], whoever signs in next, and whatever still comes
+/// back is dropped.
+class IdTripRun {
+  IdTripRun(ProviderContainer container)
+    : _trip = container.read(idTripProvider.notifier),
+      _person = container.read(sessionUserIdProvider) ?? '' {
+    // Listened to all the time and not compared at the end: somebody may sign
+    // out and in again while a call hangs.
+    _session = container.listen<String?>(
+      sessionUserIdProvider,
+      (_, now) => _onSession(now),
+    );
+  }
+
+  final IdTripNotifier _trip;
+  late final ProviderSubscription<String?> _session;
+
+  /// Empty while nobody knows whose session it is.
+  String _person;
+  bool _over = false;
+
+  /// Ended, by [end] or because the person has signed out.
+  bool get over => _over;
+
+  void _onSession(String? now) {
+    // A session whose profile cannot be read just now has an empty id. It may
+    // be the same person's, and nothing says that it is another's.
+    if (now == '') return;
+    if (now != null && _person.isEmpty) _person = now;
+    if (now != _person) end();
+  }
+
+  void at(IdTrip trip) {
+    if (!_over) _trip._at(trip);
+  }
+
+  void end() {
+    if (_over) return;
+    _over = true;
+    _session.close();
+    _trip._at(null);
+  }
 }
 
 /// Tells the server that everything it asks for is there
@@ -61,9 +110,9 @@ class KycHandOver {
     if (await _handOver(profile)) _readAgain();
   }
 
-  /// True once the server has been told. Quiet when it fails: the page does
-  /// it again the next time it opens, and there is nothing the person could
-  /// do about it.
+  /// True once the server has been told. Quiet when it fails, or when no
+  /// answer comes: the page does it again the next time it opens, and there is
+  /// nothing the person could do about it.
   Future<bool> _handOver(ProviderKycProfile profile) async {
     if (!profile.needsHandOver(
       _ref.read(bootstrapProvider).value?.countryPack,
@@ -80,7 +129,8 @@ class KycHandOver {
     try {
       await _ref
           .read(providerKycRepositoryProvider)
-          .submitForReview(idempotencyKey: keys.forIntent(intent));
+          .submitForReview(idempotencyKey: keys.forIntent(intent))
+          .timeout(const Duration(seconds: 60));
       keys.done(intent);
       return true;
     } on Object {

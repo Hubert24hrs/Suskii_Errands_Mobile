@@ -173,11 +173,35 @@ final Finder idSend = find.byKey(const ValueKey<String>('id.send'));
 final Finder idPhoto = find.byKey(const ValueKey<String>('id.photo'));
 final Finder idPicture = find.byKey(const ValueKey<String>('id.picture'));
 final Finder idKind = find.byType(DropdownMenu<String>);
+final Finder birthDay = find.byKey(const ValueKey<String>('id.birthDay'));
+final Finder birthMonth = find.byKey(const ValueKey<String>('id.birthMonth'));
+final Finder birthYear = find.byKey(const ValueKey<String>('id.birthYear'));
 
 /// Picks a kind of ID from the form's list.
 Future<void> chooseKind(WidgetTester tester, String label) async {
   await tapOn(tester, idKind);
   await tester.tap(find.widgetWithText(MenuItemButton, label).last);
+  await settle(tester);
+}
+
+/// Answers the three parts of the birth date.
+Future<void> enterBirthDate(
+  WidgetTester tester,
+  String day,
+  String month,
+  String year,
+) async {
+  await reveal(tester, birthDay);
+  await tester.enterText(birthDay, day);
+  await tapOn(tester, birthMonth);
+  // Under the picture, where it is the eleventh or the twelfth.
+  final named = find.widgetWithText(MenuItemButton, month).last;
+  await tester.ensureVisible(named);
+  await settle(tester);
+  await tester.tap(named);
+  await settle(tester);
+  await reveal(tester, birthYear);
+  await tester.enterText(birthYear, year);
   await settle(tester);
 }
 
