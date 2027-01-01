@@ -282,7 +282,7 @@ owner can answer. Each has a default in force today.
 | ID | Topic | Default we were building | Status | Owner | Needed by | Evidence |
 |---|---|---|---|---|---|---|
 | OD-107 | Whether the alert for a new errand says that it is one | The general line of every other alert (ADR-0059, decision 4) | **Answered 2026-12-31** (Resolved, below) | Owner | Version 1.7 | On a phone with several alerts the general line does not show a provider which one is work |
-| OD-109 | Whether somebody gets an email when their ID was approved or refused | None: the answer waits in the inbox of the account | **Answered 2027-01-01** (Resolved, below) | Owner | Version 1.7 | Whoever applied on the website alone has no phone for an alert |
+| OD-109 | Whether somebody gets an email when their ID was approved or refused | None: the answer stands on the verification page, and nothing tells the person to look | **Answered 2027-01-01** (Resolved, below) | Owner | Version 1.7 | Whoever applied on the website alone has no phone for an alert |
 
 ## Resolved
 
