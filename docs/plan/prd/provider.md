@@ -13,7 +13,8 @@ Every provider — including every worker under a business — completes full pr
 
 > **Reconciled 2026-12-30** with the owner's brief for version 1.7 (ADR-0070, migrations
 > `20261230210000` to `20261230210600`): PR-02 and the photo of PR-03 are one form, "Your ID": the kind
-> from the country's list, its number and a photo of it, in one call. There is no lookup. An officer
+> from the country's list (in Nigeria the NIN, the passport and the driver's licence, and no BVN any
+> more), its number and a photo of it, in one call. There is no lookup. An officer
 > compares the number with the photo, and the outcome reads Pending, Verified or Rejected, with what is
 > missing before that. "Submit for review" in PR-08 is no button any more: the tap that sends the last
 > piece hands the ID over. The attempt limit is ten forms a day. The first name, the surname and the
