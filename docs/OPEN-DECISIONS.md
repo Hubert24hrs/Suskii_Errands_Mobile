@@ -277,11 +277,12 @@ owner can answer. Each has a default in force today.
 |---|---|---|---|---|---|---|
 | OD-106 | Which way to pay is already ticked in Nigeria | Card, the first in the list since ADR-0041 | **Answered 2026-12-25** (Resolved, below) | Owner | With ADR-0068's server deploy | ADR-0068: only a page that opens on bank transfer can offer every other way |
 
-## Raised for version 1.7 (OD-107, 2026-12-31)
+## Raised for version 1.7 (from OD-107, 2026-12-31)
 
 | ID | Topic | Default we were building | Status | Owner | Needed by | Evidence |
 |---|---|---|---|---|---|---|
 | OD-107 | Whether the alert for a new errand says that it is one | The general line of every other alert (ADR-0059, decision 4) | **Answered 2026-12-31** (Resolved, below) | Owner | Version 1.7 | On a phone with several alerts the general line does not show a provider which one is work |
+| OD-109 | Whether somebody gets an email when their ID was approved or refused | None: the answer stands on the verification page, and nothing tells the person to look | **Answered 2027-01-01** (Resolved, below) | Owner | Version 1.7 | Whoever applied on the website alone has no phone for an alert |
 
 ## Resolved
 
@@ -341,10 +342,11 @@ finished the same day (OD-04's top-up); OD-13's still waits on the identity vend
 | OD-105 | **The free plan for now, Pro when many people register** (owner, 2026-12-24). It replaces OD-104. The free plan sends 100 emails a day and 3,000 a month, staging included [V]. Once a day's emails are used, a sign-up by email gets no code until the next day (midnight UTC), and "Continue with Google" still works | 2026-12-24 | Nothing to deploy. From release day somebody counts the emails of the day, and at about 60 the owner is asked to change the plan (`docs/HANDOVER.md` section 8, item 6). Staging sends no email on release day |
 | OD-106 | **Bank transfer** (owner, 2026-12-25: "Yes, bank transfer first"). Whoever starts with it can change to card or USSD at once; whoever starts with card can change to USSD only. It is also the one way that has been paid with real money. The three ways themselves stay, and Rwanda keeps mobile money first | 2026-12-25 | `20261225170000_bank_transfer_first_in_nigeria.sql`, `101_payment_methods_test`. Every version of the app and the website shows it the next time it starts after the server deploy |
 | OD-107 | **Yes** (owner, 2026-12-31: "Yes, say it clearly"): "New errand near you. Open the app to see it." No name, place, price or kind of errand | 2026-12-31 | [ADR-0078](adr/0078-a-new-errand-says-so-on-a-locked-phone.md); from the next server deploy on in every version of the app |
+| OD-109 | **Yes** (owner, 2027-01-01): one short email for each decision, without the ID number in it. It counts towards the plan of OD-105 | 2027-01-01 | [ADR-0079](adr/0079-an-email-when-an-id-was-decided.md); sent once the key is on the server |
 | OD-23, OD-56 | **What the app suggests as a price, for five services in Nigeria and in Rwanda** (owner, 2026-12-23, who chose the table as it stands in the country packs). A small errand reads NGN 1,500, 2,750 and 4,000, or RWF 1,000, 2,000 and 3,000, where the placeholders had made 25,500 "typical". They are hints [A]: no offer is refused because of them, and the hard maximums are still placeholders | 2026-12-23 | `20261223180000_price_hints_a_customer_can_use.sql`, `99_price_hints_test`; set on production by hand the same day at 17:16 UTC. The countries that are not open follow Nigeria's by the old factors. Once a service has fifty finished jobs in a city, its real prices take over (`price_bands`) |
 
 Still owed: **OD-24** (counsel signs the restricted list), **OD-18** (tax on referral payouts; referrals are off on production),
 the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, **OD-73** and **OD-76** (how long
 webhook events and dispute evidence are kept), and the remaining proposed rows, where silence means
 the default is built. OD-77 and OD-78 were answered on 2026-12-19, OD-79, OD-12, OD-80 and OD-81 on 2026-12-21, OD-82 to OD-90 on
-2026-12-22, OD-51 and OD-91 to OD-104 on 2026-12-23, with the suggested prices of OD-23 and OD-56, OD-105 on 2026-12-24, OD-106 on 2026-12-25, and OD-107 on 2026-12-31.
+2026-12-22, OD-51 and OD-91 to OD-104 on 2026-12-23, with the suggested prices of OD-23 and OD-56, OD-105 on 2026-12-24, OD-106 on 2026-12-25, OD-107 on 2026-12-31, and OD-109 on 2027-01-01.
