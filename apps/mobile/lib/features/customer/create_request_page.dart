@@ -302,6 +302,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     _contactNameController.dispose();
     _contactPhoneController.dispose();
     _photos.dispose();
+    _cover?.complete();
     super.dispose();
   }
 
@@ -432,8 +433,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
 
   /// Waits for photos still on their way. When one does not arrive the
   /// customer is told first; pressing again posts without it. The form is
-  /// open meanwhile: a pin moved since may not have its address yet, and what
-  /// is picked on a sheet that is open now is not on the form yet.
+  /// open meanwhile: a pin moved since may not have its address yet.
   Future<bool> _photosReady() async {
     final arrived = await _photos.settled();
     if (!mounted) return false;
@@ -443,14 +443,40 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
         AppLocalizations.of(context).createPhotoNotSent,
         isError: true,
       );
+      return false;
     }
-    return arrived && _valid && (ModalRoute.isCurrentOf(context) ?? true);
+    await _uncovered();
+    return mounted && _valid;
+  }
+
+  /// Something has been opened over the form since: completes once it is
+  /// closed.
+  Completer<void>? _cover;
+
+  /// Waits until the form is on top again. What is being picked on a sheet or
+  /// in the calendar is not on it yet.
+  Future<void> _uncovered() async {
+    while (mounted && ModalRoute.isCurrentOf(context) == false) {
+      await (_cover ??= Completer<void>()).future;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false) return;
+    _cover?.complete();
+    _cover = null;
   }
 
   /// The server refuses a schedule that is not ahead of it, in the same words
-  /// as any other mistake; a form left open can reach that by itself.
+  /// as any other mistake; a form left open can reach that by itself. By the
+  /// server's clock: with a time the errand before this one is cancelled first,
+  /// and then it is too late to be refused.
   bool _refusePastSchedule(DateTime? at) {
-    if (at == null || at.isAfter(DateTime.now())) return false;
+    if (at == null || at.isAfter(ref.read(serverClockProvider).now())) {
+      return false;
+    }
     showSToast(
       context,
       AppLocalizations.of(context).createSchedulePast,

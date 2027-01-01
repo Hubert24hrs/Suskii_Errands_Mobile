@@ -190,6 +190,27 @@ void main() {
     }
   });
 
+  // With a time the old one goes first, and then the server would refuse the
+  // new one. The phone's clock may say otherwise.
+  testWidgets('a time that has passed by the server is not sent, and the '
+      'errand that is live stays', (tester) async {
+    final at = DateTime.now().add(const Duration(days: 1));
+    final (app, line) = await openForm(tester, scheduledAt: at);
+    line.loseAnswer = 'publish';
+    await press(tester, _post);
+    line.takeCalls();
+    app.container
+        .read(serverClockProvider)
+        .sync(at.toUtc().add(const Duration(minutes: 1)));
+
+    await enterInto(tester, l10n.createDescriptionLabel, 'Four candles');
+    await press(tester, _post);
+    expect(find.text(l10n.createSchedulePast), findsOneWidget);
+    expect(line.takeCalls(), isEmpty);
+    expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+    await app.dispose(tester);
+  });
+
   testWidgets('an errand a provider has answered to stays, and the corrected '
       'one stands beside it', (tester) async {
     final (app, line) = await openForm(tester);
