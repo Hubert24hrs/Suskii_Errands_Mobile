@@ -810,9 +810,9 @@ paths:
         checkout, a wrong amount) has not been in the books for `ops.unbooked_payment_alarm_hours`
         (1); the keys of `checks` say which.
         `scope=queues` (`get_queue_alarm`) is 503 while a support ticket, an ID or business check, a
-        withdrawal to approve, a copy of somebody's data to send, or a report has waited for staff
-        longer than `ops.queue_alarm_hours` (24; 0 turns it off). The copies follow
-        `ops.export_alarm_hours` instead where that is set.
+        selfie for the blue tick, a withdrawal to approve, a copy of somebody's data to send, or a
+        report has waited for staff longer than `ops.queue_alarm_hours` (24; 0 turns it off). The
+        copies follow `ops.export_alarm_hours` instead where that is set.
         These four carry counts, hours, sums and percentages only, never a person, a job, a payout,
         a dispute or a ticket, and answer 503 when they cannot run. The deploy smoke test reads the
         default scope, so no alarm ever blocks a deploy.

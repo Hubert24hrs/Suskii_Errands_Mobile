@@ -45,6 +45,12 @@ export function MeetVerificationClient() {
     if (queueQuery.error && isSessionError(queueQuery.error)) router.replace('/sign-in');
   }, [queueQuery.error, router]);
 
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: ['meet-verification'] });
+    // Their count, on the overview and in the menu.
+    void queryClient.invalidateQueries({ queryKey: ['metrics'] });
+  };
+
   const columns: Column<MeetVerificationItem>[] = [
     {
       key: 'name',
@@ -109,7 +115,7 @@ export function MeetVerificationClient() {
         </div>
         <button
           type="button"
-          onClick={() => void queueQuery.refetch()}
+          onClick={reload}
           disabled={queueQuery.isFetching}
           className="rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
         >
@@ -165,13 +171,13 @@ export function MeetVerificationClient() {
                   ? dict.meetVerification.review.approved
                   : dict.meetVerification.review.rejected,
             });
-            void queryClient.invalidateQueries({ queryKey: ['meet-verification'] });
+            reload();
           }}
           onGone={(message) => {
             // Somebody else decided it, or it left the caller's scope: say so and reload.
             setSelected(null);
             setNotice({ ok: false, text: message });
-            void queryClient.invalidateQueries({ queryKey: ['meet-verification'] });
+            reload();
           }}
         />
       ) : null}
