@@ -8311,3 +8311,8 @@ Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no AD
 - **One alert, two reasons.** *SOS or child-safety report waiting* (it was *SOS unacknowledged*) names both, with the page to open and the step to take for each, and comes again every hour until somebody has it.
 - The Terraform name `sos_unacknowledged` stays, so nothing is made anew. **It changes in an environment only with its next `infra-deploy`.**
 
+## 2027-01-01: two small things in the worker that checks Meet photos (Claude)
+
+- **How many parts a file may have.** `_shared/media/strip_metadata.ts` takes up to 1,024 parts in a JPEG or a WebP and 8,192 in a PNG; a file with more is `corrupt`, which the worker, the database and the apps know already. The numbers come from what encoders write into 8 MB and are explained beside them. The app's copy of the walk (`image_metadata.dart`) has no such limit and needs none: the picker writes every picture anew.
+- **The light of a large photo is not measured** (over 2 MB with its small copy, or of unknown size). It is checked like every other, and its blur is asked about when that is switched on. The app's own photos have a tenth of that size.
+
