@@ -87,9 +87,7 @@ Future<CapturedMedia?> captureImage(
       requestFullMetadata: false,
     );
   } on Object catch (error) {
-    // A second tap while it opens. The first one still brings its picture.
-    final busy = error is PlatformException && error.code == 'already_active';
-    if (!busy && context.mounted) {
+    if (!_askedTwice(error) && context.mounted) {
       await _say(context, l10n, switch (source) {
         ImageSource.gallery => l10n.captureLibraryFailed,
         ImageSource.camera when cameraOnly => l10n.captureCameraOnlyFailed,
@@ -117,6 +115,13 @@ Future<CapturedMedia?> captureImage(
     contentType: stripped.contentType,
   );
 }
+
+/// A second tap while the camera or the library opens is no failure: the other
+/// of the two requests still brings its picture. Android refuses the second
+/// one, and an iPhone ends the first.
+bool _askedTwice(Object error) =>
+    error is PlatformException &&
+    (error.code == 'already_active' || error.code == 'multiple_request');
 
 /// [bytes] with every metadata block removed (see [stripImageMetadata]), or
 /// null when that cannot be done with certainty. The original, location and

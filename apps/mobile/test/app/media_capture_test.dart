@@ -225,17 +225,19 @@ void main() {
       );
     });
 
-    testWidgets('a second tap while it opens is no failure', (tester) async {
-      final result = await _captureWith(
+    // Android refuses the second request, an iPhone ends the first one.
+    for (final code in <String>['already_active', 'multiple_request']) {
+      testWidgets('a second tap while it opens is no failure ($code)', (
         tester,
-        _Picker(
-          const <int>[],
-          refusal: PlatformException(code: 'already_active'),
-        ),
-        whileOpen: () async => expect(find.byType(AlertDialog), findsNothing),
-      );
-      expect(result, isNull);
-    });
+      ) async {
+        final result = await _captureWith(
+          tester,
+          _Picker(const <int>[], refusal: PlatformException(code: code)),
+          whileOpen: () async => expect(find.byType(AlertDialog), findsNothing),
+        );
+        expect(result, isNull);
+      });
+    }
   });
 
   group('a picture taken while Android had closed the app', () {
