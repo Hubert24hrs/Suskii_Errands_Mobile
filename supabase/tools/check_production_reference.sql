@@ -163,6 +163,11 @@ BEGIN
       WHERE key = 'meet.retention' AND country_code IS NULL) IS DISTINCT FROM '30'::jsonb THEN
     RAISE EXCEPTION 'the wait before an under-18 refusal may be tried again is not 30 days';
   END IF;
+  -- A selfie nobody answers is closed and erased after 30 days (20261230230100).
+  IF (SELECT value -> 'verification_undecided_days' FROM public.remote_config
+      WHERE key = 'meet.retention' AND country_code IS NULL) IS DISTINCT FROM '30'::jsonb THEN
+    RAISE EXCEPTION 'the wait before an unanswered Meet selfie is closed is not 30 days';
+  END IF;
   -- The Meet guidelines and the CSAE standards page are published for Nigeria and Rwanda
   -- (20261202120100, M1-PR13) and the wave-1 countries (20261210130000); the Cowrie terms and the daily reward rules are M2's and must not
   -- appear before their pages do.
