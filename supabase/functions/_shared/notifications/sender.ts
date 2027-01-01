@@ -27,10 +27,16 @@ export interface NotificationMessage {
    * undefined, on everything else, so their payloads stay exactly what they were.
    */
   alert?: "job";
+  /** The email `private.notify` named for this notice (ADR-0079). Absent on all others: they have none. */
+  mail?: string;
 }
 
 export interface DeliveryResult {
   ok: boolean;
+  /** With `ok: false`: there was nobody or nothing to send to. Nothing failed, and trying again helps nobody. */
+  skipped?: boolean;
+  /** With `ok: false`: the same answer would come the next time, so nobody asks again. */
+  final?: boolean;
   provider: string;
   /** Stable, non-personal failure reason for logs and metrics. */
   reason?: string;
@@ -145,10 +151,10 @@ export class ConsoleNotificationSender implements NotificationSender {
  * The console senders a deployment starts with; a real sender replaces its channel's.
  *
  * In production only push gets one: it refuses there, so a deployment without FCM still fails
- * loudly. SMS, email and WhatsApp have no vendor for notices yet, and both apps store SMS and email
- * as on when somebody changes any other switch. A sender that refuses left every notice of a person
- * with push off stuck after eight tries, and `outbox_stuck` red until somebody closed it by hand
- * (24 December 2026). With no sender at all the worker records `no_sender_configured` and is done.
+ * loudly. SMS and WhatsApp have no vendor, email has one when its key is set (`mail.ts`), and before 1.6.1
+ * both apps stored SMS and email as on when somebody changed any other switch. A sender that refuses left
+ * every notice of a person with push off stuck after eight tries, and `outbox_stuck` red until somebody closed
+ * it by hand (24 December 2026). With no sender at all the worker records `no_sender_configured` and is done.
  */
 export function consoleSenders(environment: string): Map<string, NotificationSender> {
   const channels: readonly NotificationSender["channel"][] = environment === "production"

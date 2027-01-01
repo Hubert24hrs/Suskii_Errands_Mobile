@@ -7,6 +7,7 @@ import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
 import { consoleSenders, type PushTarget } from "../_shared/notifications/sender.ts";
 import { FcmSender, parseServiceAccount } from "../_shared/notifications/fcm.ts";
+import { ResendSender } from "../_shared/notifications/mail.ts";
 import { type ClaimedEvent, createNotificationsWorker } from "./handler.ts";
 
 // Invoked every minute by pg_cron through `private.invoke_edge_worker`. Drains `private.outbox` for
@@ -14,8 +15,9 @@ import { type ClaimedEvent, createNotificationsWorker } from "./handler.ts";
 //
 // Push goes through FCM when `FCM_SERVICE_ACCOUNT_JSON` is set (Android; iOS waits on APNs and an
 // Apple account). Without it, push in production stays with the console sender, which refuses, so
-// that deployment fails loudly instead of quietly dropping every job alert on the platform. The
-// other channels have no sender in production yet: their notices are recorded as skipped.
+// that deployment fails loudly instead of quietly dropping every job alert on the platform. Email
+// goes through Resend when `RESEND_API_KEY` is set, for the few notices that have one (ADR-0079).
+// A channel without a sender in production is recorded as skipped.
 const environment = deploymentEnvironment(Deno.env.get("SUSKII_ENV"));
 const admin = createAdminClient();
 
@@ -29,6 +31,24 @@ if (fcmServiceAccount) {
       async onDeadToken(deviceId) {
         const { error } = await admin.rpc("dispatch_clear_push_token", { p_device_id: deviceId });
         if (error) throw new Error(error.message);
+      },
+    }),
+  );
+}
+
+const resendKey = Deno.env.get("RESEND_API_KEY");
+if (resendKey) {
+  senders.set(
+    "email",
+    new ResendSender({
+      apiKey: resendKey,
+      // The project's reference. `SUSKII_ENV` would not do: more than one of our systems may say production.
+      system: new URL(Deno.env.get("SUPABASE_URL")!).hostname.split(".")[0],
+      async address(userId) {
+        const { data, error } = await admin.rpc("dispatch_mail_address", { p_user_id: userId });
+        if (error) throw new Error(error.message);
+        const [row] = (data ?? []) as Array<{ address: string | null; reason: string | null }>;
+        return row ?? { address: null, reason: null };
       },
     }),
   );

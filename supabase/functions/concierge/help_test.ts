@@ -508,6 +508,31 @@ Deno.test("questions about Suskii Meet find what is true now", () => {
   expect("what happens to my meet-ups if Meet is suspended", /The meet-ups you host are cancelled/);
 });
 
+// 2027-01-01 (ADR-0079): one email, about an ID that was approved or refused. It goes out only once its key is
+// set, and nobody changes the facts on that day, so they have to be true before it and after it.
+Deno.test("the facts about emails are true before the first one goes out and after it", () => {
+  for (const f of FACTS) {
+    // Told that there is none, people take a real one for a fraud.
+    assert(!/by SMS or email|SMS, email|not by email|no emails?\b/i.test(f.s), f.s);
+    // And nobody is promised one: it does not come with an alert, nor when the emails of the day are used up.
+    if (/\bemail\b/i.test(f.s) && /\bID was\b|\babout your ID\b/i.test(f.s)) assert(/\bmay\b/.test(f.s), f.s);
+  }
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  const real = /^Suskii never asks for your password or your ID number by email\./;
+  expect("is the email about my ID real", real);
+  expect("I got an email that says please send your ID again", real);
+  expect("is this email from Suskii a scam", real, "safety");
+  const answer = /Your verification page, in the app and on the website, always shows the answer/;
+  expect("how do I know if my ID was approved", answer);
+  expect("how will I be told that my ID was refused", answer, "provider");
+  expect("will I get an email when my ID is approved", /Suskii may send you one short email instead/);
+  expect("do you send notifications by email", /Only one may come by email/);
+  expect("do you send SMS", /^Not available yet: Notifications by SMS or WhatsApp/);
+});
+
 // Facts are read out to members, so none may speak of our own papers, vendors or code.
 Deno.test("no fact speaks of what only people inside the project know", () => {
   const inside =
