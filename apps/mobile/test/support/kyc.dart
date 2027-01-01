@@ -222,6 +222,20 @@ Future<void> takePhoto(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// How the signed-in person's verification stands on the server, in both of its
+/// words: the account's own, and the one of the start-up data that Profile
+/// shows.
+void setStanding(TestApp app, VerificationStatus status) {
+  final me = app.behavior.currentUserId;
+  final now = app.database.users[me]!.copyWith(
+    providerVerification: status,
+    providerStatus: null,
+  );
+  app.database.users[me] = now.copyWith(
+    providerStatus: now.effectiveProviderStatus,
+  );
+}
+
 /// The person's own profile as the server has it.
 ProviderKycProfile kycOf(TestApp app) =>
     app.database.kycProfiles[app.behavior.currentUserId]!;

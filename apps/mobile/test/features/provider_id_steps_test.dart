@@ -324,12 +324,7 @@ void main() {
           ),
         ),
       ],
-      prepare: (app) {
-        final id = app.behavior.currentUserId;
-        app.database.users[id] = app.database.users[id]!.copyWith(
-          providerVerification: VerificationStatus.inReview,
-        );
-      },
+      prepare: (app) => setStanding(app, VerificationStatus.inReview),
     );
     expect(onTile(l10n.verificationPending), findsOneWidget);
     final id = app.behavior.currentUserId;
@@ -369,26 +364,18 @@ void main() {
         numberReason: 'kycRejectMismatch',
       ),
       overall: KycStepStatus.rejected,
-      prepare: (app) {
-        final id = app.behavior.currentUserId;
-        app.database.users[id] = app.database.users[id]!.copyWith(
-          providerVerification: VerificationStatus.verified,
-        );
-      },
+      prepare: (app) => setStanding(app, VerificationStatus.verified),
     );
     VerificationStatus known() =>
         app.container.read(authStateProvider).value!.user!.providerVerification;
     // The list and the account do not agree yet, and the app asked about it.
     expect(known(), VerificationStatus.verified);
-    final id = app.behavior.currentUserId;
-    app.database.users[id] = app.database.users[id]!.copyWith(
-      providerVerification: VerificationStatus.rejected,
-    );
+    setStanding(app, VerificationStatus.rejected);
     await goTo(tester, app, AppRoutes.customerHome);
     await goTo(tester, app, AppRoutes.providerKyc);
     expect(known(), VerificationStatus.rejected);
     await goTo(tester, app, AppRoutes.customerProfile);
-    expect(find.text(l10n.verificationRejected), findsOneWidget);
+    expect(statusOnProfile(l10n.verificationRejected), findsOneWidget);
     await app.dispose(tester);
   });
 
@@ -478,20 +465,12 @@ void main() {
       tester,
       idHalves(KycStepStatus.verified, KycStepStatus.verified),
       overall: KycStepStatus.verified,
-      prepare: (app) {
-        final id = app.behavior.currentUserId;
-        app.database.users[id] = app.database.users[id]!.copyWith(
-          providerVerification: VerificationStatus.inReview,
-        );
-      },
+      prepare: (app) => setStanding(app, VerificationStatus.inReview),
     );
     expect(onTile(l10n.verificationVerified), findsOneWidget);
     expect(find.text(l10n.kycChecklistIntro), findsNothing);
     expect(kycNext, findsNothing);
-    final id = app.behavior.currentUserId;
-    app.database.users[id] = app.database.users[id]!.copyWith(
-      providerVerification: VerificationStatus.verified,
-    );
+    setStanding(app, VerificationStatus.verified);
     expect(
       app.container.read(bootstrapProvider).value!.user!.providerVerification,
       VerificationStatus.inReview,

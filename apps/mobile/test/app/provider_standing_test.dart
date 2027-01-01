@@ -18,18 +18,6 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 void main() {
   late _CountingBootstrap bootstrap;
 
-  /// Both as the server gives them: the start-up data has a word of its own.
-  void standing(TestApp app, VerificationStatus status) {
-    final me = app.behavior.currentUserId;
-    final now = app.database.users[me]!.copyWith(
-      providerVerification: status,
-      providerStatus: null,
-    );
-    app.database.users[me] = now.copyWith(
-      providerStatus: now.effectiveProviderStatus,
-    );
-  }
-
   Future<TestApp> onProfile(
     WidgetTester tester,
     VerificationStatus status,
@@ -45,7 +33,7 @@ void main() {
         ),
       ],
     );
-    standing(app, status);
+    setStanding(app, status);
     await signInThroughUi(tester);
     app.container.read(routerProvider).go(AppRoutes.customerProfile);
     await settle(tester);
@@ -87,7 +75,7 @@ void main() {
     expect(find.text(l10n.modeSwitchToProvider), findsNothing);
     expect(statusOnProfile('Pending'), findsOneWidget);
 
-    standing(app, VerificationStatus.verified);
+    setStanding(app, VerificationStatus.verified);
     await notice(tester, app);
     expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
     expect(find.text(l10n.modeProviderLocked), findsNothing);
@@ -109,7 +97,7 @@ void main() {
 
   testWidgets('and so does coming back to the app', (tester) async {
     final app = await onProfile(tester, VerificationStatus.inReview);
-    standing(app, VerificationStatus.verified);
+    setStanding(app, VerificationStatus.verified);
     await comeBack(tester);
     expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
     await app.dispose(tester);
@@ -151,7 +139,7 @@ void main() {
     expect(bootstrap.calls, before);
     await comeBack(tester);
     expect(bootstrap.calls, before + 1);
-    standing(app, VerificationStatus.rejected);
+    setStanding(app, VerificationStatus.rejected);
     await comeBack(tester);
     expect(bootstrap.calls, before + 1);
     expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
@@ -182,7 +170,7 @@ void main() {
 
     // And the next time there is one, it is asked again.
     app.behavior.offline = false;
-    standing(app, VerificationStatus.verified);
+    setStanding(app, VerificationStatus.verified);
     await comeBack(tester);
     app.container.read(routerProvider).go(AppRoutes.customerProfile);
     await settle(tester);

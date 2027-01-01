@@ -223,10 +223,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       // Something older was refused, and the app reads the account again.
-      final me = app.behavior.currentUserId;
-      app.database.users[me] = app.database.users[me]!.copyWith(
-        providerVerification: VerificationStatus.rejected,
-      );
+      setStanding(app, VerificationStatus.rejected);
       await app.run(
         tester,
         () => app.container.read(providerStandingProvider).refresh(),

@@ -35,10 +35,7 @@ void main() {
     db.chats[_job] = <ChatMessage>[
       for (final ChatMessage m in db.chats['req-2']!) m.copyWith(jobId: _job),
     ];
-    final me = app.behavior.currentUserId;
-    db.users[me] = db.users[me]!.copyWith(
-      providerVerification: VerificationStatus.verified,
-    );
+    setStanding(app, VerificationStatus.verified);
     await signInThroughUi(tester);
     expect(path(app), AppRoutes.customerHome);
     return app;
@@ -165,10 +162,7 @@ void main() {
       TestApp app,
       VerificationStatus status,
     ) async {
-      final me = app.behavior.currentUserId;
-      app.database.users[me] = app.database.users[me]!.copyWith(
-        providerVerification: status,
-      );
+      setStanding(app, status);
       await settle(tester);
     }
 

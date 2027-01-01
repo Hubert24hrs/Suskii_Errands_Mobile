@@ -695,13 +695,6 @@ void main() {
       await app.dispose(tester);
     });
 
-    void standing(TestApp app, VerificationStatus status) {
-      final me = app.behavior.currentUserId;
-      app.database.users[me] = app.database.users[me]!.copyWith(
-        providerVerification: status,
-      );
-    }
-
     // Somebody who was approved before may still be in provider mode.
     for (final where in UserMode.values) {
       testWidgets('the photo of an approved number, because the ID ran out: a '
@@ -717,7 +710,7 @@ void main() {
             photoReason: 'kycRejectDocExpired',
           ),
           overall: KycStepStatus.rejected,
-          prepare: (app) => standing(app, VerificationStatus.verified),
+          prepare: (app) => setStanding(app, VerificationStatus.verified),
         );
         if (where == UserMode.provider) {
           await app.run(
@@ -727,7 +720,7 @@ void main() {
                 .switchMode(where),
           );
         }
-        standing(app, VerificationStatus.rejected);
+        setStanding(app, VerificationStatus.rejected);
         await app.run(
           tester,
           () => app.container.read(providerStandingProvider).refresh(),
