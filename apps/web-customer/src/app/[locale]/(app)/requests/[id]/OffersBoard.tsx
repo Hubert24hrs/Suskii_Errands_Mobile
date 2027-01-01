@@ -26,6 +26,7 @@ import { MoneyField } from '@/components/MoneyField';
 import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { errorText } from '../_shared';
 
 function offerStatusLabel(dict: Dictionary, status: Offer['status']): string {
@@ -118,9 +119,12 @@ function OfferCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-md">
         <div>
-          <p className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-            {offer.providerName || dict.offers.unnamed}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-sm gap-y-xs" data-testid={`offer-provider-${offer.id}`}>
+            <p className="text-title-large text-ink-primary dark:text-ink-dark-primary">
+              {offer.providerName || dict.offers.unnamed}
+            </p>
+            {offer.providerVerified ? <VerifiedBadge dict={dict} /> : null}
+          </div>
           {record !== '' ? (
             <p
               data-testid={`offer-record-${offer.id}`}
