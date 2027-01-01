@@ -56,9 +56,12 @@ BEGIN
 END $$;
 
 -- Two people had agreed to go together, and Meet keeps them apart now without having told either
--- (`meet_tag_along_agreed`): a hold, a phone it refuses. Their pages say so already; here it is written
--- down, and both are told that it is off. Written down means for good: what is lifted later opens
--- their posts again, and they can ask each other anew.
+-- (`meet_tag_along_agreed`): a hold, a phone it refuses. Whatever else keeps two people apart ends what
+-- they had in the same step. Their pages say so already; here it is written down, and both are told that
+-- it is off. Written down means for good: what is lifted later opens their posts again, and they can ask
+-- each other anew. The whole question is a dozen lookups for each pair, so it is asked only where one of
+-- the two is on hold or has a phone that Meet has refused once; CASE, because the planner takes the two
+-- the other way round.
 CREATE FUNCTION private.meet_end_parted_tag_alongs()
 RETURNS integer
 LANGUAGE plpgsql
@@ -71,8 +74,18 @@ BEGIN
   FOR v_request IN
     SELECT r.id FROM public.meet_tag_alongs p
     JOIN public.meet_tag_along_requests r ON r.tag_along_id = p.id AND r.status = 'accepted'
+    JOIN public.meet_profiles a ON a.id = p.profile_id
+    JOIN public.meet_profiles b ON b.id = r.from_profile_id
     WHERE p.status = 'filled' AND p.ends_at > now()
-      AND NOT private.meet_tag_along_agreed(p, p.profile_id, r.from_profile_id)
+      AND CASE WHEN a.hold_reason IS NOT NULL OR b.hold_reason IS NOT NULL
+                    OR EXISTS (SELECT 1 FROM public.user_devices d
+                               WHERE d.user_id IN (a.user_id, b.user_id)
+                                 AND (d.device_fingerprint_hash IN (
+                                        SELECT x.device_fingerprint_hash FROM public.meet_age_refusal_devices x)
+                                      OR d.device_fingerprint_hash IN (
+                                        SELECT x.device_fingerprint_hash FROM public.meet_banned_devices x)))
+               THEN NOT private.meet_tag_along_agreed(p, p.profile_id, r.from_profile_id)
+               ELSE false END
     ORDER BY p.id
     LIMIT 1000
     FOR UPDATE OF p SKIP LOCKED

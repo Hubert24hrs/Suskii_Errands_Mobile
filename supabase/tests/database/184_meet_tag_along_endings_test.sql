@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(108);
+SELECT plan(111);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c84' || to_char(n, 'FM00000') || '-0000-4000-8000-184184184184')::uuid, '23480001840' || to_char(n, 'FM00')
@@ -431,15 +431,57 @@ SELECT is((SELECT array_agg(DISTINCT pg_temp.if_so(w, format('UPDATE public.meet
            FROM unnest(ARRAY['musa', 'ngozi']) w, unnest(ARRAY['child_safety_report', 'underage_report', 'report_threshold', 'moderation']) h),
   ARRAY[ARRAY['open with nobody | called_off nobody nowhere', 'open with nobody | called_off nobody nowhere', 'tag_along.left', 'tag_along.called_off']],
   'a hold on either of them ends it for both, at once and with a notice, and looks the same from every side');
-SELECT is((SELECT array_agg(pg_temp.if_so(w, $$INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash) VALUES ($me, 'android', '\x0184');
-                                              INSERT INTO public.meet_age_refusal_devices (device_fingerprint_hash, expires_at) VALUES ('\x0184', now() + interval '1 day')$$) ORDER BY w)
-           FROM unnest(ARRAY['musa', 'ngozi']) w),
+-- The phone of somebody who was refused as under 18, and the phone of somebody who is suspended.
+SELECT is((SELECT array_agg(pg_temp.if_so(w, $$INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash) VALUES ($me, 'android', '\x0184'); $$ || c) ORDER BY w, n)
+           FROM unnest(ARRAY['musa', 'ngozi']) w, unnest(ARRAY[
+             $$INSERT INTO public.meet_age_refusal_devices (device_fingerprint_hash, expires_at) VALUES ('\x0184', now() + interval '1 day')$$,
+             $$INSERT INTO public.meet_banned_devices (device_fingerprint_hash, suspension_id) SELECT '\x0184', s.id FROM public.meet_suspensions s WHERE s.user_id = pg_temp.uid('ada')$$]) WITH ORDINALITY u (c, n)),
   ARRAY[ARRAY['P0001 ERR_MEET_UNAVAILABLE | called_off nobody nowhere', 'P0001 ERR_MEET_UNAVAILABLE | called_off nobody nowhere', 'tag_along.left', 'tag_along.called_off'],
+        ARRAY['P0001 ERR_MEET_UNAVAILABLE | called_off nobody nowhere', 'P0001 ERR_MEET_UNAVAILABLE | called_off nobody nowhere', 'tag_along.left', 'tag_along.called_off'],
+        ARRAY['open with nobody | P0001 ERR_MEET_UNAVAILABLE', 'open with nobody | P0001 ERR_MEET_UNAVAILABLE', 'tag_along.left', 'tag_along.called_off'],
         ARRAY['open with nobody | P0001 ERR_MEET_UNAVAILABLE', 'open with nobody | P0001 ERR_MEET_UNAVAILABLE', 'tag_along.left', 'tag_along.called_off']],
   'so does a phone that Meet refuses, which nothing else reports');
 SELECT is((pg_temp.if_so('musa', $$UPDATE public.meet_tag_alongs p SET starts_at = now() - interval '5 minutes' FROM public.meet_profiles mp WHERE mp.id = p.profile_id AND mp.user_id = $me;
                                    UPDATE public.meet_profiles SET hold_reason = 'underage_report', hold_at = now() WHERE user_id = $me$$))[1:2],
   ARRAY['ended with nobody | called_off nobody nowhere', 'ended with nobody | called_off nobody nowhere'], 'one that has begun is over');
+-- The companion may come first and take it back. What is off already stays off, and both are told.
+CREATE FUNCTION pg_temp.takes_back_if(p_change text) RETURNS text[] LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_out text[];
+BEGIN
+  DELETE FROM public.notifications;
+  EXECUTE p_change;
+  v_out := ARRAY[pg_temp.says('ngozi', format('SELECT public.meet_withdraw_tag_along_request($key, %L)', pg_temp.id('ngozi walk')))::jsonb ->> 'status'];
+  v_out := v_out || pg_temp.states('walk')::text || coalesce(pg_temp.news('musa', 'walk'), 'no news') || coalesce(pg_temp.news('ngozi', 'walk'), 'no news');
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'UNDO1';
+EXCEPTION WHEN SQLSTATE 'UNDO1' THEN
+  RETURN v_out;
+END $fn$;
+SELECT is(ARRAY[pg_temp.takes_back_if($$SELECT 1$$),
+                pg_temp.takes_back_if($$UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('musa')$$)],
+  ARRAY[ARRAY['withdrawn', '{open,"ngozi withdrawn"}', 'tag_along.left', 'no news'], ARRAY['called_off', '{open,"ngozi called_off"}', 'tag_along.left', 'tag_along.called_off']],
+  'whoever takes back what Meet has ended reads that it is off, and both are told as by the sweep');
+-- What a sweep does to it, after a change that is undone again. One that is over is only closed.
+CREATE FUNCTION pg_temp.swept_if(p_change text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_out text;
+BEGIN
+  EXECUTE p_change;
+  SELECT (s ->> 'parted_tag_alongs') || ' parted, ' || (s ->> 'ended_tag_alongs') || ' over' INTO v_out FROM private.meet_sweeps() s;
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'UNDO1';
+EXCEPTION WHEN SQLSTATE 'UNDO1' THEN
+  RETURN v_out;
+END $fn$;
+SELECT pg_temp.post('stroll', 'musa');
+SELECT pg_temp.asks('peju', 'stroll');
+SELECT pg_temp.answers('musa', 'peju stroll', true);
+SELECT is(ARRAY[
+    pg_temp.swept_if($$SELECT 1$$),
+    pg_temp.swept_if($$UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('peju')$$),
+    pg_temp.swept_if($$UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('peju');
+                       UPDATE public.meet_tag_alongs SET starts_at = now() - interval '4 hours', ends_at = now() - interval '1 minute' WHERE id = pg_temp.id('stroll')$$)],
+  ARRAY['0 parted, 0 over', '1 parted, 0 over', '0 parted, 1 over'], 'what is over is closed and not called off');
+DELETE FROM public.meet_tag_alongs WHERE id = pg_temp.id('stroll');
 DELETE FROM public.notifications;
 UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('musa');
 INSERT INTO got SELECT 'walk ' || n, pg_temp.reads(n, 'walk') - 'unseen' FROM unnest(ARRAY['musa', 'ngozi']) n;
@@ -494,6 +536,30 @@ SELECT is(pg_temp.states('dayo filled'), ARRAY['ended', 'kemi accepted'], 'the s
 SELECT is(ARRAY[pg_temp.news('dayo'), pg_temp.news('kemi', 'dayo filled')], ARRAY[NULL, NULL]::text[], 'and there is nothing to tell');
 UPDATE public.meet_profiles SET hold_reason = NULL, hold_at = NULL WHERE id = pg_temp.id('kemi');
 SELECT is((private.meet_sweeps() ->> 'ended_tag_alongs')::integer, 0, 'a second sweep finds nothing');
+-- What the two read about it after something has come between them, each time undone again.
+CREATE FUNCTION pg_temp.afterwards(p_change text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_out text;
+BEGIN
+  EXECUTE p_change;
+  v_out := pg_temp.both('dayo', 'kemi', 'dayo filled');
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'UNDO1';
+EXCEPTION WHEN SQLSTATE 'UNDO1' THEN
+  RETURN v_out;
+END $fn$;
+SELECT is(ARRAY[
+    pg_temp.afterwards($$SELECT 1$$),
+    pg_temp.afterwards($$UPDATE public.meet_profiles SET hold_reason = 'moderation', hold_at = now() WHERE id = pg_temp.id('dayo')$$),
+    pg_temp.afterwards($$INSERT INTO public.meet_suspensions (user_id, reason_code, ends_at, decided_by)
+                         VALUES (pg_temp.uid('dayo'), 'other', now() + interval '1 day', pg_temp.uid('staff'))$$),
+    pg_temp.afterwards($$SELECT pg_temp.unmatches('dayo', 'kemi')$$),
+    pg_temp.afterwards($$SELECT pg_temp.says('kemi', format('SELECT public.meet_block($key, %L)', pg_temp.id('dayo')))$$)],
+  ARRAY['ended with Kemi | accepted Dayo Freedom Park, Hospital Road',
+        'ended with Kemi | closed nobody nowhere',
+        'P0001 ERR_MEET_SUSPENDED | closed nobody nowhere',
+        'ended with nobody | closed nobody nowhere',
+        'ended with nobody | closed nobody nowhere'],
+  'a hold, a suspension, the end of the match and a block take the person and the place away, and call nothing off that is over');
 
 -- ---------------------------------------------------------------------------
 -- What must arrive. Whoever is on their way to somebody who is not coming has to know it now, at night
