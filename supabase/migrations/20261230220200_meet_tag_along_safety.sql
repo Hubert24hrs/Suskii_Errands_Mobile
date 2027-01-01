@@ -27,8 +27,9 @@ BEGIN
   WHERE r.id = p_id AND r.status = 'pending';
 END $$;
 
--- What a decision does. A post that is taken down is called off, so everybody who asked is told; one
--- that is let through is shown again. A request that is taken down loses its words.
+-- What a decision does. A post that is taken down is called off, so whoever was coming is told, and so
+-- is whoever still waited for an answer; one that is let through is shown again. A request that is
+-- taken down loses its words.
 CREATE FUNCTION private.meet_decide_tag_along(p_id uuid, p_take_down boolean)
 RETURNS void
 LANGUAGE plpgsql
@@ -246,8 +247,9 @@ END $$;
 
 -- From 20261126120600. Whoever has seen a post can report it, as they can a profile or a photo: also
 -- when it is over, when somebody else's report has already hidden it, or when their own plan has ended
--- since. A request can be reported by the author it was sent to and by nobody else. The copy names
--- nobody and carries no coordinates.
+-- since. When it has been taken down, whoever had asked about it still can: they have its page and may
+-- have been there, and a refusal would tell them what happened to it. A request can be reported by the
+-- author it was sent to and by nobody else. The copy names nobody and carries no coordinates.
 CREATE OR REPLACE FUNCTION private.meet_report_subject(p_kind text, p_id text)
 RETURNS TABLE (user_id uuid, profile_id uuid, snapshot jsonb, media text[])
 LANGUAGE plpgsql STABLE
@@ -364,7 +366,11 @@ BEGIN
            ARRAY[]::text[]
     FROM public.meet_tag_alongs p
     JOIN public.meet_profiles mp ON mp.id = p.profile_id
-    WHERE p.id = private.try_uuid(p_id) AND p.moderation <> 'removed';
+    WHERE p.id = private.try_uuid(p_id)
+      AND (p.moderation <> 'removed'
+           OR EXISTS (SELECT 1 FROM public.meet_tag_along_requests r
+                      JOIN public.meet_profiles me ON me.id = r.from_profile_id
+                      WHERE r.tag_along_id = p.id AND me.user_id = auth.uid()));
     IF NOT FOUND THEN
       RETURN QUERY
       SELECT mp.user_id, mp.id,
@@ -1000,8 +1006,8 @@ AS $$
                                         'selfie_kept', v.selfie_path IS NOT NULL)
                                       ORDER BY v.created_at, v.id), '[]'::jsonb)
                       FROM public.meet_verifications v WHERE v.user_id = p_user),
-    -- Their own posts and requests, in the words the app showed them: a request nobody answered and
-    -- one that was declined both read `closed`, and a review after a report is not mentioned (D25).
+    -- Their own posts and requests, and a request in the word of its page: one that nobody answered
+    -- and one that was declined both read `closed`, and a review after a report is not mentioned (D25).
     'tag_alongs', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                                      'id', ta.id, 'title', ta.title, 'place_name', ta.place_name,
                                      'place_lat', extensions.ST_Y(ta.place_point::extensions.geometry),
@@ -1014,10 +1020,9 @@ AS $$
     'tag_along_requests', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                                              'id', tr.id, 'tag_along_id', tr.tag_along_id,
                                              'note', tr.note,
-                                             'status', CASE tr.status WHEN 'pending' THEN 'waiting'
-                                                                      WHEN 'declined' THEN 'closed'
-                                                                      WHEN 'expired' THEN 'closed'
-                                                                      ELSE tr.status END,
+                                             'status', (SELECT private.meet_tag_along_word(tp, tr)
+                                                        FROM public.meet_tag_alongs tp
+                                                        WHERE tp.id = tr.tag_along_id),
                                              'created_at', tr.created_at)
                                            ORDER BY tr.created_at, tr.id), '[]'::jsonb)
                            FROM public.meet_tag_along_requests tr JOIN me m ON m.id = tr.from_profile_id)

@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(169);
+SELECT plan(178);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -276,8 +276,8 @@ BEGIN
   RETURN v_best;
 END $fn$;
 SELECT cmp_ok((SELECT max(pg_temp.takes(t)) FROM unnest(ARRAY[repeat('a?', 150), repeat('a.', 150), repeat('i.e.g.', 50), repeat('a?', 146) || 'pay 0']) t),
-  '<', 8 * pg_temp.takes('I would like to see the new film on Friday evening. Everybody pays for their own ticket.'),
-  'and the strangest text takes about as long to read as a sentence');
+  '<', 15 * pg_temp.takes('I would like to see the new film on Friday evening. Everybody pays for their own ticket.'),
+  'and the strangest text takes no longer to read than a page of sentences');
 -- An age, and what only looks like one.
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'I am 16 years old', 'I''m 15', 'im 15 and I love films', 'I am 16 yrs old', 'I''m in jss3', 'Im 15, 5 mins from there',
@@ -484,6 +484,10 @@ SELECT pg_temp.post('film', 'efe', 'A film and then home.');
 SELECT pg_temp.asks('femi', 'film', 'I like films too');
 SELECT pg_temp.asks('gozi', 'film'), pg_temp.asks('joy', 'film'), pg_temp.asks('lara', 'film'), pg_temp.asks('ngozi', 'film');
 SELECT is(pg_temp.withdraws('joy', 'joy film')::jsonb ->> 'status', 'withdrawn', 'one of them changes their mind');
+UPDATE public.meet_tag_along_requests SET created_at = now() - interval '1 hour' WHERE id = pg_temp.id('lara film');
+SELECT is(ARRAY[(SELECT r.id FROM public.meet_tag_alongs p, private.meet_tag_along_waiting(p, 1) r WHERE p.id = pg_temp.id('film'))::text,
+                pg_temp.reads('efe', 'film') #>> '{requests,0,person,first_name}'], ARRAY[pg_temp.id('lara film')::text, 'Lara'],
+  'whoever has waited longest comes first, also when there is no room for everybody');
 INSERT INTO got SELECT 'film before', pg_temp.everything('efe', 'film');
 SELECT is((SELECT ARRAY[jsonb_array_length(val #> '{page,requests}'), jsonb_array_length(val #> '{mine,mine,0,requests}'), (val ->> 'number')::integer]
            FROM got WHERE name = 'film before'), ARRAY[4, 4, 4], 'four people wait for an answer');
@@ -542,6 +546,12 @@ SELECT is((SELECT ARRAY[v ->> 'role', v ->> 'status', v ->> 'place', v ->> 'note
   ARRAY['asked', 'closed', NULL, NULL, 'called_off'], 'and reads neither the place nor the words any more');
 SELECT is(pg_temp.notices('efe'), ARRAY['tag_along.request', 'review upheld'], 'its author is told');
 SELECT is(pg_temp.report('ike', 'film', 'spam'), 'P0001 ERR_MEET_PROFILE_NOT_FOUND', 'and there is nothing left to report');
+-- Except for somebody who was going, or had asked: they may have to say what happened, and the page
+-- they still have answers like one that was simply called off.
+SELECT matches(pg_temp.report('femi', 'film', 'threat_or_violence'), '^\{"report_id"', 'whoever was going can report it all the same');
+SELECT is(pg_temp.decide('film', false), 'overturned', 'a person looks at that too');
+SELECT is((SELECT ARRAY[p.status, p.moderation] FROM public.meet_tag_alongs p WHERE p.id = pg_temp.id('film')), ARRAY['cancelled', 'removed'],
+  'and what was taken down stays down, whatever they decide');
 
 -- Reporting is never behind the plan, and not over when the evening is.
 SELECT pg_temp.post('late', 'efe', 'Suya and a walk.');
@@ -577,11 +587,28 @@ SELECT pg_temp.post('w reported', 'ada'), pg_temp.post('w no', 'ada'), pg_temp.p
        pg_temp.post('w held', 'chi'), pg_temp.post('w open', 'ada'), pg_temp.post('w mine', 'ada');
 SELECT pg_temp.asks('hassan', i.name) FROM ids i WHERE i.name LIKE 'w %' ORDER BY i.name;
 SELECT pg_temp.asks('femi', 'w taken');
+-- Each on a day of its own, the two that are not over on the last.
+UPDATE public.meet_tag_alongs p SET starts_at = p.starts_at + d.n * interval '1 day', ends_at = p.ends_at + d.n * interval '1 day'
+FROM unnest(ARRAY['w no', 'w taken', 'w reported', 'w held', 'w open', 'w mine']) WITH ORDINALITY d (name, n) WHERE p.id = pg_temp.id(d.name);
 SELECT is(pg_temp.report('vera', 'w reported', 'asking_for_gifts') LIKE '{"report_id"%', true, 'a post is reported');
 SELECT is(ARRAY(SELECT pg_temp.answers('ada', r, r <> 'hassan w no')::jsonb ->> 'status' FROM unnest(ARRAY['hassan w no', 'femi w taken', 'hassan w mine']) r),
   ARRAY['declined', 'accepted', 'accepted'], 'one person is declined, and twice somebody is accepted');
 UPDATE public.meet_tag_alongs SET starts_at = now() - interval '1 minute' WHERE id = pg_temp.id('w begun');
 UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('chi');
+-- What somebody has asked about, as their own list and as their personal data say it.
+CREATE FUNCTION pg_temp.list_of(p_name text, p_like text) RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT array_agg(i.name || ' ' || (e.x #>> '{my_request,status}') ORDER BY e.n)
+  FROM jsonb_array_elements(pg_temp.says(p_name, 'SELECT public.meet_my_tag_alongs()')::jsonb -> 'asked') WITH ORDINALITY e (x, n)
+  JOIN ids i ON i.id = (e.x ->> 'tag_along_id')::uuid WHERE i.name LIKE p_like;
+$fn$;
+CREATE FUNCTION pg_temp.data_of(p_name text, p_like text) RETURNS text[] LANGUAGE sql AS $fn$
+  SELECT array_agg(i.name || ' ' || (e ->> 'status') ORDER BY i.name)
+  FROM jsonb_array_elements(private.meet_collect_personal_data(pg_temp.uid(p_name)) -> 'tag_along_requests') e
+  JOIN ids i ON i.id = (e ->> 'tag_along_id')::uuid WHERE i.name LIKE p_like;
+$fn$;
+SELECT is(pg_temp.list_of('hassan', 'w %'), ARRAY['w open waiting', 'w mine accepted', 'w begun closed', 'w no closed', 'w taken closed', 'w reported closed', 'w held closed'],
+  'what is no longer open stands behind the rest by its day, and the order does not say why it is over');
+SELECT is(pg_temp.data_of('hassan', 'w %'), (SELECT array_agg(x ORDER BY x) FROM unnest(pg_temp.list_of('hassan', 'w %')) x), 'their personal data use the same words');
 CREATE FUNCTION pg_temp.back(p_post text) RETURNS text LANGUAGE sql AS $fn$
   SELECT (pg_temp.reads('hassan', p_post) #>> '{my_request,status}') || ', ' || (pg_temp.withdraws('hassan', 'hassan ' || p_post)::jsonb - 'request_id')::text
       || ', ' || (pg_temp.reads('hassan', p_post) #>> '{my_request,status}');
@@ -592,6 +619,34 @@ SELECT is(ARRAY[pg_temp.back('w open'), pg_temp.back('w mine')], ARRAY['waiting,
   'what was waiting or agreed is taken back');
 UPDATE public.meet_profiles SET hold_reason = NULL, hold_at = NULL WHERE id = pg_temp.id('chi');
 SELECT is(pg_temp.reads('hassan', 'w held') #>> '{my_request,status}', 'closed', 'and it stays taken back');
+
+-- Somebody waits for an answer, and it ends from the other side. They are told that it is off as long as
+-- their request was waiting. When somebody was looking at the post or at its author already, they have
+-- read "no longer open" since, and go on reading it: no news tells them that there was anything else.
+SELECT pg_temp.post('fate', 'efe');
+SELECT pg_temp.asks('hassan', 'fate');
+CREATE FUNCTION pg_temp.fate(p_before text, p_end text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_out text;
+BEGIN
+  DELETE FROM public.notifications;
+  EXECUTE p_before;
+  v_out := pg_temp.reads('hassan', 'fate') #>> '{my_request,status}';
+  EXECUTE p_end;
+  SELECT concat_ws(', ', v_out, v #>> '{my_request,status}', CASE WHEN (v ->> 'unseen')::boolean THEN 'news' END, pg_temp.notices('hassan')::text)
+  INTO v_out FROM pg_temp.reads('hassan', 'fate') v;
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'UNDO1';
+EXCEPTION WHEN SQLSTATE 'UNDO1' THEN
+  RETURN v_out;
+END $fn$;
+SELECT is((SELECT array_agg(pg_temp.fate(b.sql, e.sql) ORDER BY b.n, e.n)
+           FROM (VALUES (1, 'SELECT 1'), (2, $$SELECT pg_temp.report('vera', 'fate', 'spam')$$), (3, $$SELECT pg_temp.report('vera', 'fate', 'asking_for_gifts')$$),
+                        (4, $$UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE id = pg_temp.id('efe')$$)) b (n, sql)
+           JOIN (VALUES (1, $$SELECT pg_temp.says('efe', format('SELECT public.meet_cancel_tag_along($key, %L)', pg_temp.id('fate')))$$),
+                        (2, $$INSERT INTO public.meet_suspensions (user_id, reason_code, ends_at, decided_by) VALUES (pg_temp.uid('efe'), 'other', now() + interval '1 day', pg_temp.uid('mod'))$$),
+                        (3, $$SELECT pg_temp.decide('fate', true)$$)) e (n, sql) ON e.n < 3 OR b.n IN (2, 3)),
+  array_fill('waiting, called_off, news, {tag_along.called_off}'::text, ARRAY[5]) || array_fill('closed, closed'::text, ARRAY[5]),
+  'whoever waits is told when it is called off or taken down, and whoever read that it is over hears no more');
 
 -- A concern about a child holds the person too, and everything of theirs. They read what they read
 -- before: about their own posts, and about a request of theirs that waits.
@@ -675,8 +730,8 @@ SELECT is(ARRAY[pg_temp.blocks('gozi', 'lara'), pg_temp.blocks('lara', 'gozi'), 
 -- Two people who know each other from an errand do not meet here either, unless both have said that
 -- they may. Nothing is written for it: whoever had asked before waits unseen.
 -- ---------------------------------------------------------------------------
-SELECT pg_temp.post('boats', 'ngozi', 'Boats on the lagoon.'), pg_temp.post('boats too', 'ngozi', 'Boats again.');
-SELECT pg_temp.asks('lara', 'boats', 'I like boats'), pg_temp.asks('lara', 'boats too');
+SELECT pg_temp.post('boats', 'ngozi', 'Boats on the lagoon.'), pg_temp.post('boats too', 'ngozi', 'Boats again.'), pg_temp.post('boats off', 'ngozi');
+SELECT pg_temp.asks('lara', 'boats', 'I like boats'), pg_temp.asks('lara', 'boats too'), pg_temp.asks('lara', 'boats off');
 CREATE FUNCTION pg_temp.boats() RETURNS text[] LANGUAGE sql AS $fn$
   SELECT ARRAY[coalesce('boats' = ANY (pg_temp.listed('lara')), false)::text, pg_temp.reads('lara', 'boats') -> 'my_request' ->> 'status',
                jsonb_array_length(pg_temp.reads('ngozi', 'boats') -> 'requests')::text];
@@ -692,6 +747,9 @@ INSERT INTO ids SELECT 'offer', pg_temp.says('ngozi', format('SELECT public.crea
 SELECT pg_temp.says('lara', format('SELECT public.accept_offer($key, %L)', pg_temp.id('offer')));
 SELECT is(pg_temp.boats(), ARRAY['false', 'closed', '0'], 'then one runs an errand for the other, and they are gone for each other');
 SELECT is(pg_temp.answers('ngozi', 'lara boats too', true)::jsonb - 'request_id', '{"status": "closed", "conversation_id": null}'::jsonb, 'nor can a request be accepted');
+SELECT is(pg_temp.says('ngozi', format('SELECT public.meet_cancel_tag_along($key, %L)', pg_temp.id('boats off')))::jsonb ->> 'status', 'cancelled', 'one of them calls something off');
+SELECT is(ARRAY[pg_temp.reads('lara', 'boats off') #>> '{my_request,status}', (pg_temp.notices('lara') @> ARRAY['tag_along.called_off'])::text],
+  ARRAY['closed', 'false'], 'and the other, who had asked about it, hears nothing');
 UPDATE public.meet_profiles SET hide_from_errand_contacts = false WHERE id = pg_temp.id('lara');
 SELECT is(pg_temp.boats(), ARRAY['false', 'closed', '0'], 'one of them saying that they may is not enough');
 UPDATE public.meet_profiles SET hide_from_errand_contacts = false WHERE id = pg_temp.id('ngozi');

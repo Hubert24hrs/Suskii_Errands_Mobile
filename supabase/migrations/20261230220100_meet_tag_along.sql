@@ -904,8 +904,9 @@ $$;
 -- takes part right now, a hold of theirs aside. The rows that matter:
 --   role      author, companion (accepted, and the two still go together), asked, other
 --   status    open, filled, cancelled, ended for the author and the companion; open or closed for others
---   request   `meet_tag_along_word`. A decline, a filled post, a post that was taken down and a block
---             all read `closed`, with the same fields empty
+--   request   `meet_tag_along_word`. A decline, a filled post, a post that somebody looks at after a
+--             report and a block all read `closed`, with the same fields empty, and go on reading it
+--             when the post is taken down or called off
 -- When an agreed outing is off because of something Meet decided, both read so from that moment; the
 -- next sweep writes it down and tells them (`meet_end_parted_tag_alongs`).
 CREATE FUNCTION private.meet_tag_along_view(
@@ -1131,9 +1132,12 @@ BEGIN
   WHERE p.id = p_tag_along AND p.status IN ('open', 'filled');
 END $$;
 
--- A post is called off, and everybody who asked or was accepted is told. One whose time has passed
--- has ended instead: there is nothing left to call off. A filled one has one request left, the
--- accepted one.
+-- A post is called off, and everybody who waits for an answer or was accepted is told. Whoever reads
+-- "no longer open" already goes on reading that and hears nothing, or the news would tell them that it
+-- was no answer of the author: somebody looks at the post or at its author, or the two are kept apart.
+-- That is asked here and not of `meet_tag_along_word`, because a suspension or another country is
+-- written down before this runs. One whose time has passed has ended instead: there is nothing left to
+-- call off. A filled one has one request left, the accepted one.
 CREATE FUNCTION private.meet_call_off_tag_along(p_tag_along uuid)
 RETURNS text
 LANGUAGE plpgsql
@@ -1153,6 +1157,12 @@ BEGIN
   END IF;
   UPDATE public.meet_tag_alongs p SET status = 'cancelled', cancelled_at = now(), unseen = false
   WHERE p.id = v_post.id;
+  UPDATE public.meet_tag_along_requests r SET status = 'expired', responded_at = now()
+  WHERE r.tag_along_id = v_post.id AND r.status = 'pending'
+    AND (v_post.moderation <> 'clean'
+         OR EXISTS (SELECT 1 FROM public.meet_profiles a
+                    WHERE a.id = v_post.profile_id AND a.hold_reason IS NOT NULL)
+         OR private.meet_tag_along_apart(r.from_profile_id, v_post.profile_id));
   FOR v_from IN
     UPDATE public.meet_tag_along_requests r
     SET status = 'called_off', responded_at = now(), unseen = true
@@ -1456,8 +1466,9 @@ BEGIN
 END $$;
 
 -- My posts, and the posts I have asked about: what is still to come first, and of that the nearest
--- day. Opening the page marks their news as seen, but waits for nobody: what somebody is changing at
--- this moment stays news until the next time.
+-- day. The order goes by what the page says of a request, as the page does: one that reads "no longer
+-- open" stands behind, whatever the reason. Opening the page marks the news as seen, but waits for
+-- nobody: what somebody is changing at this moment stays news until the next time.
 CREATE FUNCTION public.meet_my_tag_alongs()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1492,7 +1503,9 @@ BEGIN
                      WHERE r.from_profile_id = v_me)
       ORDER BY EXISTS (SELECT 1 FROM public.meet_tag_along_requests r
                        WHERE r.tag_along_id = p.id AND r.from_profile_id = v_me
-                         AND r.status IN ('pending', 'accepted')) AND p.ends_at > now() DESC,
+                         AND r.status IN ('pending', 'accepted')
+                         AND private.meet_tag_along_word(p, r) IN ('waiting', 'accepted'))
+               AND p.ends_at > now() DESC,
                abs(private.meet_tag_along_day(p.starts_at AT TIME ZONE c.timezone)
                    - private.meet_tag_along_day(now() AT TIME ZONE c.timezone)), p.id
       LIMIT 50
