@@ -5,6 +5,41 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2027-01-01 — Claude Code — 1.6.1 is public; three server repairs; two tests that broke on the first days of a month
+
+**Version 1.6.1 (build 40) is public** in Nigeria and Rwanda since 31 December, 12:41 UTC.
+
+**The alert for a new errand says so** (#297, ADR-0078, OD-107): "New errand near you. Open the app to see it.", with no
+name, place or amount. Every other alert keeps the general line. While the app is closed the server's words show, so
+versions from 1.5.0 on have it with the server's update; the app's own copy follows with the next version.
+
+**Ask Suskii knows the day and the time** (#298): every message starts with the customer's local day and time, and a
+planned time carries its offset. Question suite against the real model: safety 18 of 18, the rest 39 of 40
+(`services/ai/README.md`). The function tests read `supabase/migrations` now:
+`deno test --allow-env --allow-read=../migrations`.
+
+**Nobody pays for a provider who may not work any more** (#300). Between "I accept this offer" and "I pay" a provider can
+be suspended, a document can expire, or an approval can be taken back. The payment page still opened then, and the money
+waited half an hour before it went back.
+
+- `get_payment_quote` and `start_payment` answer `ERR_OFFER_NOT_ACTIVE` while the provider who made the offer may not take
+  work (`20261230130000`). Nothing is written, and an errand that is `agreed` can be cancelled at no cost.
+- Money that arrives all the same goes back at once (`20261230130100`): the payment `failed` with `provider_unavailable`,
+  the errand `agreed`, one refund, one notice. `payments-client` answers `failed` then, not "being checked".
+- A message that does not name its charge goes to finance. That case closes by itself when the money is returned, and now
+  also when the errand takes it after all.
+- A tip and a goods top-up still reach a provider whose document has expired. Nothing changed there; it has a test now.
+- `register_device`: an alert address stands on one registration, the last one that named it (`20261230130500`).
+- Still to do in the app and on the website: their own words for `provider_unavailable`. They promise the money only when a
+  refund exists for the payment.
+
+**Two tests broke on the first days of a month.** `137` sets the history of an errand back 50 hours, `170` positions by
+some minutes. On the 1st and 2nd that is last month, and a new database has no partition for it: `pipeline-main` stopped
+on 1 January with "no partition of relation job_events". Both make a default partition first now, as `128` does. **A test
+that sets a row of a monthly table back does the same** (`audit.log`, `job_events`, `location_samples`, `messages`,
+`notifications`, `webhook_events`, `meet_messages`, `meet_safety_events`). Servers were never touched by it: they have last
+month.
+
 ## 2026-12-14 — Claude Code — hand audit of the November–December changes (PR #190)
 
 `docs/audit/AUDIT-2026-12-14.md`. Backend only; no frontend file changed. Three High findings are fixed:
@@ -43,8 +78,8 @@ Faberon test secret key was rotated 2026-12-11.
 
 ## 2026-12-11 — Claude Code — staging moved to Faberon's Flutterwave; end-to-end run, card and Meet
 
-**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (merchant
-100879343, test mode) instead of the old account (100868121). Done on the dashboard, by the owner
+**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (test mode)
+instead of the old account. Done on the dashboard, by the owner
 or with them signed in: Local Cards and Bank Transfer – Nigeria on; "preferred payment methods"
 **disabled** (it overrode `payment_options`, which is why card checkout opened on bank transfer);
 relay IP `35.246.102.218` whitelisted. Test secret key and a new webhook hash set with
@@ -615,7 +650,7 @@ Live backend updated with `20261203130000` (owner ran `update-live-backend-2026-
 
 ## 2026-12-03 (part 55) — Claude Code — Live Meet swipe, match and chat passed (build 31)
 
-On the owner's phone against the live backend: John Sapong (NG, test avatar, DOB 1995-01-01 per owner) and Hubert both onboarded on build 31 (area + location consent now works), both active and visible; John swiped right on Hubert, Hubert swiped right on John, "You matched with John", and Hubert's wave sent in chat. Server: 1 match, 2 likes. Pass (swipe left) was tested on the demo build only, since the live pool has just these two testers. Still to ship: build 32 for the B12 copy, and the 20261203130000 migration on the live backend (`update-live-backend-2026-12-03.ps1`).
+On the owner's phone against the live backend: two test accounts of the owner (NG, test avatar) both onboarded on build 31 (area + location consent now works), both active and visible; John swiped right on Hubert, Hubert swiped right on John, "You matched with John", and Hubert's wave sent in chat. Server: 1 match, 2 likes. Pass (swipe left) was tested on the demo build only, since the live pool has just these two testers. Still to ship: build 32 for the B12 copy, and the 20261203130000 migration on the live backend (`update-live-backend-2026-12-03.ps1`).
 
 ## 2026-12-03 (part 54) — Claude Code — Meet: first activation shows the profile; honest photo copy (#148)
 
@@ -623,11 +658,11 @@ Found on the owner's phone (build 31). B13: a profile that finished onboarding w
 
 ## 2026-12-03 (part 53) — Claude Code — Meet "Your area" records location consent (#146)
 
-Found on the owner's phone (1.5.0 build 30, Meet testers only): onboarding stuck at "Your area". `meet_set_area` raises ERR_CONSENT_REQUIRED without a `location` consent (pgTAP 74 expects the client to call `record_consent('location')` first) and the app never recorded one; the live tester had `meet_terms` and `meet_sensitive_data` only. `MeetProfileRepository.giveLocationConsent` (Supabase: reads the latest `location` consent, records a grant only when needed; mock enforces the server rule) is now called by `updateMeetArea` once the user taps Continue on the disclosure. `check_screen_parity.py` lists it as app-only (OD-39). Needs build 31 on the internal track; then the live swipe and match test (Hubert and John Sapong).
+Found on the owner's phone (1.5.0 build 30, Meet testers only): onboarding stuck at "Your area". `meet_set_area` raises ERR_CONSENT_REQUIRED without a `location` consent (pgTAP 74 expects the client to call `record_consent('location')` first) and the app never recorded one; the live tester had `meet_terms` and `meet_sensitive_data` only. `MeetProfileRepository.giveLocationConsent` (Supabase: reads the latest `location` consent, records a grant only when needed; mock enforces the server rule) is now called by `updateMeetArea` once the user taps Continue on the disclosure. `check_screen_parity.py` lists it as app-only (OD-39). Needs build 31 on the internal track; then the live swipe and match test (two test accounts).
 
 ## 2026-12-03 (part 52) — Claude Code — Live end-to-end results, release and Meet readiness
 
-**1.5.0 (build 30) is live on Google Play production** (2026-12-02, 100%). Website redeployed with #141 to #144. Live tests with the owner's phone (adb) as customer and the website as provider, against the live backend: Nigeria (NGN 2,000) and Rwanda (RWF 3,000, with a counter offer the provider accepted) both ran request, offer, counter, hire, handover PIN, proof photo, completion, direct payment, rating. Test data left on the live backend: requests "Test only: …", "Test only 2: …", "Test only Rwanda: …"; John Sapong moved to RW; `idokojohn24hrs` verified as a test provider with a hand-set `provider_live_location`. Meet: testers only (`meet.v5` `testers_only`, testers Hubert, John Sapong, idokojohn24hrs); swipe and match tested on the demo build only so far. Meet m1 readiness ticked by the owner except `supabase_plan_upgraded`, `backups_running`, `play_listing_meet_copy`. `childsafety@suskiierrand.com` routed (Cloudflare). Play, sent 2026-12-03: location declaration, new IARC questionnaire (users interact, shares location), data safety adds sexual orientation (optional, not shared). Owner to do: Play trader declaration and payments-profile issue; NCSA filing (forms in `C:/Users/HP/suskii-launch/ncsa/`, needs the Rwanda representative).
+**1.5.0 (build 30) is live on Google Play production** (2026-12-02, 100%). Website redeployed with #141 to #144. Live tests with the owner's phone (adb) as customer and the website as provider, against the live backend: Nigeria (NGN 2,000) and Rwanda (RWF 3,000, with a counter offer the provider accepted) both ran request, offer, counter, hire, handover PIN, proof photo, completion, direct payment, rating. Test data left on the live backend: requests "Test only: …", "Test only 2: …", "Test only Rwanda: …"; one test account moved to RW; another verified as a test provider with a hand-set `provider_live_location`. Meet: testers only (`meet.v5` `testers_only`, testers: three test accounts of the owner); swipe and match tested on the demo build only so far. Meet m1 readiness ticked by the owner except `supabase_plan_upgraded`, `backups_running`, `play_listing_meet_copy`. `childsafety@suskiierrand.com` routed (Cloudflare). Play, sent 2026-12-03: location declaration, new IARC questionnaire (users interact, shares location), data safety adds sexual orientation (optional, not shared). Owner to do: Play trader declaration and payments-profile issue; NCSA filing (forms in `C:/Users/HP/suskii-launch/ncsa/`, needs the Rwanda representative).
 
 ## 2026-12-03 (part 51) — Claude Code — ADR-0033: owner accepts counsel risk on OD-37, OD-38, OD-42 (#145)
 
@@ -8176,3 +8211,14 @@ word it differently, and never wave a real key through.**
   belongs to the same deploy as ADR-0068 and OD-106. The text of the email is in `alarms.tf` and changes only when
   `infra-deploy` runs with its own yes: until then the email does not speak of payments that came in twice, though it
   is sent for them.
+
+## 2026-12-31: a call asks for the microphone before it rings anybody (Claude)
+
+- **`CallRoom` has a new step, `openMicrophone()`, and it comes before `call-token`.** The server rings the other person as
+  soon as it is asked, so whatever can keep the caller waiting belongs before that. `setMicrophoneEnabled` sends the
+  waiting microphone the first time; muting works as before.
+- **Whoever adds a step to `startCall` before the call exists gives the room back when it fails** (`_leave`). The room does
+  not know of a microphone that it has not sent yet, so `disconnect()` stops that one itself.
+- **Try it on a real phone before it goes out**: a fresh install, "Don't allow", then allowed in the phone's settings and
+  *Retry*; a call taken by the person who is being rung; sound in both directions. The tests use a stand-in for the room.
+- Meet's last sign-up page says "being checked" only while no photo is through.

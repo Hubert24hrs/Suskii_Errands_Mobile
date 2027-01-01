@@ -428,7 +428,9 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
                 ].join(' · '),
               ),
             ),
-            Text(l10n.meetPhotosReviewNote),
+            // One checked photo is enough for the profile to show at once.
+            if (!p.photos.any((ph) => ph.status == MeetPhotoStatus.approved))
+              Text(l10n.meetPhotosReviewNote),
           ],
         );
     }

@@ -14,10 +14,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// `alert: "job"`. With the app closed or in the background, Android shows
 /// that push itself on the [jobAlertChannelId] channel, and the channel owns
 /// the sound and the vibration. With the app open Android shows nothing, so
-/// [JobAlerts] shows it, on the same channel and with the same generic text:
-/// a lock screen learns that a job arrived, not what or where (SH-17). A call
-/// rings the same way with its own line (ADR-0067). Every other push that
-/// comes while the app is open is said inside it (push_notifications.dart).
+/// [JobAlerts] shows it, on the same channel and with the same words: a lock
+/// screen learns that a new errand or a call (ADR-0067) is there, not who,
+/// what or where (SH-17, ADR-0078). Every other push that comes while the app
+/// is open is said inside it (push_notifications.dart).
 ///
 /// Android only. iOS push is not wired (no APNs key yet), so nothing rings
 /// there.
@@ -50,12 +50,14 @@ const jobAlertSmallIcon = 'ic_stat_suskii';
 /// The push's visible text, exactly as the server sends it (fcm.ts).
 const jobAlertTitle = 'Suskii : Errands & Meet';
 const jobAlertBody = 'You have a new update. Open the app to see it.';
+const newErrandAlertBody = 'New errand near you. Open the app to see it.';
 const callAlertBody = 'Someone is calling you about an errand. Tap to answer.';
 
-/// Somebody is waiting on the line, so a call says that it is one, and not
-/// who or about what.
-String jobAlertText(Map<String, Object?> data) =>
-    data['kind'] == 'call_incoming' ? callAlertBody : jobAlertBody;
+String jobAlertText(Map<String, Object?> data) => switch (data['kind']) {
+  'request_matched' => newErrandAlertBody,
+  'call_incoming' => callAlertBody,
+  _ => jobAlertBody,
+};
 
 /// Whether a push is a job alert. The server decides and the app only reads
 /// the mark, so a kind on its own never rings.

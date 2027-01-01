@@ -7836,6 +7836,7 @@
       "errors": [
         "ERR_ILLEGAL_TRANSITION",
         "ERR_JOB_NOT_FOUND",
+        "ERR_OFFER_NOT_ACTIVE",
         "ERR_PROMO_INVALID",
         "ERR_REQUEST_NOT_FOUND"
       ],
@@ -7847,7 +7848,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261215130000_remove_direct_payment.sql"
+      "defined_in": "20261230130000_pay_only_an_active_provider.sql"
     },
     {
       "name": "get_price_band",
@@ -15719,7 +15720,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260916120600_identity.sql"
+      "defined_in": "20261230130500_one_phone_one_account.sql"
     },
     {
       "name": "register_organization",
@@ -19670,6 +19671,7 @@
         "ERR_ILLEGAL_TRANSITION",
         "ERR_INVALID_ARGUMENT",
         "ERR_JOB_NOT_FOUND",
+        "ERR_OFFER_NOT_ACTIVE",
         "ERR_PROMO_INVALID",
         "ERR_REQUEST_NOT_FOUND"
       ],
@@ -19681,7 +19683,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261208120100_customer_service_charge.sql"
+      "defined_in": "20261230130000_pay_only_an_active_provider.sql"
     },
     {
       "name": "start_verification_session",
