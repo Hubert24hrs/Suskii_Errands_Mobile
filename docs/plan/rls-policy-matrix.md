@@ -85,7 +85,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | Table | anon | User | Participant | Support | Verification | Finance | Dispute | Super admin |
 |---|---|---|---|---|---|---|---|---|
 | `profiles` | — | R:own, **U:own(`display_name`, `language`, `avatar_path`)** | R (public card fields via `get_provider_card()` only) | R:scope | R:scope | R:scope | R:scope | R |
-| `user_devices` | — | R:own, F (`register_device`) | — | R:scope | — | — | — | R |
+| `user_devices` | — | R:own, F (`register_device`; rev. 2026-12-31, `20261230130500`: an alert address belongs to the last registration that names it, so registering takes it off every other row, somebody else's included) | — | R:scope | — | — | — | R |
 | `consents` | — | R:own, F (`record_consent`) — append-only | — | R:scope | R:scope | — | — | R |
 | `blocks` | — | R:own, I:own, delete own (errands blocks; rev. 2026-11-27, a Meet block is made, listed and lifted through `meet_block()`, `meet_blocked_profiles()`, `meet_unblock()` and never read from the table, whose `blocked_id` would be the auth uid behind a Meet profile) | — | R:scope (errands blocks only) | — | — | — | R |
 | `favorites` | — | R:own, I:own, delete own | — | — | — | — | — | R |
@@ -203,7 +203,7 @@ and the host stays on hold until every one is decided.
 | `promo_redemptions` | R:own | — | R:scope | R | — | R |
 | `webhook_events` | — | — | — | R | — | R |
 | `my_balances()`, `available_balance()`, `my_wallet_transactions()` → balances, what is spendable, history with why a withdrawal was refused and the job payouts that failed (rev. 2026-12-22) | own | — | scope | scope | — | yes |
-| price breakdown, customer side: `get_payment_quote(request, promo)` before paying, then the `payments` row's own columns (`job_amount_minor`, `service_charge_minor`, `float_minor`, `discount_minor`), never the commission (rev. 2026-12-07, ADR-0040) | own (the customer) | — | scope | scope | scope | yes |
+| price breakdown, customer side: `get_payment_quote(request, promo)` before paying (rev. 2026-12-31, `20261230130000`: refused, like `start_payment()`, while the provider may not take work, and the customer is not told why), then the `payments` row's own columns (`job_amount_minor`, `service_charge_minor`, `float_minor`, `discount_minor`), never the commission (rev. 2026-12-07, ADR-0040) | own (the customer) | — | scope | scope | scope | yes |
 | price breakdown, provider side: `get_job_earnings(request_ids)` (price, commission, net), never the service charge (rev. 2026-12-07, ADR-0040; Support `scope` 2026-12-08, as the function admits it and as `jobs` already gives Support the same columns) | — | provider or assigned worker only | scope | scope | scope | yes |
 
 **Four-eyes** (spec): `approvals.approved_by <> requested_by` is a table `CHECK`, so it holds even if a function has a bug. Applies to payouts and withdrawals above the country threshold, commission changes, country-pack changes, promo budgets and admin role grants.

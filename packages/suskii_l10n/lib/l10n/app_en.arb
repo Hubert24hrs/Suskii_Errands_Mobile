@@ -23,6 +23,7 @@
   "@customerAlertFailed": {"description": "Shown when a notification about one's own errand was tapped in provider mode and the switch failed. reason is a full sentence.", "placeholders": {"reason": {"type": "String"}}},
   "pushNoticeOpen": "Open",
   "@pushNoticeOpen": {"description": "Button on the short message that says what a notification that came while the app is open is about."},
+  "pushNewErrand": "New errand near you.",
   "pushOfferReceived": "You have a new offer.",
   "pushOfferCountered": "You have a new counter-offer.",
   "pushOfferAccepted": "Your offer was accepted.",

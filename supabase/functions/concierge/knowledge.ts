@@ -569,7 +569,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "Push notifications never say what happened: they show only the app's name and 'You have a new update. Open the app to see it.', and tapping one opens the right screen. While the app is open, a short message inside it says what the update is about instead. They currently reach Android phones only, and a push that cannot be delivered within an hour is dropped, so open the app to catch up.",
+      "Push notifications show the app's name and one short line. A new errand for a provider says 'New errand near you. Open the app to see it.', a call says 'Someone is calling you about an errand. Tap to answer.', and every other one says 'You have a new update. Open the app to see it.' Tapping one opens the right screen. While the app is open, a short message inside it says what the update is about instead. They currently reach Android phones only, and a push that cannot be delivered within an hour is dropped, so open the app to catch up.",
     "w": "everyone",
     "l": false,
   },
@@ -4015,7 +4015,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "support",
     "s":
-      "Suskii's push notifications never show details on your phone: each one is titled 'Suskii : Errands & Meet' and just says 'You have a new update. Open the app to see it.' Open the app to see what changed.",
+      "Suskii's push notifications never show a name, a place, an amount or a message on your phone: each one is titled 'Suskii : Errands & Meet' and has one general line, such as 'New errand near you. Open the app to see it.' or 'You have a new update. Open the app to see it.' Open the app to see what changed.",
     "w": "everyone",
     "l": false,
   },

@@ -286,10 +286,10 @@ Deno.test("a job alert rings on the job_alerts channel, at high priority, with t
       vibrate_timings: ["0s", "0.6s", "0.2s", "0.6s", "0.2s", "0.6s"],
     },
   });
-  // SH-17 holds: the lock screen learns that a job arrived, not what or where.
+  // SH-17 holds: the lock screen learns that an errand arrived, not what or where.
   assertEquals(body.notification, {
     title: "Suskii : Errands & Meet",
-    body: "You have a new update. Open the app to see it.",
+    body: "New errand near you. Open the app to see it.",
   });
   assertEquals(body.data.alert, "job");
   assertEquals(body.data.deep_link, "/provider/requests/b5999999-9999-4999-8999-aaaaaaaaaaaa");
