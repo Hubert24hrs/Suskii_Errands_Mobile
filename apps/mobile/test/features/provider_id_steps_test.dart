@@ -531,6 +531,33 @@ void main() {
     await app.dispose(tester);
   });
 
+  testWidgets('on the sign up path nothing asks for an ID that is on its way', (
+    tester,
+  ) async {
+    final app = await openKyc(tester, idNotStarted, firstRun: true);
+    final skip = find.byKey(const ValueKey<String>('kyc.skip'));
+    await tapOn(tester, kycNext);
+    await fillForm(tester);
+    await reveal(tester, idSend);
+    app.behavior.latency = const Duration(seconds: 10);
+    await tester.tap(idSend);
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(idForm, findsNothing);
+    expect(onTile(l10n.idUploading), findsOneWidget);
+    expect(find.text(l10n.providerDocsIntro), findsNothing);
+    expect(tester.widget<SButton>(skip).label, l10n.actionContinue);
+
+    // It did not get there, so all of it is still to be done.
+    app.behavior.offline = true;
+    await tester.pump(const Duration(seconds: 10));
+    await settle(tester);
+    expect(find.text(l10n.providerDocsIntro), findsOneWidget);
+    expect(tester.widget<SButton>(skip).label, l10n.providerSkipForNow);
+    await app.dispose(tester);
+  });
+
   group('small screens and large text', () {
     for (final (Size size, double scale, ThemeMode theme)
         in <(Size, double, ThemeMode)>[
