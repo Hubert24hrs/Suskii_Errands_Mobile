@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,17 +7,29 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import 'country_follow.dart';
+import 'media_capture.dart';
 import 'meet_providers.dart';
 import 'provider_standing.dart';
 import 'providers.dart';
 import 'push_notifications.dart';
 import 'router.dart';
 
-class SuskiiApp extends ConsumerWidget {
+class SuskiiApp extends ConsumerStatefulWidget {
   const SuskiiApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SuskiiApp> createState() => _SuskiiAppState();
+}
+
+class _SuskiiAppState extends ConsumerState<SuskiiApp> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(discardLostPictures());
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeControllerProvider);
     final locale = ref.watch(localeControllerProvider);
