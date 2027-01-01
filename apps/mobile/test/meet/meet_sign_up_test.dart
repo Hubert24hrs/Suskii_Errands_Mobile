@@ -85,6 +85,7 @@ void main() {
     await tap(tester, next);
     await tap(tester, next);
     expect(find.text(l10n.meetOnboardingFinish), findsOneWidget);
+    expect(find.text(l10n.meetPhotosReviewNote), findsOneWidget);
     await tap(tester, next);
     expect(path(app), AppRoutes.meetDiscover);
     expect(byKey('meet.inReview'), findsOneWidget);
@@ -95,6 +96,30 @@ void main() {
     await tester.pump(const Duration(seconds: 61));
     await settle(tester);
     expect(byKey('meet.inReview'), findsNothing);
+    expect(byKey('meet.deck'), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('the last page calls no photo "being checked" that is through', (
+    tester,
+  ) async {
+    final app = await open(tester, (meet) => meet.profileOf.remove('user-ada'));
+    await tester.enterText(byKey('meet.onboarding.name'), 'Ada');
+    await settle(tester);
+    await tap(tester, next);
+    await photo(tester);
+    final me = app.database.meet.profileOf['user-ada'];
+    setPhotos(app.database.meet.people[me]!, MeetPhotoStatus.approved);
+    await tap(tester, next);
+    await tap(tester, byKey('meet.intent.${MeetIntent.friendship.wire}'));
+    await tap(tester, next);
+    await tap(tester, next);
+    await tap(tester, byKey('meet.area.continue'));
+    await tap(tester, next);
+    await tap(tester, next);
+    expect(find.text(l10n.meetOnboardingFinish), findsOneWidget);
+    expect(find.text(l10n.meetPhotosReviewNote), findsNothing);
+    await tap(tester, next);
     expect(byKey('meet.deck'), findsOneWidget);
     await app.dispose(tester);
   });
