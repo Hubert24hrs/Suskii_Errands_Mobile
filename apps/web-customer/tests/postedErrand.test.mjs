@@ -76,6 +76,7 @@ class Server {
   }
 
   async call(kind, key, run) {
+    assert.ok(this.calls.length < 50, 'it goes round in circles');
     const which = kind in this.wrong ? kind : this.calls.length;
     const wrong = this.wrong[which];
     delete this.wrong[which];
@@ -612,6 +613,7 @@ test('a step that is tried again keeps its key, and a corrected errand has keys 
 
   assert.deepEqual(server.errands.map(({ status }) => status), ['cancelled', 'published']);
   const { read, ...keys } = server.keys;
+  assert.equal(read.length, 3, 'the open errands are read only while one is to be cancelled');
   const used = Object.fromEntries(Object.entries(keys).map(([kind, sent]) => [kind, new Set(sent).size]));
   assert.deepEqual(used, { create: 2, details: 2, publish: 2, cancel: 1 });
   assert.equal(new Set(Object.values(keys).flat()).size, 7);
@@ -711,6 +713,52 @@ test('a corrected errand is known again in the row the server answers with', asy
   await assert.rejects(errand.post(before), { code: 'ERR_NETWORK' });
   await errand.post(input);
   assert.deepEqual(sent.map(([name]) => name), ['create_request', 'create_request', 'publish_request']);
+});
+
+// Which fields it compares for a key is the server's own affair, and may change.
+test('a corrected errand is told from the one before it by every field, also when the server compares none', async () => {
+  const money = (amountMinor) => ({ amountMinor, currency: 'NGN' });
+  const first = {
+    ...parcel,
+    scheduledAt: new Date('2027-01-05T09:00:00Z'),
+    preferredPrice: money(1),
+    itemFloat: money(1),
+    declaredValue: money(1),
+    mediaPaths: ['me/front.jpg'],
+  };
+  const corrections = {
+    categoryId: 'repairs',
+    isCustomCategory: true,
+    description: 'Collect two parcels',
+    pickup: NOTED.input.pickup,
+    destination: REROUTED.input.destination,
+    urgency: 'urgent',
+    scheduledAt: new Date('2027-01-05T10:00:00Z'),
+    preferredPrice: money(2),
+    itemFloat: money(2),
+    declaredValue: money(2),
+    mediaPaths: ['me/front.jpg', 'me/back.jpg'],
+  };
+  for (const [field, value] of Object.entries(corrections)) {
+    const server = new Server();
+    server.once = (key, asked, run) => Server.prototype.once.call(server, key, 'the same for all', run);
+    const errand = new PostedErrand(server);
+    server.wrong = { create: 'unheard' };
+    await assert.rejects(errand.post(first));
+    const input = { ...first, [field]: value };
+    assertOnlyThat({ server, shown: { input }, id: await errand.post(input) }, field);
+  }
+});
+
+// No refusal comes before the key is looked at today. Were there one, the errand it hides would hold the
+// key, and the next one would be sent with that key again and again.
+test('refused before its key was looked at: the corrected errand gets a key of its own', async () => {
+  const { server, errand } = await afterFirst(SHOWN, { create: 'unheard' });
+  const create = server.createRequest;
+  server.createRequest = async () => fail('ERR_FEATURE_UNAVAILABLE');
+  await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_FEATURE_UNAVAILABLE' });
+  server.createRequest = create;
+  assert.equal(await errand.post(REWORDED.input), 'errand-2');
 });
 
 // The browser tests post to a stand-in server. Where it refuses in another way than the real one, the
