@@ -13,6 +13,8 @@ class _FakeRoom implements CallRoom {
     this.failConnect = false,
     this.firstServerRefuses = false,
     this.microphoneError,
+    this.publishError,
+    this.onStep,
   });
 
   int alreadyThere;
@@ -21,6 +23,14 @@ class _FakeRoom implements CallRoom {
   /// The library then says "disconnected" once and goes on to the next server.
   final bool firstServerRefuses;
   final Object? microphoneError;
+  final Object? publishError;
+
+  /// Hears the steps, so that a test can tell which came first.
+  final void Function(String step)? onStep;
+
+  /// Holds the phone's question open until the test answers it.
+  Completer<void>? question;
+  bool microphoneOpened = false;
   String? url;
   String? token;
   bool? microphone;
@@ -31,7 +41,17 @@ class _FakeRoom implements CallRoom {
       StreamController<void>.broadcast();
 
   @override
+  Future<void> openMicrophone() async {
+    onStep?.call('microphone');
+    await question?.future;
+    final error = microphoneError;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
+    microphoneOpened = true;
+  }
+
+  @override
   Future<void> connect(String url, String token) async {
+    onStep?.call('connect');
     if (firstServerRefuses) {
       disconnectedController.add(null);
       await pumpEventQueue();
@@ -43,7 +63,7 @@ class _FakeRoom implements CallRoom {
 
   @override
   Future<void> setMicrophoneEnabled({required bool enabled}) async {
-    final error = microphoneError;
+    final error = publishError;
     if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     microphone = enabled;
   }
@@ -198,7 +218,23 @@ void main() {
     expect(rpcArgs.single['p_failed'], isTrue);
   });
 
-  test('a phone that gives no microphone says so, and hangs up', () async {
+  // The phone's own question can stay open for minutes. The other person rang
+  // meanwhile, and the server had closed the call before anybody could speak.
+  test('nobody is rung before the phone has given its microphone', () async {
+    room = _FakeRoom(onStep: (step) => calls.add(step))
+      ..question = Completer<void>();
+    final a = adapter();
+    final starting = a.startCall(job, idempotencyKey: 'key-call-0000012');
+    await pumpEventQueue();
+    expect(calls, <String>['microphone']);
+
+    room.question!.complete();
+    await starting;
+    expect(calls, <String>['microphone', 'call-token', 'connect']);
+    expect(room.microphone, isTrue);
+  });
+
+  test('a phone that gives no microphone says so, and rings nobody', () async {
     // What flutter_webrtc throws on Android: text, and no exception class.
     room = _FakeRoom(
       microphoneError:
@@ -215,12 +251,39 @@ void main() {
         ),
       ),
     );
-    expect(rpcArgs.single['p_failed'], isTrue);
+    expect(calls, isEmpty);
     expect(room.disconnectedCalled, isTrue);
+
+    // Allowed meanwhile in the phone's settings: Retry is a call like any other.
+    room = _FakeRoom();
+    final a = adapter();
+    final session = await a.startCall(job, idempotencyKey: 'key-call-0000007');
+    expect((await a.events(session.sessionId).first).state, CallState.ringing);
+  });
+
+  test('a server that refuses the call leaves no microphone open', () async {
+    final a = LiveKitCallAdapter(
+      invoke: (name, body) async =>
+          throw const AppError('ERR_CALL_WINDOW_CLOSED'),
+      rpc: (name, args) async {
+        rpcArgs.add(args);
+        return 'ended';
+      },
+      room: () => room,
+    );
+    await expectLater(
+      a.startCall(job, idempotencyKey: 'key-call-0000013'),
+      throwsA(
+        isA<AppError>().having((e) => e.code, 'code', 'ERR_CALL_WINDOW_CLOSED'),
+      ),
+    );
+    expect(room.microphoneOpened, isTrue);
+    expect(room.disconnectedCalled, isTrue);
+    expect(rpcArgs, isEmpty);
   });
 
   test('a weak network is not blamed on the microphone', () async {
-    room = _FakeRoom(microphoneError: TrackPublishException());
+    room = _FakeRoom(publishError: TrackPublishException());
     await expectLater(
       adapter().startCall(job, idempotencyKey: 'key-call-0000008'),
       throwsA(isA<TrackPublishException>()),
