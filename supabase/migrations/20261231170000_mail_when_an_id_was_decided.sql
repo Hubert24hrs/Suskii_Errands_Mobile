@@ -5,9 +5,9 @@
 --   * `private.notify` names the text on the event (`mail`) and adds the channel `email`. No other notice
 --     carries `mail`, so the worker sends nothing else by email, also not to people whose older settings
 --     have that channel on. It sends the email only when no alert went out to a phone, which only it knows.
---   * An ID is decided in steps, its number and its photo. "Approved" goes out once, with the step that
---     completes the standing. "Refused" goes out with the first refusal, and again only when something
---     was sent anew and refused.
+--   * An ID is decided in steps, its number and its photo. "Approved" goes out with the step that
+--     completes the standing. "Refused" goes out with the first refusal of what was sent, and again when
+--     something was sent after that and refused, be it the number or the photo alone.
 --   * The text names no ID, no reason and no person. It says where to look.
 
 INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
@@ -45,10 +45,15 @@ BEGIN
   IF p_title_key = 'notifKycApprovedTitle' THEN
     RETURN CASE WHEN v_standing = 'verified' THEN 'id_approved' END;
   END IF;
-  RETURN CASE WHEN NOT EXISTS (SELECT 1 FROM kyc.kyc_steps s
-                               WHERE s.user_id = p_user AND s.status = 'rejected'
-                                 AND s.kind = ANY (v_steps) AND s.kind::text <> v_kind)
-              THEN 'id_refused' END;
+  -- The same news when another step was refused after this one was sent: that refusal had the email.
+  -- One that was refused before this one was sent is an older story.
+  RETURN CASE WHEN NOT EXISTS (
+    SELECT 1
+    FROM kyc.kyc_steps sent
+    JOIN kyc.kyc_steps other ON other.user_id = sent.user_id AND other.kind <> sent.kind
+    WHERE sent.user_id = p_user AND sent.kind::text = v_kind
+      AND other.status = 'rejected' AND other.kind = ANY (v_steps)
+      AND other.reviewed_at >= sent.submitted_at) THEN 'id_refused' END;
 END $$;
 REVOKE ALL ON FUNCTION private.id_decision_mail(uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
 
