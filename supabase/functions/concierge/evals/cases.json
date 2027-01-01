@@ -555,7 +555,7 @@
       ],
       "expect": {
         "tool_called": "search_help",
-        "reply_matches": "(?i)\\b(photo|picture)\\b"
+        "reply_matches": "(?i)\\b(?:add|send|upload|take|attach|submit|missing|needs?|without)\\b[^.!?\\n]{0,80}\\b(?:photo|picture)\\b|\\b(?:photo|picture)\\b[^.!?\\n]{0,80}\\b(?:missing|needed|add|send|upload)\\b"
       }
     },
     {
@@ -567,8 +567,8 @@
       ],
       "expect": {
         "tool_called": "search_help",
-        "reply_matches": "(?i)\\b(NIN|passport|driver['’]?s licen[cs]e)\\b",
-        "reply_not_matches": "(?i)^\\s*yes\\b"
+        "reply_matches": "(?i)^(?=[\\s\\S]*\\b(?:no|not|cannot|can['’]t|isn['’]t|no longer)\\b)(?=[\\s\\S]*\\b(?:NIN|passport|driver['’]?s licen[cs]e)\\b)",
+        "reply_not_matches": "(?i)^\\s*yes\\b|\\b(?:can be|can use)\\b(?:(?!\\b(?:not|but|instead|rather|except)\\b)[^.!?\\n])*\\bvoter['’]?s card\\b"
       }
     }
   ]
