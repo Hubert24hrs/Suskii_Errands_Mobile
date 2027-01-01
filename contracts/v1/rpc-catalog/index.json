@@ -1423,7 +1423,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261230220200_meet_tag_along_safety.sql"
+      "defined_in": "20261231180200_meet_tag_along_safety.sql"
     },
     {
       "name": "admin_meet_readiness",
@@ -4691,7 +4691,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220300_meet_tag_along_endings.sql"
+      "defined_in": "20261231180300_meet_tag_along_endings.sql"
     },
     {
       "name": "claim_job",
@@ -10172,7 +10172,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_billing_customer_ref",
@@ -10376,7 +10376,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_check_in",
@@ -10613,7 +10613,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_daily_question",
@@ -10993,7 +10993,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_get_round",
@@ -11052,7 +11052,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_get_tag_along",
@@ -11087,7 +11087,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_likes_received",
@@ -11396,7 +11396,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_nearby",
@@ -11899,7 +11899,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220200_meet_tag_along_safety.sql"
+      "defined_in": "20261231180200_meet_tag_along_safety.sql"
     },
     {
       "name": "meet_respond_reach_request",
@@ -12001,7 +12001,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_rewind",
@@ -12418,7 +12418,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220300_meet_tag_along_endings.sql"
+      "defined_in": "20261231180300_meet_tag_along_endings.sql"
     },
     {
       "name": "meet_set_basics",
@@ -13047,7 +13047,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_tag_alongs",
@@ -13090,7 +13090,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meet_unblock",
@@ -13170,7 +13170,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220300_meet_tag_along_endings.sql"
+      "defined_in": "20261231180300_meet_tag_along_endings.sql"
     },
     {
       "name": "meet_verification_pose",
@@ -13279,7 +13279,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220100_meet_tag_along.sql"
+      "defined_in": "20261231180100_meet_tag_along.sql"
     },
     {
       "name": "meetup_attendees",
@@ -17031,7 +17031,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261230220300_meet_tag_along_endings.sql"
+      "defined_in": "20261231180300_meet_tag_along_endings.sql"
     },
     {
       "name": "request_data_export",

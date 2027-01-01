@@ -114,7 +114,7 @@ BEGIN
                             'meet_member_prefs', 'meet_set_member_prefs', 'meet_rewind', 'meet_likes_received', 'meet_boost_status', 'meet_boost', 'meet_profile_visitors', 'meet_discover_tab', 'meet_area_map', 'meet_send_reach_request', 'meet_reach_requests', 'meet_respond_reach_request',
                             -- Explore (20261206170000), tested in 102.
                             'meet_set_basics', 'meet_set_mood', 'meet_explore', 'meet_featured', 'meet_activity_counts',
-                            -- Tag along (20261230220100), tested in 182 to 184.
+                            -- Tag along (20261231180100), tested in 182 to 184.
                             'meet_create_tag_along', 'meet_tag_alongs', 'meet_get_tag_along',
                             'meet_my_tag_alongs', 'meet_ask_tag_along',
                             'meet_withdraw_tag_along_request', 'meet_respond_tag_along_request',

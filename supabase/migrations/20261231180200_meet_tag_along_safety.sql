@@ -3,7 +3,7 @@
 -- A post or a request can be reported by whoever could read it, also after it is over. Something
 -- serious hides a post from everybody at once, except its author, who is not told, and the person who
 -- is already coming; a waiting request is closed. (Where a report holds the author as well, nobody is
--- coming any more: 20261230220300.) A person of the team then decides, in the queue that holds Meet's
+-- coming any more: 20261231180300.) A person of the team then decides, in the queue that holds Meet's
 -- other content. "Asked for or offered money for company" is the reason `asking_for_gifts`.
 
 -- ---------------------------------------------------------------------------

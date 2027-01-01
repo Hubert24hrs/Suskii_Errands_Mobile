@@ -183,7 +183,7 @@ SELECT is(
        'public.meet_respond_reach_request', 'public.my_meet_entitlements',
        -- Explore (20261206170000, ADR-0038).
        'public.meet_set_basics', 'public.meet_set_mood', 'public.meet_explore', 'public.meet_featured', 'public.meet_activity_counts',
-       -- Tag along (20261230220100, ADR-0071); each asks the gate, or answers only about the caller's own.
+       -- Tag along (20261231180100, ADR-0071); each asks the gate, or answers only about the caller's own.
        'public.meet_create_tag_along', 'public.meet_tag_alongs', 'public.meet_get_tag_along',
        'public.meet_my_tag_alongs', 'public.meet_ask_tag_along',
        'public.meet_withdraw_tag_along_request', 'public.meet_respond_tag_along_request',

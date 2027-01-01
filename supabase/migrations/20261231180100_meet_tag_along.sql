@@ -12,7 +12,7 @@
 --           and whoever is reported or held reads about their own posts and requests what they read before.
 --
 -- What ends a Tag along from outside (a block, a suspension, another country, a deleted account) is
--- 20261230220300; reports and what staff see are 20261230220200.
+-- 20261231180300; reports and what staff see are 20261231180200.
 
 -- ---------------------------------------------------------------------------
 -- The switch, the limits and the perk.

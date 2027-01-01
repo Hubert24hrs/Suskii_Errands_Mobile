@@ -1,4 +1,4 @@
--- Tag along (migration 20261230220300, ADR-0071): how one ends when somebody has not said so
+-- Tag along (migration 20261231180300, ADR-0071): how one ends when somebody has not said so
 -- themselves. A suspension, a refusal, a deleted profile or account, another country, the end of a
 -- match, a hold nobody is told of, a start or an end that has passed while a page was open, and the
 -- clean-up weeks later. Each time: whoever was counting on it is told, also at night when it is hours

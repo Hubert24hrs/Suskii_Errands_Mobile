@@ -6,7 +6,7 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
-**MINOR**: Tag along in Meet, switched off (2026-12-30, `20261230220000` to `20261230220300`, ADR-0071). While the
+**MINOR**: Tag along in Meet, switched off (2026-12-30, `20261231180000` to `20261231180300`, ADR-0071). While the
 flag `meet.tag_along` is off nothing of it shows on any screen of an app in use. New to them are only the flag and the
 setting of that name in `get_bootstrap` and the perk `tag_along` in the plans, and they ignore all three. They need to
 know none of it once it is on either: they ignore a feature and a perk they do not name.

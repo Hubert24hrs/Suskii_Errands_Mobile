@@ -1,4 +1,4 @@
--- Tag along (migrations 20261230220100 and 20261230220200, ADR-0071): what may be written, and what
+-- Tag along (migrations 20261231180100 and 20261231180200, ADR-0071): what may be written, and what
 -- happens when somebody says it should not have been. Real sentences in English and Pidgin, those that
 -- are about money for company and those that only sound like it; addresses and phone numbers; what
 -- counts against a writer and how much somebody may try; somebody who writes that they are under 18;
