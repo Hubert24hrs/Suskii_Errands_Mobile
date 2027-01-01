@@ -727,6 +727,21 @@ Deno.test("only what the database asks for is measured, and an older one asks fo
   }
 });
 
+Deno.test("the light of a large photo is not measured, its blur is", async () => {
+  const blur = "UNLIKELY";
+  for (const [size, quality] of [[2 * MB, { ...LIT, blur }], [2 * MB + 1, { blur }], [null, { blur }]] as const) {
+    for (const asked of [BOTH, { light: true, blur: false }]) {
+      const h = measuring(asked);
+      const { waiting } = h.deps;
+      h.deps.waiting = async (kind, id) => ({ ...await waiting(kind, id), bytes: size });
+      assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 1);
+      const { blur: _, ...light } = quality;
+      const expected = asked.blur ? quality : "light" in light ? light : undefined;
+      assertEquals(h.reports[0].quality, expected, `${size} ${JSON.stringify(asked)}`);
+    }
+  }
+});
+
 Deno.test("what cannot be measured is reported as that, and the photo goes on", async () => {
   // A small copy that is no PNG, and a question that breaks where it never should.
   const h = harness([ingest()], inbox(), { blur: () => Promise.reject(new TypeError("connection reset")) });

@@ -435,7 +435,10 @@ export function createMeetMediaWorker(
         const { waiting, stored, bytes, measure } = await deps.waiting(target.kind, target.id);
         if (!waiting) return await drop(event, target, stored);
         const turn = bytes !== null && bytes <= ORDINARY_BYTES ? ordinary : large;
-        return await turn(() => ingest(event, target, measure, deadline, meter));
+        // A large photo needs the run's processor time for itself. The app's own are a tenth of that size,
+        // so what is counted stays about the same without them.
+        const wanted = turn === large && measure ? { ...measure, light: false } : measure;
+        return await turn(() => ingest(event, target, wanted, deadline, meter));
       } catch (error) {
         deps.log("warn", "meet_media.worker.retry", { event_id: event.id, error: loggable(error) });
         await deps.fail(event.id, "ERR_STORAGE_UNAVAILABLE", true);
