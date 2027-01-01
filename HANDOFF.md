@@ -8247,6 +8247,26 @@ What to know when working on the websites:
 - **`npm run dev` from a phone:** the page comes but does not react until the address of the computer stands in
   `allowedDevOrigins`. `README.md` (*The web apps*) has the details. `localhost` and `127.0.0.1` work as before.
 - Not done, on purpose: Turbopack, and a linter (`next lint` is gone, and none of the sites had one).
+## 2026-12-30: Meet selfies on the staff dashboard (Claude)
+
+Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.
+
+- **A selfie for the blue tick is now among what waits for staff** (`20261230200000`, pgTAP 185).
+  `private.staff_queue_items()` has the queue `meet_selfies`, `admin_overview` says how many wait and how many hours the
+  oldest has, and `health?scope=queues` has the check `meet_selfies` with the hours of the other queues. Which ones
+  count: RB-17 section 1.
+- **The dashboard has a card, and the menu shows the number beside the page**, for super admins, verification officers
+  and Meet moderators. A moderator with no other role has no dashboard, so no number either: they start on the page.
+- **The page lists more than the card counts**: a selfie whose owner is suspended or was turned away from Meet is on
+  no card and in no alarm. RB-01's daily look opens the page also when the card shows 0, and the console's
+  `runbooks.test.mjs` holds that step.
+- **A new queue for staff belongs in all of these places**: `staff_queue_items`, `may_work_queue`, the list in
+  `get_queue_alarm`, a column of `admin_overview`, `QUEUES` in `waitingCounts.ts` with its mock and its mapper, and the
+  table in RB-01, which a test compares with the cards. `IN_MENU` in `waitingCounts.ts` puts a number in the menu.
+- **Whoever changes one of these four functions next starts from `20261230200000`**: `staff_queue_items`,
+  `may_work_queue`, `admin_overview` and `get_queue_alarm`.
+- **The database goes before the console.** Until then the card shows a dash and says that the number could not be read.
+- The text of the alarm's email is in `alarms.tf` and changes only with an `infra-deploy`.
 ## 2026-12-31: a call asks for the microphone before it rings anybody (Claude)
 
 - **`CallRoom` has a new step, `openMicrophone()`, and it comes before `call-token`.** The server rings the other person as
