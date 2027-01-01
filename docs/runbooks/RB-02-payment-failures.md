@@ -17,7 +17,7 @@
 | `unpaid` | `agreed` | nothing taken | customer calls `start_payment` |
 | `pending` | `payment_pending` | customer may have been charged, unconfirmed | gateway webhook |
 | `held` | `paid_held` → `assigned` | `held_funds` (posting 1a) | `private.confirm_payment`, webhook only |
-| `failed` | back to `agreed` at once; the customer can start another payment | nothing held | gateway webhook, one of our own checks, or the end of the 30 minutes |
+| `failed` | back to `agreed` at once; the customer can start another payment | nothing held | gateway webhook, one of our own checks, or the end of the 30 minutes; or money for a provider who may not take work (`provider_unavailable`; it goes back by itself) |
 
 **A client cannot confirm its own payment.** `private.confirm_payment` has no grant to any client
 role and `29_payments_test` asserts it. The only doors are `public.gateway_confirm_payment` and
@@ -232,6 +232,11 @@ ten payments individually before declaring it over.
   - Otherwise it is **refunded in full** automatically (refund reason `paid_after_close`, the
     customer notified with `reason_key` `paid_after_close`), the 5% service charge included, which
     is a carve-out awaiting the owner (OPEN-DECISIONS, note under OD-67).
+  - Money that arrives for an **open** payment while the provider may not take work (suspended, not
+    verified any more, or in a suspended business) ends the payment with the first message: `failed`,
+    `failed_reason_key` `provider_unavailable`, the request `agreed`, and the same full refund. Nothing
+    to do, unless finance has a `late_capture` case for it. Before you return money by hand for such a
+    case, look at the payment: if it is `held`, the errand is paid for and nothing goes back.
   - Reconcile also asks about a `failed` payment with no charge seen and no refund, for one day:
     every 15 minutes for the first 2 hours, then hourly (about 30 lookups at most).
   - `gateway_capture_payment` can now answer `refunded` and `already_refunded` as well as `held`,
