@@ -315,9 +315,75 @@ Deno.test("no fact asks a provider for a police clearance", () => {
   expect("do I need a police clearance to become a provider", /does not ask providers for a police clearance/);
   expect("where do I get a police character certificate", /do not need a Police Character Certificate/);
   expect("criminal record certificate from irembo", /do not need a Criminal Record Certificate/);
-  expect("which ID can I use in Rwanda", /national ID card, the passport and the driver's licence/, "provider");
+  // 2027-01-01: the lists of `20261230210500` and `20261230210600`.
+  expect(
+    "which ID can I use in Rwanda",
+    /foreign residents, the refugee ID card, the passport and the driver's licence/,
+    "provider",
+  );
+  expect("which ID can I use to become a provider in Nigeria", /a BVN or a voter's card is not accepted/i, "provider");
+  for (const f of FACTS) assert(!/can be your NIN, BVN|a BVN has exactly/i.test(f.s), f.s);
   expect("what checks must I pass to become a provider", /by default your government ID number and a photo/);
   expect("can I use my driver's licence in Rwanda", /passport and the driver's licence/);
+});
+
+// 2026-12-30 (ADR-0070): a provider sends the ID in one form. Installed apps go on showing one tile for the
+// number and one for the photo, and everybody reads the same facts. So a fact goes by what is on the page,
+// and gives the old word beside the new one.
+Deno.test("the facts about an ID hold in front of the one form and in front of two tiles", () => {
+  const stale = /the face check's result|the automated check|price and their trust level/i;
+  for (const f of FACTS) {
+    assert(!stale.test(f.s), f.s);
+    // A button that newer versions do not have.
+    if (/Submit for review/.test(f.s)) assert(/If your app shows a 'Submit for review' button/.test(f.s), f.s);
+    // Whether the form asks for these is a switch (kyc.id_details), and no fact changes with it.
+    if (/\byour surname\b/.test(f.s)) assert(/\bmay also ask\b.*If your form does not ask/.test(f.s), f.s);
+    // Nobody has promised how long the check takes.
+    if (/Verification Officer/.test(f.s)) assert(!/\b(?:minutes|hours|days)\b/.test(f.s), f.s);
+    // The words that changed: whoever has the older ones has to find the new ones beside them.
+    if (/provider status, in your Profile|On your verification page, Pending/.test(f.s)) {
+      for (const word of ["Pending", "Verified", "Rejected"]) assert(f.s.includes(word), f.s);
+      assert(/older version/i.test(f.s), f.s);
+    }
+  }
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  const send = /^To get verified as a provider, .* one card called 'Your ID'.* 'Government ID' and 'ID document photo'/;
+  expect("how do I send my ID", send);
+  expect("how do I get verified as a provider", send);
+  expect("how do I verify my identity", send, "provider");
+  expect("where do I upload my ID to become a provider", send);
+  expect("I see Government ID and ID document photo", send);
+  const half = /^If you sent only the number of your ID, .* or only the photo, nobody can check it yet/;
+  expect("I sent my ID number and nothing happens", half);
+  expect("I sent my NIN but I am not verified", half);
+  expect("it says your photo is missing", half);
+  const photograph = /for a NIN your National ID card or NIN slip, .* not the document number/;
+  expect("what do I take a photo of for my NIN", photograph);
+  expect("is the document number on the card my NIN", photograph);
+  expect("my passport was issued by another country", /tap Change beside 'Issued by'/);
+  expect("can I still use my BVN", /one you sent before still counts/);
+  expect("why does the ID form ask for my date of birth", /may also ask .* exactly as they are printed/, "provider");
+  expect("what does Pending mean on my verification page", /Pending means that .* somebody will look at it/);
+  for (const q of ["my ID was refused, what do I do now", "my ID was rejected"]) {
+    expect(q, /asks only for what has to be sent again/);
+  }
+  for (const q of ["why was my approval taken back", "I am no longer verified"]) {
+    expect(q, /^If you were verified and no longer are, Suskii may have taken the approval of your ID back/);
+  }
+  const renewed = /has expired and your new one has another number, .* write to Help & support before you send it/;
+  expect("my passport has expired and the new one has another number", renewed);
+  expect("how often can I send my ID", /up to 10 times a day/);
+  const badge = /^The green badge Verified, a shield with a check mark, .* Suskii has checked this provider's ID/;
+  expect("what does Verified beside a provider's name mean", badge);
+  expect("what is the green badge next to the provider", badge);
+  for (const q of ["who sees my ID", "is my ID number safe"]) {
+    expect(q, /^Who sees your ID: only the people at Suskii who check IDs/);
+  }
+  expect("how long does it take to check my ID", /does not promise how long the check takes/);
+  expect("does a machine check my NIN", /A person at Suskii looks at every ID/);
 });
 
 // 2026-12-22, for build 39 of 1.6.0 (the last note at the top of knowledge.ts). Everything on

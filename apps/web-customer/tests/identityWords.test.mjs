@@ -136,3 +136,35 @@ test('every notice about an ID has words, by the keys the server sends', () => {
   });
   for (const other of ['notifPaymentTitle', '', undefined]) assert.equal(noticeWords(en, other), undefined);
 });
+
+test('Ask Suskii names what stands on the page, and the way there', async () => {
+  const { FACTS } = await import('../../../supabase/functions/concierge/knowledge.ts');
+  const fact = (start) => FACTS.find((f) => f.s.startsWith(start))?.s ?? assert.fail(`no fact starts with "${start}"`);
+  const says = (start, keys) => {
+    for (const key of keys) assert.ok(fact(start).includes(appTexts[key]), `"${appTexts[key]}" (${key}): ${fact(start)}`);
+  };
+  const way = 'To get verified as a provider,';
+  // The names of an installed app's two tiles are still here, for a country that asks for one half alone.
+  says(way, ['providerStatusLabel', 'idTitle', 'idSend', 'kycStepGovernmentId', 'kycStepIdDocumentCapture']);
+  assert.ok(fact(way).includes(`${en.provider.nav.verification} under ${en.provider.switchToProvider}`), fact(way));
+  says('If you sent only the number of your ID', ['idPhotoMissing', 'idNumberMissing']);
+  says('If another country issued', ['idIssuedByChange', 'idCountryTitle']);
+  says('Your provider status, in your Profile,', [
+    'providerStatusNotRegistered',
+    'kycStatusNotStarted',
+    'idPhotoMissing',
+    'idNumberMissing',
+    'providerStatusPendingVerification',
+    'providerStatusPendingApproval',
+    'providerStatusApproved',
+    'providerStatusRejected',
+    'verificationExpired',
+    'providerStatusSuspended',
+  ]);
+  says('On your verification page, Pending', ['verificationPending', 'verificationVerified', 'verificationRejected']);
+  says('If your approved ID has expired', ['supportTitle']);
+  says('The green badge Verified', ['verifiedBadge']);
+  // No page has this button any more, so a fact may only say what to do where it is still there.
+  assert.ok(!Object.values(appTexts).includes('Submit for review'));
+  assert.ok(!JSON.stringify(en).includes('Submit for review'));
+});
