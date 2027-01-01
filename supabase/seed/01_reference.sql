@@ -7,9 +7,9 @@ INSERT INTO public.countries
   (code, name, status, currency_code, calling_code, default_language, supported_languages, config)
 VALUES
   -- Every country takes payment in the app through Flutterwave (owner, 2026-12-15;
-  -- 20261215130000).
+  -- 20261215130000). Nigeria takes three kinds of ID (20261230210500).
   ('NG', 'Nigeria',      'live', 'NGN', '234', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"],
+   '{"client": {"accepted_id_types": ["nin", "passport", "drivers_licence"],
                 "payment_mode": "in_app", "payment_methods": ["bank_transfer", "card", "ussd"],
                 "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"}]},
      "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
@@ -67,10 +67,11 @@ VALUES
      "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
                 "payout_providers": ["flutterwave"], "payment_options": "card"}}'),
   -- Rwanda carries its production pack (20261201120000, in the app since 20261215130000: email
-  -- and Google, Flutterwave; a driver's licence since 20261221110000), with the console SMS
+  -- and Google, Flutterwave; five kinds of ID since 20261230210600), with the console SMS
   -- provider.
   ('RW', 'Rwanda',       'beta', 'RWF', '250', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["national_id", "passport", "drivers_licence"],
+   '{"client": {"accepted_id_types": ["national_id", "passport", "drivers_licence",
+                                      "resident_id", "refugee_id"],
                 "payment_mode": "in_app",
                 "sign_in_methods": ["email", "google"],
                 "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"},

@@ -115,8 +115,8 @@
       "sqlstate": "22023",
       "http_status": 400,
       "retryable": false,
-      "description": "A required argument is missing or malformed.",
-      "client_action": "Treat as an app bug: log with the request id; show a generic retry message."
+      "description": "A required argument is missing or malformed. submit_identity and submit_identity_document name the answer in DETAIL: `id_type` (a kind this country does not take), `id_number` (it is not made of letters A to Z and digits once spaces, dashes, dots and slashes are gone, or it does not fit its kind; a number from Rwanda has no set length), `issuing_country` (not the two letters of a country), `photo_path` (no photo sent, and none on file for that kind of ID that waits or is approved), `first_name`, `last_name` (1 to 80 letters, spaces, hyphens and apostrophes) or `date_of_birth` (under 18 or over 100).",
+      "client_action": "Treat as an app bug: log with the request id; show a generic retry message. On the ID form, mark the answer DETAIL names."
     },
     {
       "code": "ERR_INVALID_PAYLOAD",
@@ -192,7 +192,7 @@
       "sqlstate": null,
       "http_status": 429,
       "retryable": true,
-      "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage.",
+      "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day), and an ID sent for verification (submit_identity and submit_identity_document together; 10 a day, `limits.id_submissions_per_day`). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage.",
       "client_action": "Carry on without it: for geocode, let the customer type the address or move the pin. For a database write, tell the person they have done that too often and to try again later; do not retry automatically."
     },
     {
@@ -313,7 +313,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it.",
+      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step), and only the one that was given at the time p_reviewed_at names.",
       "client_action": "Reload the job or record; its state changed."
     },
     {
@@ -368,7 +368,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Wrong input for the KYC step or an illegal step transition.",
+      "description": "Wrong input for the KYC step or an illegal step transition. For an ID: the number on file is approved and another one was sent, or the same one as another kind of ID, with another name or with another birth date, or the number and the photo are both approved already.",
       "client_action": "Reload the KYC profile; the screen is stale."
     },
     {
@@ -467,7 +467,7 @@
       "sqlstate": "P0001",
       "http_status": 401,
       "retryable": true,
-      "description": "A sensitive admin action (approving a withdrawal, resolving a dispute, opening a KYC document, proposing or signing a configuration change) needs a TOTP code entered in the last five minutes. Read from the session's `amr`; `aal2` alone is not enough. Also, when `payouts.require_recent_auth` is true (remote config, off by default): adding a payout account, making one the default and asking for a withdrawal need a sign-in by any method in the last five minutes.",
+      "description": "A sensitive admin action (approving a withdrawal, resolving a dispute, opening a KYC document, taking back the approval of a KYC step, proposing or signing a configuration change) needs a TOTP code entered in the last five minutes. Read from the session's `amr`; `aal2` alone is not enough. Also, when `payouts.require_recent_auth` is true (remote config, off by default): adding a payout account, making one the default and asking for a withdrawal need a sign-in by any method in the last five minutes.",
       "client_action": "Ask for a fresh code (`mfa.challengeAndVerify` on the same session), then retry with the same idempotency key. For the payout actions, have the person sign in again (one-time code or password), then retry with the same idempotency key."
     },
     {
@@ -841,7 +841,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": true,
-      "description": "A storage path was filed as proof but nothing was uploaded to it. The app uploads to the bucket first and files the path second; the server refuses a path with no object behind it, so a proof requirement cannot be met by a string (audit 2026-09-27 Y.5). meet_submit_photo raises it too when the photo or its thumbnail is not in the caller's meet-inbox folder.",
+      "description": "A storage path was filed as proof but nothing was uploaded to it. The app uploads to the bucket first and files the path second; the server refuses a path with no object behind it, so a proof requirement cannot be met by a string (audit 2026-09-27 Y.5). meet_submit_photo raises it too when the photo or its thumbnail is not in the caller's meet-inbox folder, and submit_identity and submit_kyc_step when a file is not in kyc-docs.",
       "client_action": "Upload the file again, then retry the same call with the same idempotency key."
     },
     {
