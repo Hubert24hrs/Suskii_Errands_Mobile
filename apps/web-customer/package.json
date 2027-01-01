@@ -3,23 +3,23 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --port 3100",
-    "build": "next build",
+    "dev": "next dev --webpack --port 3100",
+    "build": "next build --webpack",
     "start": "next start --port 3100",
     "test": "node --experimental-transform-types --no-warnings --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.1",
     "@tanstack/react-query": "^5",
-    "next": "^15.5.29",
-    "react": "^19",
-    "react-dom": "^19"
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/google.maps": "3.66.4",
     "@types/node": "^22",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10",
     "postcss": "^8",
     "tailwindcss": "^3.4",

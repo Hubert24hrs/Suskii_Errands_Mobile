@@ -96,15 +96,20 @@ export class SupabaseRequestRepository {
   /** Between create_request and publish_request: the request must still be a draft (ADR-0050). */
   async setRequestBusinessDetails(input: RequestBusinessDetailsInput, idempotencyKey: string): Promise<void> {
     const optional = (v: string | undefined) => (v && v.trim() !== '' ? v.trim() : undefined);
-    await this.gateway.rpc('set_request_business_details', {
-      p_idempotency_key: idempotencyKey,
-      p_request_id: input.requestId,
-      p_organization_id: input.organizationId,
-      p_po_reference: optional(input.poReference),
-      p_cost_center: optional(input.costCenter),
-      p_onsite_contact_name: optional(input.onsiteContactName),
-      p_onsite_contact_phone: optional(input.onsiteContactPhone)?.replace(/[\s-]/g, ''),
-    });
+    await this.gateway.rpc(
+      'set_request_business_details',
+      {
+        p_idempotency_key: idempotencyKey,
+        p_request_id: input.requestId,
+        p_organization_id: input.organizationId,
+        p_po_reference: optional(input.poReference),
+        p_cost_center: optional(input.costCenter),
+        p_onsite_contact_name: optional(input.onsiteContactName),
+        p_onsite_contact_phone: optional(input.onsiteContactPhone)?.replace(/[\s-]/g, ''),
+      },
+      // It has no default, so a request that is personal again sends its null.
+      { sendNull: ['p_organization_id'] },
+    );
   }
 
   /** The business a request was placed for; null for a personal request (RLS decides who reads it). */

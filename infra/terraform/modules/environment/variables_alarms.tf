@@ -37,7 +37,7 @@ variable "money_alarm_period" {
 }
 
 variable "queue_alarm_period" {
-  description = "How often the queue alarm (health?scope=queues: tickets, ID checks, withdrawals, copies of data and reports waiting for staff) is probed. Its threshold is a day, so 900 s loses nothing."
+  description = "How often the queue alarm (health?scope=queues: tickets, ID checks, Meet selfies, withdrawals, copies of data and reports waiting for staff) is probed. Its threshold is a day, so 900 s loses nothing."
   type        = string
   default     = "900s"
 

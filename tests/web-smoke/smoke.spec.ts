@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
+import { signIn as signInToConsole, SUPER_ADMIN } from './console';
 import { apps } from './playwright.config';
 
 /**
@@ -165,6 +166,12 @@ for (const [app, { port }] of Object.entries(apps)) {
       expect(headers['x-powered-by']).toBeUndefined();
     });
 
+    test('lets a browser keep the picture of its tab', async ({ request }) => {
+      const response = await request.get(`http://127.0.0.1:${port}/icon.png`);
+      expect(response.status()).toBe(200);
+      expect(response.headers()['cache-control']).toContain('max-age=31536000');
+    });
+
     for (const scheme of ['dark', 'light'] as const) {
       test(`paints the ${scheme} token background`, async ({ browser }) => {
         const context = await browser.newContext({ colorScheme: scheme });
@@ -217,6 +224,94 @@ test.describe('retired /pcm locale', () => {
   }
 });
 
+// 2026-12-31 (ADR-0076): Next.js 16 keeps the pages of a tab in its history in another form than 15
+// did, and cannot go back to one of the old form by itself: the address changed and the page stayed.
+// A tab that was open while the sites moved over still has such pages (instrumentation-client.ts).
+test.describe('Back in a tab that was open before Next.js 16', () => {
+  const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
+
+  const go = (page: Page, path: string) =>
+    page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+
+  /** Keeps the page that is open the way version 15 did: the router's list with nothing around it. */
+  async function keepAsBefore(page: Page) {
+    await page.waitForFunction(() => window.history.state?.__PRIVATE_NEXTJS_INTERNALS_TREE);
+    await page.evaluate(() => {
+      const { tree } = window.history.state.__PRIVATE_NEXTJS_INTERNALS_TREE;
+      if (!Array.isArray(tree)) throw new Error('Next.js keeps the pages of a tab in a new form');
+      window.history.replaceState({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: tree }, '');
+    });
+  }
+
+  const cases: Array<[keyof typeof apps, [string, string], [string, string]]> = [
+    ['customer', ['/en/support', 'Help & support'], ['/en/settings', 'Settings']],
+    ['marketing', ['/en/services', 'Services'], ['/en/faq', 'Frequently asked questions']],
+  ];
+
+  for (const [app, [from, first], [to, second]] of cases) {
+    test(`${app}: shows the page before`, async ({ page }) => {
+      const errors = watchErrors(page);
+      const base = `http://127.0.0.1:${apps[app].port}`;
+      await page.goto(`${base}${from}`);
+      await expect(title(page, first)).toBeVisible();
+      await keepAsBefore(page);
+      await go(page, to);
+      await expect(title(page, second)).toBeVisible();
+      await page.goBack();
+      await expect(title(page, first)).toBeVisible();
+      expect(page.url()).toBe(`${base}${from}`);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  // The demo of the console keeps its session in memory, so a page that is loaded again asks for it.
+  test('admin: loads the page before again', async ({ page }) => {
+    await signInToConsole(page, SUPER_ADMIN);
+    await expect(title(page, 'Dashboard')).toBeVisible();
+    await go(page, '/jobs');
+    await expect(title(page, 'Jobs')).toBeVisible();
+    await keepAsBefore(page);
+    await go(page, '/disputes');
+    await expect(title(page, 'Disputes')).toBeVisible();
+    await page.goBack();
+    await expect(title(page, 'Sign in to Suskii Admin')).toBeVisible();
+  });
+});
+
+// 2026-12-31 (ADR-0076): Safari up to 14.0 puts a mark in front of the first text a TextDecoder with
+// `ignoreBOM` reads, and the React of Next.js 16 reads every page with one. The page came, and a moment
+// later it was "Something went wrong". Here the browser does what that Safari does. Only the public
+// site is asked: the other two need a newer Safari in any case (instrumentation-client.ts).
+test('marketing: a page stays readable in a Safari from before 14.1', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { decode } = TextDecoder.prototype;
+    const used = new WeakSet<TextDecoder>();
+    TextDecoder.prototype.decode = function (...given) {
+      const mark = this.ignoreBOM && !used.has(this) ? '\uFEFF' : '';
+      used.add(this);
+      return mark + decode.apply(this, given);
+    };
+  });
+  const errors = watchErrors(page);
+  await page.goto(`http://127.0.0.1:${apps.marketing.port}/en/legal/privacy`, { waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy policy' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// 2026-12-31 (ADR-0076): what a link loads ahead comes in one answer, as with Next.js 15. Left to
+// itself version 16 asks apart for the page and for what stands around it, and all the texts of the
+// site are in both.
+test('customer: a page loaded ahead comes in one piece', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const part = request.headers()['next-router-segment-prefetch'];
+    if (part && part !== '/_tree') asked.push(part);
+  });
+  await page.goto(`http://127.0.0.1:${apps.customer.port}/en`, { waitUntil: 'networkidle' });
+  expect(asked.length).toBeGreaterThan(5);
+  expect(asked.filter((part) => !part.endsWith('/__PAGE__'))).toEqual([]);
+});
+
 test.describe('marketing app-link files', () => {
   const base = `http://127.0.0.1:${apps.marketing.port}`;
 
@@ -245,10 +340,13 @@ test.describe('marketing: referral invitation and the store link', () => {
 
   test('the page shows the code the link carries, and only a real one', async ({ page }) => {
     const errors = watchErrors(page);
-    await page.goto(`${base}/en/referrals?code=k7mnp2qr`);
+    // Idle before the first page is left, too: Playwright looks at every request here, because it
+    // answers the pictures itself (serveImagesAsDeployed). Now and then it does not hear that the
+    // move has cut off a link's request, and then it waits in vain for the second page to be idle.
+    // The second one has hydrated and had its chance to show the text.
+    await page.goto(`${base}/en/referrals?code=k7mnp2qr`, { waitUntil: 'networkidle' });
     await expect(page.getByTestId('referral-invite-code')).toHaveText('K7MNP2QR');
     await expect(page.getByTestId('referral-rewards-note')).toContainText('Referral rewards are not paid');
-    // Network idle, so the page has hydrated and had its chance to show the text.
     await page.goto(`${base}/en/referrals?code=Send+money+here`, { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByTestId('referral-invite')).toHaveCount(0);
@@ -2909,6 +3007,27 @@ test.describe('customer: a payment that did not go through', () => {
     await expect(failed).not.toContainText(/no money left/i);
     expect(errors).toEqual([]);
   });
+
+  // 2027-01-01: the server sends back whole what arrives for a provider who may not work any more,
+  // and takes no new payment for them.
+  test('the provider may not work any more: the money is said to go back', async ({ page }) => {
+    const errors = watchErrors(page);
+    await pay(page, { paymentConfirmDelayMs: 4000 });
+    await expect(page.getByText('Complete within')).toBeVisible();
+    // Read at every use, so it counts for the payment that is open.
+    await page.evaluate(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ providerMayNotWork: true })),
+    );
+    const back = page.getByTestId('pay-goes-back');
+    await expect(back.getByRole('heading')).toHaveText('Your money is on its way back');
+    await expect(back).toContainText('your payment goes back to you in full');
+    await expect(back).toContainText('It goes back the way you paid.');
+    await expect(back.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/en/support');
+    await expect(page.getByTestId('pay-failed')).toHaveCount(0);
+    await expect(page.getByText('You can cancel the errand at no cost and post it again.')).toBeVisible();
+    await expect(page.getByTestId('pay-submit')).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
 });
 
 // C4 (2026-12-22): the server starts a conversation with its first message, so on Supabase an
@@ -3468,6 +3587,43 @@ test.describe('customer: pressed without a connection', () => {
     await page.waitForURL(itsPage);
     await go(page, '/en/requests');
     await expect(page.getByText('Collect a parcel from the post office.')).toHaveCount(1);
+  });
+
+  // 2027-01-01: the answer got lost after the server had written the errand. Corrected and posted
+  // again it was there twice, and a provider could take either.
+  test('a request whose answer got lost is corrected, and posted once', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/requests/new?service=errands_delivery');
+    const what = page.getByLabel('What do you need done?');
+    const pickup = page.getByLabel('Pickup / service location');
+    await what.fill('Collect a parcel from the post office.');
+    await page.getByTestId('map-search').fill('Bourdillon Road');
+    await page.getByTestId('map-search-go').click();
+    await expect(pickup).toHaveValue('3 Bourdillon Road, Ikoyi, Lagos');
+
+    await setBehavior(page, { answersLost: true, latencyMs: 1500 });
+    await page.getByRole('button', { name: 'Publish request' }).click();
+    // What is being posted is what the screen shows: nothing on it can be changed meanwhile.
+    await expect(page.locator('#new-request')).toHaveAttribute('inert');
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText(noConnection);
+    await expect(page.locator('#new-request')).not.toHaveAttribute('inert');
+
+    await setBehavior(page, {});
+    await what.fill('Collect two parcels from the post office.');
+    await pickup.press('Enter');
+    await page.waitForURL(/\/en\/requests\/(?!new)[^/?]+$/);
+    await expect(page.getByText('Collect two parcels from the post office.')).toBeVisible();
+
+    await go(page, '/en/requests');
+    const errands = page.getByRole('main').getByRole('link');
+    const first = errands.filter({ hasText: 'Collect a parcel from the post office.' });
+    const corrected = errands.filter({ hasText: 'Collect two parcels from the post office.' });
+    await expect(first).toHaveCount(1);
+    await expect(first).toContainText('Cancelled');
+    await expect(corrected).toHaveCount(1);
+    await expect(corrected).not.toContainText('Cancelled');
+    expect(errors).toEqual([]);
   });
 });
 
@@ -4052,6 +4208,53 @@ test.describe('customer: Ask Suskii', () => {
       'That time has already passed. Pick a later one.',
     );
     await expect(page).toHaveURL(`${base}/en/concierge`);
+    expect(errors).toEqual([]);
+  });
+
+  // 2027-01-01: every answer brings a new card, and each held an errand of its own.
+  test('a conversation posts one errand, however often its answer got lost', async ({ page }) => {
+    const errors = watchErrors(page);
+    const keza = { currentUserId: 'user-keza' };
+    await page.goto(`${base}/en/concierge`);
+    await setBehavior(page, keza);
+    await page.reload();
+    await ask(page, 'Deliver a parcel for me');
+    await ask(page, 'Kimironko market, by the bus stop');
+    const card = page.getByTestId('concierge-publish-card');
+    const post = card.getByTestId('concierge-publish');
+    await expect(post).toBeEnabled();
+    await setBehavior(page, { ...keza, answersLost: true });
+    await post.click();
+    await expect(card.getByRole('alert')).toHaveText('No connection. Check your network and try again.');
+    await setBehavior(page, keza);
+
+    // Something more is said, and the pin is moved on the card that comes with the answer.
+    await ask(page, 'Is it ready?');
+    await expect(card).toHaveCount(1);
+    await card.getByTestId('map-search').fill('KN 3 Rd');
+    await card.getByTestId('map-search').press('Enter');
+    await expect(card.getByTestId('concierge-pin-address')).toContainText('KN 3 Rd, Kigali');
+    await expect(post).toBeEnabled();
+    await post.click();
+    const itsPage = /\/en\/requests\/(?!new)[^/?]+$/;
+    await page.waitForURL(itsPage);
+
+    // Back in the browser, the card of the next errand can be posted too.
+    await page.goBack();
+    await page.waitForURL('**/en/concierge');
+    await ask(page, 'Buy groceries for me');
+    await ask(page, 'Kimironko market, gate 2');
+    await expect(post).toBeEnabled();
+    await post.click();
+    await page.waitForURL(itsPage);
+
+    await go(page, '/en/requests');
+    await page.waitForURL('**/en/requests');
+    const errands = page.getByRole('main').getByRole('link');
+    const parcel = errands.filter({ hasText: 'Deliver a parcel for me' });
+    await expect(parcel.filter({ hasText: 'Cancelled' })).toHaveCount(1);
+    await expect(parcel.filter({ hasNotText: 'Cancelled' })).toHaveCount(1);
+    await expect(errands.filter({ hasText: 'Buy groceries for me' })).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 

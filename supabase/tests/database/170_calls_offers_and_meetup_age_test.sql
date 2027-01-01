@@ -296,7 +296,9 @@ BEGIN
   RESET ROLE;
   RETURN v;
 END $fn$;
--- The last one is of somebody else at the same business.
+-- The last one is of somebody else at the same business. In the first minutes of a month the older
+-- ones are last month's, which has no partition in a new database.
+CREATE TABLE public.location_samples_backdated PARTITION OF public.location_samples DEFAULT;
 INSERT INTO public.location_samples (request_id, provider_id, pos, recorded_at)
 SELECT pg_temp.id('suit'), s.sender::uuid,
        extensions.ST_SetSRID(extensions.ST_MakePoint(s.lng, s.lat), 4326)::extensions.geography,

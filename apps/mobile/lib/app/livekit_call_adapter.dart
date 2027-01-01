@@ -9,7 +9,13 @@ import 'package:suskii_domain/suskii_domain.dart';
 /// The room a call connects to, behind an interface so the call logic can be
 /// tested without WebRTC. [LiveKitCallRoom] is the real one.
 abstract interface class CallRoom {
+  /// Takes the phone's microphone. The first time the phone asks the person,
+  /// and that can last, so it comes before anybody is rung.
+  Future<void> openMicrophone();
   Future<void> connect(String url, String token);
+
+  /// After [connect]. The first time it sends the sound of the microphone that
+  /// [openMicrophone] took.
   Future<void> setMicrophoneEnabled({required bool enabled});
   Future<void> disconnect();
   int get remoteCount;
@@ -28,6 +34,17 @@ class LiveKitCallRoom implements CallRoom {
   final StreamController<void> _disconnected =
       StreamController<void>.broadcast();
 
+  /// Taken, and not part of the room yet: the room does not know that it has
+  /// to give it back.
+  lk.LocalAudioTrack? _waiting;
+
+  @override
+  Future<void> openMicrophone() async {
+    _waiting = await lk.LocalAudioTrack.create(
+      _room.roomOptions.defaultAudioCaptureOptions,
+    );
+  }
+
   @override
   Future<void> connect(String url, String token) async {
     _listener
@@ -39,12 +56,21 @@ class LiveKitCallRoom implements CallRoom {
 
   @override
   Future<void> setMicrophoneEnabled({required bool enabled}) async {
-    await _room.localParticipant?.setMicrophoneEnabled(enabled);
+    final me = _room.localParticipant;
+    final waiting = _waiting;
+    if (me == null || waiting == null) {
+      await me?.setMicrophoneEnabled(enabled);
+      return;
+    }
+    await me.publishAudioTrack(waiting);
+    _waiting = null;
   }
 
   @override
   Future<void> disconnect() async {
     try {
+      await _waiting?.dispose();
+      _waiting = null;
       // Without a connection the library waits ten seconds for its own goodbye
       // and throws. With one it waits as long for the server's, and the
       // microphone stays open meanwhile.
@@ -74,6 +100,11 @@ class LiveKitCallRoom implements CallRoom {
 /// already ringing them), so who is called, when calls are allowed and one call
 /// per job are all decided by the database. This joins the room it returns
 /// with the microphone on and nothing else. No recording exists anywhere.
+///
+/// The server rings the other person as soon as it is asked. So the microphone
+/// comes first: while the phone still asked for it, the other side rang, and
+/// once a minute had passed this side went on "ringing" for a call that the
+/// server had already closed.
 class LiveKitCallAdapter implements CallAdapter {
   LiveKitCallAdapter({
     required Future<Map<String, dynamic>> Function(String, Map<String, Object?>)
@@ -129,13 +160,28 @@ class LiveKitCallAdapter implements CallAdapter {
     String jobId, {
     required String idempotencyKey,
   }) async {
-    final key = _keyFor(idempotencyKey);
-    final answer = await _invoke('call-token', <String, Object?>{
-      'request_id': jobId,
-      'idempotency_key': key,
-    });
-    final callId = answer['call_id'] as String;
     final room = _newRoom();
+    final String key;
+    final Map<String, dynamic> answer;
+    try {
+      try {
+        await room.openMicrophone();
+      } on Object catch (error) {
+        // Said as "something went wrong", nobody found the way out.
+        if (!_noMicrophone(error)) rethrow;
+        throw const AppError(ErrorCodes.microphoneUnavailable);
+      }
+      key = _keyFor(idempotencyKey);
+      answer = await _invoke('call-token', <String, Object?>{
+        'request_id': jobId,
+        'idempotency_key': key,
+      });
+    } on Object {
+      // There is no call to end yet, only a microphone to give back.
+      await _leave(room);
+      rethrow;
+    }
+    final callId = answer['call_id'] as String;
     final call = _LiveCall(callId, key, room);
     _calls[callId] = call;
 
@@ -163,15 +209,7 @@ class LiveKitCallAdapter implements CallAdapter {
     try {
       await room.connect(answer['url'] as String, answer['token'] as String);
       call.joined = true;
-      try {
-        await room.setMicrophoneEnabled(enabled: true);
-      } on Object catch (error) {
-        // Said as "something went wrong", nobody found the way out. The same
-        // step also publishes the sound, and a weak network is no reason to
-        // send somebody to the phone's settings.
-        if (!_noMicrophone(error)) rethrow;
-        throw const AppError(ErrorCodes.microphoneUnavailable);
-      }
+      await room.setMicrophoneEnabled(enabled: true);
     } on Object {
       await _finish(call, failed: true);
       // The caller's next attempt has to be a call of its own. Whoever was
@@ -229,14 +267,18 @@ class LiveKitCallAdapter implements CallAdapter {
     } on Object {
       // Already ended by the other side or by the ring timeout: nothing to undo.
     }
-    try {
-      await call.room.disconnect();
-    } on Object {
-      // The room is gone either way.
-    }
+    await _leave(call.room);
     call.emit(failed ? CallState.failed : CallState.ended);
     // Not awaited: a single-subscription stream nobody listens to never finishes closing.
     unawaited(call.events.close());
+  }
+
+  Future<void> _leave(CallRoom room) async {
+    try {
+      await room.disconnect();
+    } on Object {
+      // The room is gone either way.
+    }
   }
 }
 

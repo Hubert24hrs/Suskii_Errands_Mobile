@@ -6,7 +6,8 @@
 // PostgREST surfaces as the exception *message* (the Postgres code, e.g.
 // P0001, is in `code`). The wire code is therefore recovered from the
 // message text. `AppError.details` carries PostgREST's `details`, which some
-// codes use for a machine-readable payload.
+// codes use for a machine-readable payload; on ERR_UNKNOWN it is the code the
+// failure came with, such as the database's own (SQLSTATE), when it had one.
 
 import { AppError, ErrorCodes, type ErrorCode } from '@/mocks/errors';
 
@@ -130,5 +131,5 @@ export function mapSupabaseError(error: unknown): AppError {
   }
   if (isStorageRefusal(e)) return new StorageRefusedError();
   if (isLostConnection(error)) return new AppError(ErrorCodes.network);
-  return new AppError(ErrorCodes.unknown);
+  return new AppError(ErrorCodes.unknown, { details: typeof e.code === 'string' ? e.code : undefined });
 }

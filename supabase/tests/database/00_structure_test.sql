@@ -57,6 +57,8 @@ SELECT is(
        'public.admin_service_catalogue',
        -- The country follows the person when they travel (20261203140000).
        'public.change_my_country', 'public.country_at_point',
+       -- The first country, counted with the one the phone is in (20261231110300, ADR-0074).
+       'public.set_first_country',
        -- Ask Suskii usage and cost control (20261103120200).
        -- Settling a turn is the service role's alone (20261218120000).
        'public.my_ai_usage', 'public.admin_ai_usage_summary',
@@ -113,6 +115,10 @@ SELECT is(
        'public.get_shared_trip',
        'public.start_verification_session', 'public.submit_kyc_step',
        'public.submit_identity_document', 'public.submit_police_clearance',
+       -- The number and the photo of an ID in one call (20261230210100, ADR-0070).
+       'public.submit_identity',
+       -- An approval taken back, and what was decided (20261230210300), checking for staff inside.
+       'public.reopen_kyc_step', 'public.kyc_decided_steps',
        'public.get_my_kyc_profile', 'public.kyc_review_queue',
        'public.decide_kyc_step', 'public.request_document_access',
        'public.verification_summary',

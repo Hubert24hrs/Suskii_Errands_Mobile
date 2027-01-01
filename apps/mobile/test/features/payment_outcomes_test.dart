@@ -113,6 +113,56 @@ void main() {
     await app.dispose(tester);
   });
 
+  // 2027-01-01: the server sends money back whole that arrives for a provider
+  // who may not work any more, and takes no new payment for them.
+  testWidgets('money for a provider who may not work is said to go back', (
+    tester,
+  ) async {
+    final app = await start(tester);
+    app.behavior.paymentConfirmDelay = const Duration(minutes: 1);
+    await goTo(tester, app, AppRoutes.customerRequestPayPath('req-6'));
+    await tapOn(
+      tester,
+      find.byWidgetPredicate(
+        (Widget w) => w is SButton && w.label.startsWith(l10n.payNow('')),
+      ),
+    );
+    app.behavior.providerMayNotWork = true;
+    await tester.pump(const Duration(minutes: 1));
+    await settle(tester);
+
+    expect(find.text(l10n.payGoesBackTitle), findsOneWidget);
+    expect(find.text(l10n.payGoesBackBody), findsOneWidget);
+    expect(find.text(l10n.refundTimes), findsOneWidget);
+    expect(find.text(l10n.payProviderGone), findsOneWidget);
+    for (final not in <String>[
+      l10n.payFailedTitle,
+      l10n.payDeclinedReason,
+      l10n.payExpiredTitle,
+      l10n.payExpiredCheckBank,
+    ]) {
+      expect(find.text(not), findsNothing, reason: not);
+    }
+    await app.dispose(tester);
+  });
+
+  testWidgets('a provider who may not work cannot be paid for', (tester) async {
+    final app = await start(tester);
+    app.behavior.providerMayNotWork = true;
+    await goTo(tester, app, AppRoutes.customerRequestPayPath('req-6'));
+
+    expect(find.text(l10n.errOfferNotActive), findsOneWidget);
+    expect(find.text(l10n.payProviderGone), findsOneWidget);
+    expect(find.text(l10n.payGoesBackTitle), findsNothing);
+    final pay = tester.widgetList<SButton>(
+      find.byWidgetPredicate(
+        (Widget w) => w is SButton && w.label.startsWith(l10n.payNow('')),
+      ),
+    );
+    expect(pay.every((SButton b) => b.onPressed == null), isTrue);
+    await app.dispose(tester);
+  });
+
   testWidgets('a goods top-up that ran out of time says so too', (
     tester,
   ) async {

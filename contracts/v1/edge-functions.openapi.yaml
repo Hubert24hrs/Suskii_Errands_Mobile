@@ -773,9 +773,15 @@ paths:
         reports through `gateway_meet_media_ingested` with Google's answer, or why there is none,
         and then deletes the inbox copies. The database decides who sees the photo: one with
         nothing found appears at once where `meet.photos.auto_approve` is on, any other waits for a
-        person. A file it cannot use is reported through `gateway_meet_media_failed` with its reason
-        and not retried; Storage or database trouble is retried, and Google is asked up to four
-        times about a photo it gives no answer about. Not callable by an app.
+        person, and so does every photo sent with `p_ask_person`. A file it cannot use is reported
+        through `gateway_meet_media_failed` with its reason and not retried; Storage or database
+        trouble is retried, and Google is asked up to four times about a photo it gives no answer
+        about. Beside that check it measures what `gateway_meet_media_waiting` asks for under
+        `measure` (ADR-0073): `light`, how much light there was, on the thumbnail when it is a PNG;
+        `blur`, Google's level for how blurred the largest face of a profile photo is, in a request
+        of its own. Both are reported in `p_scan` under `quality` and counted without the photo or
+        the person; what cannot be measured, or not in the time a run has for it, never holds a photo
+        up. Not callable by an app.
       responses:
         '200': { description: Batch processed. }
         '401': { $ref: '#/components/responses/Error' }
@@ -810,9 +816,9 @@ paths:
         checkout, a wrong amount) has not been in the books for `ops.unbooked_payment_alarm_hours`
         (1); the keys of `checks` say which.
         `scope=queues` (`get_queue_alarm`) is 503 while a support ticket, an ID or business check, a
-        withdrawal to approve, a copy of somebody's data to send, or a report has waited for staff
-        longer than `ops.queue_alarm_hours` (24; 0 turns it off). The copies follow
-        `ops.export_alarm_hours` instead where that is set.
+        selfie for the blue tick, a withdrawal to approve, a copy of somebody's data to send, or a
+        report has waited for staff longer than `ops.queue_alarm_hours` (24; 0 turns it off). The
+        copies follow `ops.export_alarm_hours` instead where that is set.
         These four carry counts, hours, sums and percentages only, never a person, a job, a payout,
         a dispute or a ticket, and answer 503 when they cannot run. The deploy smoke test reads the
         default scope, so no alarm ever blocks a deploy.

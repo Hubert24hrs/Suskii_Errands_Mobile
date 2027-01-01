@@ -5,11 +5,18 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
 
-export type NavItem = { href: string; label: string; group: string };
+export type NavItem = {
+  href: string;
+  label: string;
+  group: string;
+  /** How many wait on the page, when that is known and there are any. */
+  waiting?: number;
+};
 
 export function AppShell({
   appName,
   navItems,
+  waitingLabel,
   adminName,
   adminRoleLabel,
   superAdmin = false,
@@ -19,6 +26,8 @@ export function AppShell({
 }: {
   appName: string;
   navItems: NavItem[];
+  /** What a count beside a page says to a screen reader, e.g. "{n} waiting". */
+  waitingLabel: string;
   adminName: string;
   /** The role and its countries, e.g. "Country admin · Nigeria, Rwanda". */
   adminRoleLabel: string;
@@ -67,8 +76,9 @@ export function AppShell({
               <ul className="flex flex-col gap-xs">
                 {items.map((item) => {
                   const active = isActive(item.href);
+                  const count = item.waiting?.toLocaleString('en-GB');
                   return (
-                    <li key={item.href}>
+                    <li key={item.href} className="relative">
                       <Link
                         href={item.href}
                         aria-current={active ? 'page' : undefined}
@@ -80,6 +90,15 @@ export function AppShell({
                       >
                         {item.label}
                       </Link>
+                      {/* Beside the link, not in it: the link keeps the page's name. */}
+                      {count ? (
+                        <span className="pointer-events-none absolute inset-y-0 right-sm flex items-center">
+                          <span className="rounded-pill border border-outline bg-surface-raised px-sm text-label-small text-ink-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary">
+                            <span aria-hidden="true">{count}</span>
+                            <span className="sr-only">{waitingLabel.replace('{n}', count)}</span>
+                          </span>
+                        </span>
+                      ) : null}
                     </li>
                   );
                 })}
