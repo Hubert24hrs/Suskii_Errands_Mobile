@@ -2035,7 +2035,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261222130400_meet_staff_reports.sql"
+      "defined_in": "20261231100300_meet_refused_photo_source.sql"
     },
     {
       "name": "admin_meet_verification_access",
@@ -11233,7 +11233,7 @@
     {
       "name": "meet_post_status",
       "schema": "public",
-      "signature": "public.meet_post_status(text, text, text, text, text, text, text)",
+      "signature": "public.meet_post_status(text, text, text, text, text, text, text, boolean)",
       "arguments": [
         {
           "name": "p_idempotency_key",
@@ -11290,6 +11290,15 @@
             "type": "string"
           },
           "optional": false
+        },
+        {
+          "name": "p_ask_person",
+          "sql_type": "boolean",
+          "schema": {
+            "type": "boolean"
+          },
+          "optional": true,
+          "default": "false"
         }
       ],
       "returns": {
@@ -11301,6 +11310,7 @@
       "errors": [
         "ERR_INVALID_ARGUMENT",
         "ERR_MEET_CARD_REQUIRED",
+        "ERR_MEET_DAILY_LIMIT",
         "ERR_MEET_RESTRICTED",
         "ERR_MEET_STATUS_LIMIT",
         "ERR_MEET_VERIFICATION_REQUIRED",
@@ -11314,7 +11324,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120800_meet_v5_verification.sql"
+      "defined_in": "20261231100100_meet_photo_ask_a_person.sql"
     },
     {
       "name": "meet_profile_visitors",
@@ -12523,7 +12533,7 @@
     {
       "name": "meet_submit_photo",
       "schema": "public",
-      "signature": "public.meet_submit_photo(text, text, text, integer)",
+      "signature": "public.meet_submit_photo(text, text, text, integer, boolean)",
       "arguments": [
         {
           "name": "p_idempotency_key",
@@ -12556,6 +12566,15 @@
             "type": "integer"
           },
           "optional": false
+        },
+        {
+          "name": "p_ask_person",
+          "sql_type": "boolean",
+          "schema": {
+            "type": "boolean"
+          },
+          "optional": true,
+          "default": "false"
         }
       ],
       "returns": {
@@ -12566,6 +12585,7 @@
       },
       "errors": [
         "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_DAILY_LIMIT",
         "ERR_MEET_PHOTO_LIMIT",
         "ERR_MEET_PROFILE_INCOMPLETE",
         "ERR_UPLOAD_NOT_FOUND"
@@ -12578,7 +12598,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120200_meet_v5_identity.sql"
+      "defined_in": "20261231100100_meet_photo_ask_a_person.sql"
     },
     {
       "name": "meet_submit_verification",

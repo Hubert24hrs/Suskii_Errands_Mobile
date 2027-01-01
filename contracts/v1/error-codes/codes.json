@@ -1856,7 +1856,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7. It resets at the caller's local midnight. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
+      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7; asking for a person to look at a photo or a photo status, both together (`p_ask_person`, meet.photos.ask_person_per_day). It resets at the caller's local midnight, asking for a person at midnight UTC. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
       "client_action": "Show the limit and when it resets."
     },
     {
