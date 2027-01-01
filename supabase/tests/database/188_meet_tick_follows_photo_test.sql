@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(149);
+SELECT plan(150);
 
 -- ---------------------------------------------------------------------------
 -- People and helpers.
@@ -1122,6 +1122,13 @@ SELECT cmp_ok((SELECT count(*)::int FROM cards c WHERE c.card IS NOT NULL), '>',
 SELECT pg_temp.under_18_report('yemi');
 SELECT is(split_part(pg_temp.tick('sola'), ' | ', 1) || ' ' || split_part(pg_temp.tick('yemi'), ' | ', 1),
   'tick tick', 'two members with the tick, one of them under an open report');
+SELECT is(
+  (SELECT jsonb_agg(v -> 'compared_photo_ids')
+   FROM jsonb_array_elements(private.meet_collect_personal_data(pg_temp.uid('yemi')) -> 'verifications') v
+   WHERE v ->> 'id' = pg_temp.id('yemi_selfie2')::text),
+  (SELECT jsonb_agg(to_jsonb(v.compared_photo_ids)) FROM public.meet_verifications v
+   WHERE v.id = pg_temp.id('yemi_selfie2') AND cardinality(v.compared_photo_ids) > 0),
+  'the copy of their data names the photos that were compared with the selfie');
 SELECT private.meet_erase_account(pg_temp.uid(n)) FROM unnest(ARRAY['sola', 'yemi']) n;
 SELECT is(
   (SELECT count(*) FROM public.meet_profiles mp

@@ -192,7 +192,7 @@
       "sqlstate": null,
       "http_status": 429,
       "retryable": true,
-      "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day), and an ID sent for verification (submit_identity and submit_identity_document together; 10 a day, `limits.id_submissions_per_day`). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage.",
+      "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day), change_my_country (3 real changes a day, 20261231180300; choosing the country one has, or repeating a call, does not count) and what somebody writes for a Tag along (meet_create_tag_along, and meet_ask_tag_along with a note: `texts_per_day` of the setting `meet.tag_along`, 30 a day together, those whose words were refused included). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage. From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day), and an ID sent for verification (submit_identity and submit_identity_document together; 10 a day, `limits.id_submissions_per_day`).",
       "client_action": "Carry on without it: for geocode, let the customer type the address or move the pin. For a database write, tell the person they have done that too often and to try again later; do not retry automatically."
     },
     {
@@ -786,8 +786,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": true,
-      "description": "The provider feed has nothing to measure distance from: no fresh position and no service area.",
-      "client_action": "Ask for location permission and send a heartbeat, or have the provider pick a service area."
+      "description": "The provider feed has nothing to measure distance from: no fresh position and no service area. meet_create_tag_along: the place is outside the member's own country, or far from every city Suskii knows.",
+      "client_action": "Ask for location permission and send a heartbeat, or have the provider pick a service area. For a Tag along, ask for another place."
     },
     {
       "code": "ERR_JOB_NOT_FOUND",
@@ -995,7 +995,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The text names something the platform does not carry (`prohibited_items`, action `block`). Deterministic and explainable: `details` carries the rule key that fired. Only requests and Meet profile text (first name, bio, prompt answers, which pass the errands screen after the Meet one) are refused; errands chat and reviews are held for review instead (OD-21 fail-open).",
+      "description": "The text names something the platform does not carry (`prohibited_items`, action `block`). Deterministic and explainable: `details` carries the rule key that fired. Only requests and Meet profile text (first name, bio, prompt answers, which pass the errands screen after the Meet one) are refused; errands chat and reviews are held for review instead (OD-21 fail-open). What is written for a Tag along is answered as `{status: 'blocked', reason: 'not_allowed'}` instead.",
       "client_action": "Name the rule from `details` and let them edit the text. Never retry the same text; a retry produces the same refusal."
     },
     {
@@ -1845,7 +1845,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them). From M1-PR5 a `likes` (or `all`) restriction holds back meet_swipe likes and super interest and meet_send_signal winks and pokes; a pass is never held back. From M1-PR6 a `messages` (or `all`) restriction refuses meet_send_message, and a `new_conversations` one refuses a first message in a conversation; the restriction is checked before the contact filter runs, so the refusal records nothing. From M1-PR7 a `messages` restriction also refuses meet_start_game and a free-text meet_answer_game (a choice answer is a curated label and is not held back), again before anything is screened or written. The third contact-filter strike itself is answered as `{status: 'blocked', restricted_until}`, never raised.",
+      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them). From M1-PR5 a `likes` (or `all`) restriction holds back meet_swipe likes and super interest and meet_send_signal winks and pokes; a pass is never held back. From M1-PR6 a `messages` (or `all`) restriction refuses meet_send_message, and a `new_conversations` one refuses a first message in a conversation; the restriction is checked before the contact filter runs, so the refusal records nothing. From M1-PR7 a `messages` restriction also refuses meet_start_game and a free-text meet_answer_game (a choice answer is a curated label and is not held back), again before anything is screened or written. The third contact-filter strike itself is answered as `{status: 'blocked', restricted_until}`, never raised. meet_create_tag_along and meet_ask_tag_along are refused under a `reach`, `new_conversations` or `all` restriction.",
       "client_action": "Disable the action and show when it reopens (meet_get_state restrictions)."
     },
     {
@@ -1856,7 +1856,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": true,
-      "description": "Too many of one action in a short window: messages per minute (meet.limits.messages_per_minute, from M1-PR6; a message the filter blocks counts too), reports per day, or moving the Meet area more often than every 6 hours once the profile has been live (before that a wrong area is corrected at once).",
+      "description": "Too many of one action in a short window: messages per minute (meet.limits.messages_per_minute, from M1-PR6; a message the filter blocks counts too), reports per day, or moving the Meet area more often than every 6 hours once the profile has been live (before that a wrong area is corrected at once). The 6 hours go on through a change of country (20261231180300).",
       "client_action": "Ask the person to wait and try again later."
     },
     {
@@ -1867,7 +1867,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7; asking for a person to look at a photo or a photo status, both together (`p_ask_person`, meet.photos.ask_person_per_day). It resets at the caller's local midnight, asking for a person at midnight UTC. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
+      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7. It resets at the caller's local midnight. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting. Message requests and Tag along count the last 24 hours instead: meet_create_tag_along the posts (`per_day` of the setting `meet.tag_along`, those called off included) and meet_ask_tag_along the requests (`asks_per_day`). A second ask for the same Tag along gives the answer of the first and does not count. Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7; asking for a person to look at a photo or a photo status, both together (`p_ask_person`, meet.photos.ask_person_per_day). It resets at the caller's local midnight, asking for a person at midnight UTC.",
       "client_action": "Show the limit and when it resets."
     },
     {
@@ -1889,8 +1889,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The action needs an active Meet profile (a clean first name and bio, at least one approved photo, an area): browsing, and turning discovery on. An edit that needs a profile to exist (a photo, a prompt, the area, pause, privacy) raises it when there is none yet. Raised by private.meet_require_access where the function needs an active profile, so not always in the per-RPC lists.",
-      "client_action": "Send the person to finish their profile; while the first photo is in review show today's question."
+      "description": "The action needs an active Meet profile (a clean first name and bio, at least one approved photo, an area): browsing, and turning discovery on. An edit that needs a profile to exist (a photo, a prompt, the area, pause, privacy) raises it when there is none yet. Raised by private.meet_require_access where the function needs an active profile, so not always in the per-RPC lists. Tag along raises it with the detail `paused` while the caller's own profile is paused.",
+      "client_action": "Send the person to finish their profile; while the first photo is in review show today's question. With the detail `paused`, offer to end the pause."
     },
     {
       "code": "ERR_MEET_PHOTO_LIMIT",
@@ -1922,7 +1922,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Profile text (first name, bio, prompt, status, game answer) contains a phone number, email, link or social handle. Nothing is written. A chat refusal is a returned status instead, never this error. Table triggers on meet_profiles and meet_prompts (every write path); statuses and game answers from M1-PR7. Since M1-PR4 the full filter (design §8.2): normalisation, number words in English, Pidgin, Yoruba, Igbo and Hausa, emails written or spelled, links, and a handle next to a platform word or contact phrase.",
+      "description": "Profile text (first name, bio, prompt, status, game answer) contains a phone number, email, link or social handle. Nothing is written. A chat refusal is a returned status instead, never this error. Table triggers on meet_profiles and meet_prompts (every write path); statuses and game answers from M1-PR7. Since M1-PR4 the full filter (design §8.2): normalisation, number words in English, Pidgin, Yoruba, Igbo and Hausa, emails written or spelled, links, and a handle next to a platform word or contact phrase. What is written for a Tag along, or in a request for one, is answered as `{status: 'blocked', reason: 'contact'}` instead; the numbers of an address pass in the name of a place.",
       "client_action": "Keep the text and show the category message; never highlight the matched words."
     },
     {
@@ -1933,7 +1933,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Profile text asks for money or gifts, offers paid company, or is a scam term (the solicitation, scam and sexual categories of meet_text_rules, all [A] until counsel signs them, OD-24 and OD-50). Nothing is written. A chat refusal is a returned status instead.",
+      "description": "Profile text asks for money or gifts, offers paid company, or is a scam term (the solicitation, scam and sexual categories of meet_text_rules, all [A] until counsel signs them, OD-24 and OD-50). Nothing is written. A chat refusal is a returned status instead. What is written for a Tag along, or in a request for one, is answered as `{status: 'blocked', reason: 'solicitation'}` (or `scam`, or `sexual`) instead. There it is also refused when it offers or asks for money, gifts or an allowance for company, or talks about money in a way that need not be harmless; what a ticket or anything else at the place costs, that everybody pays for themselves and that nobody is paid all pass.",
       "client_action": "Keep the text and show the category message."
     },
     {
@@ -1999,7 +1999,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The action needs a photo-verified profile: a photo status (meet_post_status with kind 'photo', D13; meet.status.photo_requires_verified can add the requirement and never remove it). Verification is meet_verification_pose and meet_submit_verification (M1-PR9).",
+      "description": "The action needs a photo-verified profile: everything about somebody else's Tag along, which asks for this before the plan, or a photo status (meet_post_status with kind 'photo', D13; meet.status.photo_requires_verified can add the requirement and never remove it). Verification is meet_verification_pose and meet_submit_verification (M1-PR9).",
       "client_action": "Offer photo verification."
     },
     {
@@ -2087,7 +2087,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The caller's tiers do not carry the perk this action needs (ADR-0036; perks are asked through `meet.tiers`). The exception DETAIL names the perk, e.g. `rewind`, `see_likes`, `weekly_boost`, `profile_visitors`, `extra_tabs`, `full_map`, `direct_requests`, `chat_themes`.",
+      "description": "The caller's tiers do not carry the perk this action needs (ADR-0036; perks are asked through `meet.tiers`). The exception DETAIL names the perk, e.g. `rewind`, `see_likes`, `weekly_boost`, `profile_visitors`, `extra_tabs`, `full_map`, `direct_requests`, `chat_themes`, `tag_along` (in every plan).",
       "client_action": "Open the paywall on the tier that carries the perk."
     },
     {
@@ -2122,6 +2122,50 @@
       "retryable": false,
       "description": "meet_respond_reach_request: no pending, unexpired request with that id addressed to the caller from somebody they may still see. Indistinguishable on purpose.",
       "client_action": "Refresh the requests inbox."
+    },
+    {
+      "code": "ERR_MEET_TAG_ALONG_NOT_FOUND",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "No Tag along with that id, or no request for one, belongs to the caller or can be shown to them: missing, deleted, begun, taken, hidden, in another country, blocked either way, or somebody else's. Indistinguishable on purpose. meet_get_tag_along, and meet_cancel_tag_along, meet_respond_tag_along_request and meet_withdraw_tag_along_request for one that is not the caller's. The link in a notice can lead here after somebody deleted their profile.",
+      "client_action": "Say that it is no longer there and go back to the list."
+    },
+    {
+      "code": "ERR_MEET_TAG_ALONG_CLOSED",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "meet_ask_tag_along: this Tag along cannot be asked about, because it has begun, somebody else is coming, it was called off, its author does not take part at the moment, it is not shown to the caller, or there is none with that id; one answer for all of it. A yes that comes too late is not this error: meet_respond_tag_along_request answers it with the status `closed`, and the request is over.",
+      "client_action": "Say that it is not open any more and read the list again."
+    },
+    {
+      "code": "ERR_MEET_TAG_ALONG_LIMIT",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "The caller already has `max_open` open Tag alongs that have not begun (setting `meet.tag_along`). Only a new one is refused: one that is open again because the accepted person left stays open, so there can be more of them for a while. The number for a day is ERR_MEET_DAILY_LIMIT.",
+      "client_action": "Explain the limit; suggest calling one off first."
+    },
+    {
+      "code": "ERR_MEET_TAG_ALONG_TIME_INVALID",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "The times of a new Tag along do not fit the setting `meet.tag_along`. `details` says which way: `starts_too_soon` (`min_lead_minutes`), `starts_too_late` (`max_ahead_days`), `stay_too_short` (under 30 minutes) or `stay_too_long` (`max_stay_hours`).",
+      "client_action": "Point at the start or the length of the stay, and say what fits."
     }
   ]
 }

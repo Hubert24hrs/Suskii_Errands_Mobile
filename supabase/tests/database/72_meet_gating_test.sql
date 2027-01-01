@@ -114,6 +114,11 @@ BEGIN
                             'meet_member_prefs', 'meet_set_member_prefs', 'meet_rewind', 'meet_likes_received', 'meet_boost_status', 'meet_boost', 'meet_profile_visitors', 'meet_discover_tab', 'meet_area_map', 'meet_send_reach_request', 'meet_reach_requests', 'meet_respond_reach_request',
                             -- Explore (20261206170000), tested in 102.
                             'meet_set_basics', 'meet_set_mood', 'meet_explore', 'meet_featured', 'meet_activity_counts',
+                            -- Tag along (20261231180100), tested in 182 to 184.
+                            'meet_create_tag_along', 'meet_tag_alongs', 'meet_get_tag_along',
+                            'meet_my_tag_alongs', 'meet_ask_tag_along',
+                            'meet_withdraw_tag_along_request', 'meet_respond_tag_along_request',
+                            'meet_cancel_tag_along', 'meet_tag_along_count',
                             -- ADR-0035 (20261206120000), tested in 99_meet_vip_revenuecat.
                             'meet_billing_customer_ref')
     ORDER BY 1
@@ -148,14 +153,14 @@ CREATE TEMP TABLE scratch (name text PRIMARY KEY, value jsonb);
 GRANT ALL ON outcomes, proposal, scratch TO authenticated;
 
 -- ---------------------------------------------------------------------------
--- The seed: seven flags, all off; the remote config; the checklist.
+-- The seed: eight flags, all off; the remote config; the checklist.
 -- ---------------------------------------------------------------------------
 SELECT is(
   (SELECT array_agg(key ORDER BY key) FROM public.feature_flags
    WHERE key LIKE 'meet.%' AND country_code IS NULL),
   ARRAY['meet.chat', 'meet.discovery', 'meet.games', 'meet.nearby', 'meet.photo_verification',
-        'meet.statuses', 'meet.v5'],
-  'the seven M1 flags exist as global rows');
+        'meet.statuses', 'meet.tag_along', 'meet.v5'],
+  'the seven M1 flags and Tag along''s (ADR-0071) exist as global rows');
 SELECT is((SELECT count(*)::int FROM public.feature_flags WHERE key LIKE 'meet.%' AND enabled),
   0, 'and every one is off');
 SELECT ok((SELECT payload ->> 'testers_only' = 'true' AND rollout_pct = 0
@@ -163,10 +168,10 @@ SELECT ok((SELECT payload ->> 'testers_only' = 'true' AND rollout_pct = 0
   'meet.v5 starts testers-only at a 0% rollout, so leaving testers takes a deliberate percentage');
 SELECT is((SELECT count(*)::int FROM public.feature_flags
            WHERE key LIKE 'meet.%' AND NOT client_visible), 0,
-  'all seven are client-visible (design 3.3)');
+  'all eight are client-visible (design 3.3)');
 SELECT is((SELECT count(*)::int FROM public.remote_config
-           WHERE key LIKE 'meet.%' AND country_code IS NULL), 52,
-  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031, ADR-0035''s sandbox switch, the tier catalogue, the six perk settings, the renewal grace, Explore''s three, ADR-0047''s paid boosts, ADR-0065''s photo limits and ADR-0073''s two');
+           WHERE key LIKE 'meet.%' AND country_code IS NULL), 53,
+  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031, ADR-0035''s sandbox switch, the tier catalogue, the six perk settings, the renewal grace, Explore''s three, ADR-0047''s paid boosts, ADR-0065''s photo limits, ADR-0073''s two and Tag along''s limits');
 SELECT set_eq(
   $$SELECT key FROM public.remote_config WHERE key LIKE 'meet.%' AND NOT client_visible$$,
   ARRAY['meet.require_device_integrity', 'meet.limits.new_conversations_per_day',
@@ -231,7 +236,10 @@ SELECT set_eq(
     'admin_meet_set_tester',
     'meet_billing_customer_ref',
     'meet_member_prefs', 'meet_set_member_prefs', 'meet_rewind', 'meet_likes_received', 'meet_boost_status', 'meet_boost', 'meet_profile_visitors', 'meet_discover_tab', 'meet_area_map', 'meet_send_reach_request', 'meet_reach_requests', 'meet_respond_reach_request',
-    'meet_set_basics', 'meet_set_mood', 'meet_explore', 'meet_featured', 'meet_activity_counts'],
+    'meet_set_basics', 'meet_set_mood', 'meet_explore', 'meet_featured', 'meet_activity_counts',
+    'meet_create_tag_along', 'meet_tag_alongs', 'meet_get_tag_along', 'meet_my_tag_alongs',
+    'meet_ask_tag_along', 'meet_withdraw_tag_along_request', 'meet_respond_tag_along_request',
+    'meet_cancel_tag_along', 'meet_tag_along_count'],
   'every M1 client and admin RPC in design 4.2 and 4.3 exists, and no other');
 SELECT is(
   (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')

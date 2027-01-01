@@ -16,6 +16,7 @@ which. Files marked M2 describe the Cowrie economy (ADR-0027, ADR-0028), which s
 | [`blue-tick.json`](blue-tick.json) | The tick, and the main photo that takes it away | `compared` says which photos the selfie was compared with; the server decides the tick, the app only warns before the change (ADR-0072) |
 | [`negative-balance.json`](negative-balance.json) | M2. A refund clawed back below zero | Spends are refused but buying is allowed, and bonus Cowries cannot be spent meanwhile |
 | [`pending-purchase.json`](pending-purchase.json) | M2. A slow payment Play reports as PENDING | Nothing is credited until PURCHASED; prices come only from Play's own strings |
+| [`tag-along.json`](tag-along.json) | A Tag along as each reader gets it: somebody looking for company, their author, the person who asked, the one who was accepted; what posting, asking and answering answer, also when the words may not stand; how a list goes on; the number for somebody who does not take part yet; and the refusals | One shape for every reader, with `null` for what is not theirs to know. The place and the hours are the author's and the accepted companion's alone |
 | [`contact_filter_cases.json`](contact_filter_cases.json) | 406 test vectors and 13 multi-message sequences for `private.meet_screen_text` | pgTAP 75, the Dart mock and the TypeScript mock all load this file by path, which is why its name is the design's and not kebab-case |
 
 ## Rules these obey
