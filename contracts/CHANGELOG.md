@@ -75,6 +75,36 @@ it. The console that sends no photo ids goes on working.
   is sent only to somebody who can try again.
 - **A selfie nobody answers** ends as `expired` after `meet.retention.verification_undecided_days` (30) and its picture
   is erased; one whose picture is not there after a day. It counts as no try.
+**MINOR**: a provider's ID in one form, and an approval that can be taken back (2026-12-30, `20261230210000` to
+`20261230210600`, ADR-0070). No argument and no shape of an older function changes, apart from one more column and more
+keys, and the released apps go on sending the number and the photo by themselves.
+- **`submit_identity`** is new: the kind, the number and the photo of an ID in one call, both or neither. `p_photo_path` is
+  `<user id>/<file>` in `kyc-docs`, uploaded before the call. Leave it out to send a refused number again: the photo that
+  waits or is approved stays. `p_issuing_country` (two letters) counts for a passport and a driver's licence and is
+  ignored for every other kind. `p_first_name`, `p_last_name` and `p_date_of_birth` are wanted while the flag
+  `kyc.id_details` is on; while it is off they are not kept. It answers `document_id`, `id_type`, `issuing_country`,
+  `number_status` and `photo_status`.
+- **A refused form names the answer.** `ERR_INVALID_ARGUMENT` has `id_type`, `id_number`, `issuing_country`, `first_name`,
+  `last_name`, `date_of_birth` or `photo_path` as its detail. `ERR_KYC_STEP_INVALID` says that staff have approved this ID,
+  or its number, meanwhile. After ten accepted forms in a day both functions answer `ERR_RATE_LIMITED`.
+- **`submit_identity_document`** names the answer in the same way and counts towards the ten. What a number is changes for
+  both: the letters A to Z and digits once spaces, dashes, dots and slashes are gone, 11 digits for a Nigerian NIN, no set
+  length for a number from Rwanda, 4 to 40 characters for every other one.
+- **`get_my_kyc_profile`** has `id_type` at its end: the kind of ID that is on file, on the row `government_id` alone and
+  null where there is none. A refused number goes off file, and its kind with it.
+- **The country pack** (`country_pack.client` in `get_bootstrap`). `accepted_id_types` is `nin`, `passport`,
+  `drivers_licence` in Nigeria and `national_id`, `passport`, `drivers_licence`, `resident_id`, `refugee_id` in Rwanda. A BVN
+  or a voter's card is refused now; what is on file under them stays. `id_type_details` is a new, optional key with words
+  for a kind, which no pack has yet: [`v1/README.md`](v1/README.md#the-kinds-of-id-in-a-country-pack).
+- **For the staff console.** `reopen_kyc_step` takes an approval back and answers `rejected`. `p_reviewed_at` is required and
+  names the approval: send the text the server wrote, because a date object cuts its microseconds and then no approval
+  matches. `ERR_ILLEGAL_TRANSITION` means that this approval does not stand any more. `kyc_decided_steps` lists the
+  decisions of 90 days; for the next page `p_before` is the last row's `reviewed_at`, as the text it came as.
+  `get_kyc_step_payload` answers for the photo's step too, and for both steps of an ID with `issuing_country_given`,
+  `number_on_another_account`, `first_name`, `last_name`, `date_of_birth`, `number` and `photo` beside the keys it had. An
+  account without a country is open only to staff who work for all of them.
+- Somebody whose approval is taken back gets the notice of a refusal, `notifKycRejectedTitle` with the link `/verify`, and
+  their standing is worked out again: no new work, as after a document that ran out.
 **MINOR**: Meet selfies among what waits for staff (2026-12-30, `20261230200000`). The staff console and the
 monitoring read this, no app does.
 - `admin_overview` has two more columns, at its end: `meet_selfies_waiting` (integer) and

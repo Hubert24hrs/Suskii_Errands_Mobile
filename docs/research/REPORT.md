@@ -185,6 +185,7 @@ Risks:
 - Smile ID primary behind `IdentityVerificationProvider`, with Youverify or Dojah as a server-side NIN/BVN fallback for Nigeria.
 - Store only job IDs, result codes and reference IDs; keep biometric templates vendor-side (spec).
 - Contract must include DPA terms, sub-processor list, data location, retention/deletion SLAs, PAD letters and Smile Secure scope.
+- **2026-12-30, which cards people have and what their numbers look like**: `kyc.id_kinds_note` in the [country notes](country-packs/README.md), with sources and dates; what has to be done before a country opens is in RB-08, *The ID form in a new country*; Rwanda's new digital ID of 2027 is R-39 in the [risk register](risk-register.md). Until a vendor is contracted a person checks every ID (ADR-0070).
 
 ---
 

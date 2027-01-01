@@ -66,6 +66,21 @@ fails on any difference, which is rule 3.
     `geoPointFromWire` does in each client; a reader that expects only GeoJSON sees no point at
     all (audit 2026-12-19b, A.17).
 
+## The kinds of ID in a country pack
+
+`get_bootstrap` hands out a country's `config.client` as `country_pack.client`. Two of its keys are about the ID a
+provider sends with `submit_identity` (ADR-0070):
+
+| Key | What it says |
+|---|---|
+| `accepted_id_types` | The kinds somebody there may send, in the order a form shows them. Any other is refused: `ERR_INVALID_ARGUMENT` with the detail `id_type` |
+| `id_type_details` | Optional; no pack has it yet. An object by kind, and every part of an entry is optional too: `label`, `number_label`, `number_hint`, `keyboard` (`digits` or `text`), `photo` (`required` or `none`) and `photo_hint` (what to photograph). The texts are English. A client shows them in place of its own words, as text and never as HTML |
+
+A client leaves out a kind that it has no words for, unless the pack gives it at least `label` and `number_label`. What
+it cannot read in an entry it ignores, because this comes with the answer every page starts on. `"photo": "none"` takes
+the picture out of the form, and then no `p_photo_path` is sent. **The server does not take that yet** (detail
+`photo_path`), so no pack may say it before a migration does.
+
 ## Reading an entry
 
 ```jsonc
