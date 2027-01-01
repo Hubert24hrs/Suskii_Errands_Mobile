@@ -170,8 +170,8 @@ DECLARE
   c_ten   constant text := '(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|few|couple of)';
   c_kind  constant text := '(pretty|fine|beautiful|nice|good|right|sweet|cute|single|hot|sexy|young|classy|lovely|decent|correct|lucky|serious|mature|chubby|slim|tall|neat|clean|willing|interested)';
   -- The words of this subject, and what stands for a letter in them.
-  c_words constant text[] := '{sponsoring,sponsored,sponsors,sponsor,payment,paying,pays,paid,pay,money,cash,dash,tips,tip,rates,rate,price,charge,gifts,gift,spoil,settle,naira}';
-  c_looks constant jsonb := '{"a": "[a4@*#]", "e": "[e3*#]", "i": "[i1!*#]", "o": "[o0*#]", "s": "[s5$]"}';
+  c_words constant text[] := '{sponsoring,sponsored,sponsors,sponsor,payment,paying,pays,paid,pay,money,cash,dash,tips,tip,rates,rate,price,charge,gifts,gift,spoil,settle,naira}'::text[];
+  c_looks constant jsonb := '{"a": "[a4@*#]", "e": "[e3*#]", "i": "[i1!*#]", "o": "[o0*#]", "s": "[s5$]"}'::jsonb;
   v       text;
   v_word  text;
   v_again text;
@@ -320,7 +320,7 @@ DECLARE
   c_cost   constant text := ' (costs?|costing|price|rates?|fees?|charges?|charging|amt|num|bills?|budget|expenses?|token|appreciation|afford|account|spend|spending) ';
   v       text := private.meet_plain_words(p_text);
   v_other text := replace(c_else, '~', '( [^ ,]+){0,3}');
-  v_found text[] := '{}';
+  v_found text[] := '{}'::text[];
   v_hit   text;
   v_rule  record;
 BEGIN
@@ -1048,8 +1048,8 @@ LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 DECLARE
-  v_kind   public.notification_kind := CASE p_event WHEN 'request' THEN 'meet_request'
-                                                    ELSE 'meet_account' END;
+  v_kind   public.notification_kind := (CASE p_event WHEN 'request' THEN 'meet_request'
+                                                    ELSE 'meet_account' END)::public.notification_kind;
   v_words  text := 'notification.meet.tag_along.' || p_event;
   v_link   text := '/meet/tag-along/' || p_tag_along::text;
   v_key    text := 'tag_along_' || p_event || ':' || p_tag_along::text;
@@ -1543,7 +1543,7 @@ DECLARE
   v_me      public.meet_profiles%ROWTYPE;
   v_post    public.meet_tag_alongs%ROWTYPE;
   v_request uuid;
-  v_young   text[] := '{}';
+  v_young   text[] := '{}'::text[];
   v_refused jsonb;
   v_result  jsonb;
 BEGIN
