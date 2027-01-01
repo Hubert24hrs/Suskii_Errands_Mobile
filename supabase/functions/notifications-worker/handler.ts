@@ -131,20 +131,20 @@ export function createNotificationsWorker(deps: WorkerDeps) {
           }
 
           // Nobody to push to is not a failure: the person has not opened the app on a phone yet,
-          // and retrying will not give them one.
-          const noDevice = !result.ok && result.reason === "no_registered_device";
+          // and retrying will not give them one. Nor is a notice that has no email.
+          const skipped = !result.ok && (result.skipped === true || result.reason === "no_registered_device");
           await deps.recordDelivery(
             message.notificationId,
             message.userId,
             channel,
             result.provider,
-            result.ok ? "sent" : noDevice ? "skipped" : "failed",
+            result.ok ? "sent" : skipped ? "skipped" : "failed",
             result.ok ? undefined : (result.reason ?? "unknown"),
           );
           if (result.ok) {
             anySent = true;
             delivered++;
-          } else if (!noDevice) {
+          } else if (!skipped) {
             anyFailed = true;
           }
         }
@@ -225,6 +225,7 @@ function toMessage(event: ClaimedEvent): NotificationMessage | null {
     deepLink: typeof p.deep_link === "string" ? p.deep_link : undefined,
     urgent: p.urgent === true,
     ...(p.alert === "job" ? { alert: "job" as const } : {}),
+    ...(typeof p.mail === "string" ? { mail: p.mail } : {}),
   };
 }
 

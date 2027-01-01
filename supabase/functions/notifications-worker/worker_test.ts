@@ -122,6 +122,66 @@ Deno.test("a channel with no sender is skipped, not failed", async () => {
   assertEquals(calls, ["push:sent:console:", "whatsapp:skipped:none:no_sender_configured", "complete:1"]);
 });
 
+// ADR-0079: the channel "email" alone means nothing, because both apps store it as on beside other switches.
+Deno.test("the email a notice names reaches the sender, and a notice without one is done all the same", async () => {
+  const named: (string | undefined)[] = [];
+  const s = senders();
+  s.set("push", {
+    name: "fcm",
+    channel: "push",
+    send: () => Promise.resolve({ ok: false, provider: "fcm", reason: "no_registered_device" }),
+  });
+  s.set("email", {
+    name: "resend",
+    channel: "email",
+    send: (m: NotificationMessage) => {
+      named.push(m.mail);
+      return Promise.resolve(
+        m.mail
+          ? { ok: true, provider: "resend" }
+          : { ok: false, skipped: true, provider: "resend", reason: "no_mail_for_this_notice" },
+      );
+    },
+  });
+  const { deps: d, calls } = deps([
+    notification(["push", "email"], { mail: "id_refused" }),
+    { ...notification(["push", "email"]), id: 2 },
+    { ...notification(["push", "email"], { mail: 7 }), id: 3 },
+  ], { senders: s });
+  const result = await createNotificationsWorker(d)();
+  assertEquals(named, ["id_refused", undefined, undefined]);
+  assertEquals(result, { claimed: 3, completed: 3, failed: 0, delivered: 1 });
+  assertEquals(calls, [
+    "push:skipped:fcm:no_registered_device",
+    "email:sent:resend:",
+    "complete:1",
+    ...[2, 3].flatMap((id) => [
+      "push:skipped:fcm:no_registered_device",
+      "email:skipped:resend:no_mail_for_this_notice",
+      `complete:${id}`,
+    ]),
+  ]);
+});
+
+Deno.test("an email that could not be sent is tried again when nothing else reached them", async () => {
+  const s = senders();
+  s.set("email", {
+    name: "resend",
+    channel: "email",
+    send: () => Promise.resolve({ ok: false, provider: "resend", reason: "resend_503" }),
+  });
+  const { deps: d, calls } = deps([notification(["push", "email"], { mail: "id_approved" })], {
+    senders: s,
+    pushTargets: () => Promise.resolve([]),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, [
+    "push:skipped:console:no_registered_device",
+    "email:failed:resend:resend_503",
+    "fail:1:ERR_NOTIFICATION_UNDELIVERED:true",
+  ]);
+});
+
 Deno.test("a sender that throws is a failed delivery, not a dead batch", async () => {
   const s = senders();
   s.set("push", {
