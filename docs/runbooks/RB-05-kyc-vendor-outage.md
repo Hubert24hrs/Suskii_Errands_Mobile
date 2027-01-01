@@ -78,7 +78,8 @@ an account they opened for somebody.
    | Other | The number. The photo stays | A new photo. The number stays |
 
    One half stays only while it waits or is approved itself. *Other* tells the person to ask support for
-   details, so tell support why.
+   details, so tell support why. The page has a word for each half: *In review*, *Approved* or *Rejected*.
+   The person reads one for the whole ID: Pending, Verified or Rejected, and before that what is missing.
 6. *This person has sent something new since you opened it* means just that. Open the ID again.
 
 The kinds of ID are the country's own list (RB-08): in Nigeria the NIN, the passport and the driver's

@@ -237,6 +237,9 @@ test('RB-05 leads an officer through an ID by the words and the rules of the pag
     verification.id.photoMissing.notSent,
     verification.id.photoMissing.refused,
     verification.id.notGiven,
+    verification.statuses.in_review,
+    verification.statuses.approved,
+    verification.statuses.rejected,
     verification.takeBack.cta,
     verification.takeBack.follows,
   ]) {
