@@ -313,7 +313,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it.",
+      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A selfie cannot be approved when the member's main photo is not among the photos that were shown (admin_meet_decide_verification with p_photo_ids).",
       "client_action": "Reload the job or record; its state changed."
     },
     {
@@ -1900,8 +1900,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No photo with that id belongs to the caller.",
-      "client_action": "Refresh meet_get_my_profile."
+      "description": "No photo with that id belongs to the caller. For staff (admin_meet_decide_verification with approve): a photo named in p_photo_ids is not this member's, or there is no photo left the selfie could be compared with.",
+      "client_action": "Refresh meet_get_my_profile. The console loads the selfies again."
     },
     {
       "code": "ERR_MEET_CONTACT_NOT_ALLOWED",

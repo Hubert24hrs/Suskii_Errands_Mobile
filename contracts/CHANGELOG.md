@@ -6,6 +6,28 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: the blue tick belongs to the photos a selfie was compared with (2026-12-31, `20261230230000`,
+`20261230230100`, ADR-0072). `verified` keeps its name and its meaning everywhere, and the released apps read all of
+it. The console that sends no photo ids goes on working.
+- **The rule.** The tick shows while the member's main photo, the first approved one, is a photo the selfie was compared
+  with. It goes when others see another main photo and is back when a compared one is first again.
+- **`meet_get_my_profile`**: every photo has `compared`, and there is `verification` with `main_photo_changed` (the tick
+  is away because of the main photo) and `in_review` (a selfie waits for its answer). Fixture:
+  `fixtures/meet/blue-tick.json`.
+- **`admin_meet_decide_verification`** takes a fifth, optional argument `p_photo_ids`: the photos that were really shown
+  next to the selfie, the large and the small picture of each (`media_path` and `thumb_path` in the queue). Read with an
+  approval only. It answers `ERR_INVALID_ARGUMENT` to an empty list or more than 20, `ERR_MEET_PHOTO_NOT_FOUND` when one
+  is not this member's or no photo is left to compare with, and `ERR_ILLEGAL_TRANSITION` when the main photo is not among
+  them: show the photos again. Its answer has two more fields: `verified` (the profile shows the tick now) and
+  `can_try_again` (Meet lets this member send another selfie).
+- **Without `p_photo_ids`** a yes counts for the photos that were in the queue when this person first read it after the
+  selfie came in. When the main photo is not one of them, the answer is `approved` with `verified` false and the member
+  is asked for a new selfie.
+- **Notices** of kind `meet_account`, title `notification.meet.verification.title`, link `/meet/me/verify`: new bodies
+  `notification.meet.verification.photo_changed` and `notification.meet.verification.expired`. The one about a refusal
+  is sent only to somebody who can try again.
+- **A selfie nobody answers** ends as `expired` after `meet.retention.verification_undecided_days` (30) and its picture
+  is erased; one whose picture is not there after a day. It counts as no try.
 **MINOR**: nobody pays for a provider who may not take work any more, and an alert address belongs to one account
 (2026-12-31, `20261230130000`, `20261230130100`, `20261230130500`). No argument and no shape changes, and the released
 app reads all of it.
