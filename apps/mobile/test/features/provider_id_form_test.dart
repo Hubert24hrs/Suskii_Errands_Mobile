@@ -8,6 +8,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/external_links.dart';
+import 'package:suskii_mobile/app/provider_standing.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/app/secure_screen.dart';
@@ -694,43 +695,70 @@ void main() {
       await app.dispose(tester);
     });
 
-    testWidgets('the photo of an approved number, because the ID ran out: a '
-        'new number goes over Help & support first', (tester) async {
-      final app = await openKyc(
-        tester,
-        idHalves(
-          KycStepStatus.verified,
-          KycStepStatus.rejected,
-          idType: 'passport',
-          photoReason: 'kycRejectDocExpired',
-        ),
-        overall: KycStepStatus.rejected,
+    void standing(TestApp app, VerificationStatus status) {
+      final me = app.behavior.currentUserId;
+      app.database.users[me] = app.database.users[me]!.copyWith(
+        providerVerification: status,
       );
-      await openForm(tester);
-      expect(find.text(l10n.idNewNumberHelp), findsOneWidget);
-      expect(find.byType(STextField), findsNothing);
-      await takePhoto(tester);
-      await tapOn(tester, find.byKey(const ValueKey<String>('id.support')));
-      expect(find.byType(SupportPage), findsOneWidget);
-      expect(
-        app.container.read(routerProvider).state.matchedLocation,
-        AppRoutes.customerSupport,
-      );
-      await tester.binding.handlePopRoute();
-      await settle(tester);
+    }
 
-      // Nothing was lost on the way there, and the same number is still fine.
-      expect(idForm, findsOneWidget);
-      expect(idPicture, findsOneWidget);
-      await tapOn(tester, idSend);
-      expect(idForm, findsNothing);
-      expect(statusOf(app, KycStepKind.governmentId), KycStepStatus.verified);
-      expect(
-        statusOf(app, KycStepKind.idDocumentCapture),
-        KycStepStatus.inReview,
-      );
-      await app.dispose(tester);
-    });
+    // Somebody who was approved before may still be in provider mode.
+    for (final where in UserMode.values) {
+      testWidgets('the photo of an approved number, because the ID ran out: a '
+          'new number goes over Help & support first (${where.name} mode)', (
+        tester,
+      ) async {
+        final app = await openKyc(
+          tester,
+          idHalves(
+            KycStepStatus.verified,
+            KycStepStatus.rejected,
+            idType: 'passport',
+            photoReason: 'kycRejectDocExpired',
+          ),
+          overall: KycStepStatus.rejected,
+          prepare: (app) => standing(app, VerificationStatus.verified),
+        );
+        if (where == UserMode.provider) {
+          await app.run(
+            tester,
+            () => app.container
+                .read(modeControllerProvider.notifier)
+                .switchMode(where),
+          );
+        }
+        standing(app, VerificationStatus.rejected);
+        await app.run(
+          tester,
+          () => app.container.read(providerStandingProvider).refresh(),
+        );
+        expect(app.container.read(modeControllerProvider), where);
+        await openForm(tester);
+        expect(find.text(l10n.idNewNumberHelp), findsOneWidget);
+        expect(find.byType(STextField), findsNothing);
+        await takePhoto(tester);
+        await tapOn(tester, find.byKey(const ValueKey<String>('id.support')));
+        expect(find.byType(SupportPage), findsOneWidget);
+        expect(
+          app.container.read(routerProvider).state.matchedLocation,
+          AppRoutes.customerSupport,
+        );
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+
+        // Nothing was lost on the way there, and the same number is still fine.
+        expect(idForm, findsOneWidget);
+        expect(idPicture, findsOneWidget);
+        await tapOn(tester, idSend);
+        expect(idForm, findsNothing);
+        expect(statusOf(app, KycStepKind.governmentId), KycStepStatus.verified);
+        expect(
+          statusOf(app, KycStepKind.idDocumentCapture),
+          KycStepStatus.inReview,
+        );
+        await app.dispose(tester);
+      });
+    }
 
     testWidgets('the photo of an approved number, for another reason: nothing '
         'is said about a new number', (tester) async {

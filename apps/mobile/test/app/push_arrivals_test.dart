@@ -9,6 +9,7 @@ import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/features/provider/provider_kyc_page.dart';
 
 import '../support/harness.dart';
+import '../support/kyc.dart';
 
 final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -228,9 +229,12 @@ void main() {
       final app = await open(tester);
       await go(tester, app, AppRoutes.customerProfile);
       expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
+      expect(statusOnProfile('Verified'), findsOneWidget);
       await standing(tester, app, VerificationStatus.rejected);
+      expect(statusOnProfile('Verified'), findsOneWidget);
       await answer(tester, app, good: false);
       expect(find.text(rejected), findsOneWidget);
+      expect(statusOnProfile('Rejected'), findsOneWidget);
       expect(find.text(l10n.modeSwitchToProvider), findsNothing);
       expect(find.text(l10n.modeProviderLocked), findsOneWidget);
       await app.dispose(tester);

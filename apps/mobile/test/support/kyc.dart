@@ -166,6 +166,16 @@ void onPhone(WidgetTester tester, {required Size size, double textScale = 1}) {
 Finder kycButton(String label) =>
     find.byWidgetPredicate((Widget w) => w is SButton && w.label == label);
 
+/// The line of Profile that says how the person's verification stands.
+final Finder statusLine = find.widgetWithText(
+  ListTile,
+  _l10n.providerStatusLabel,
+);
+
+/// The same line, with [word] in it.
+Finder statusOnProfile(String word) =>
+    find.descendant(of: statusLine, matching: find.text(word));
+
 final Finder kycNext = find.byKey(const ValueKey<String>('kyc.next'));
 final Finder idTile = find.byKey(const ValueKey<String>('kyc.id'));
 final Finder idForm = find.byType(ProviderIdForm);

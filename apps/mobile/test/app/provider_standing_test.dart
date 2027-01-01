@@ -9,6 +9,7 @@ import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
 import '../support/harness.dart';
+import '../support/kyc.dart';
 
 final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -17,10 +18,15 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 void main() {
   late _CountingBootstrap bootstrap;
 
+  /// Both as the server gives them: the start-up data has a word of its own.
   void standing(TestApp app, VerificationStatus status) {
     final me = app.behavior.currentUserId;
-    app.database.users[me] = app.database.users[me]!.copyWith(
+    final now = app.database.users[me]!.copyWith(
       providerVerification: status,
+      providerStatus: null,
+    );
+    app.database.users[me] = now.copyWith(
+      providerStatus: now.effectiveProviderStatus,
     );
   }
 
@@ -79,11 +85,13 @@ void main() {
     final app = await onProfile(tester, VerificationStatus.inReview);
     expect(find.text(l10n.modeProviderLocked), findsOneWidget);
     expect(find.text(l10n.modeSwitchToProvider), findsNothing);
+    expect(statusOnProfile('Pending'), findsOneWidget);
 
     standing(app, VerificationStatus.verified);
     await notice(tester, app);
     expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
     expect(find.text(l10n.modeProviderLocked), findsNothing);
+    expect(statusOnProfile('Verified'), findsOneWidget);
 
     // The switch it offers opens the provider's own pages, not the form.
     await tester.tap(find.text(l10n.modeSwitchToProvider));
@@ -147,9 +155,11 @@ void main() {
     await comeBack(tester);
     expect(bootstrap.calls, before + 1);
     expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
+    expect(statusOnProfile('Verified'), findsOneWidget);
 
     await tester.pump(const Duration(minutes: 5));
     await comeBack(tester);
+    expect(statusOnProfile('Rejected'), findsOneWidget);
     expect(find.text(l10n.modeProviderLocked), findsOneWidget);
     expect(find.text(l10n.modeSwitchToProvider), findsNothing);
     expect(app.container.read(sessionUserIdProvider), 'user-ada');

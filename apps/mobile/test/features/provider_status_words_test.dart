@@ -14,7 +14,6 @@ import '../support/kyc.dart';
 /// that they had to finish.
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
-  final line = find.widgetWithText(ListTile, l10n.providerStatusLabel);
 
   Future<TestApp> open(
     WidgetTester tester,
@@ -42,11 +41,8 @@ void main() {
 
   Future<void> onProfile(WidgetTester tester, TestApp app, String word) async {
     await goTo(tester, app, AppRoutes.customerProfile);
-    await reveal(tester, line);
-    expect(
-      find.descendant(of: line, matching: find.text(word)),
-      findsOneWidget,
-    );
+    await reveal(tester, statusLine);
+    expect(statusOnProfile(word), findsOneWidget);
   }
 
   const waiting = KycStepStatus.inReview;
@@ -98,7 +94,7 @@ void main() {
         findsOneWidget,
       );
       await onProfile(tester, app, word);
-      await tapOn(tester, line);
+      await tapOn(tester, statusLine);
       expect(
         app.container.read(routerProvider).state.uri.path,
         AppRoutes.providerKyc,
