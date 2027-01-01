@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(75);
+SELECT plan(76);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b9011111-1111-4111-8111-909090909090', '2348000019001'),   -- O: posts photos
@@ -625,6 +625,13 @@ SELECT is((SELECT array_agg(DISTINCT m.found[1]) FROM told
            CROSS JOIN LATERAL regexp_matches(told.said::text,
              '(blurred|"blur"|needs_person|would_ask|not_measured|likely|"light"|"white"|"quality"|"scan")', 'gi') m (found)),
   NULL, 'and none of what they are told names it');
+SELECT is(
+  (SELECT array_agg(DISTINCT coalesce(ph.needs_person, 'nobody') || ' ' || (p ->> 'asked_for_a_person')
+                    ORDER BY coalesce(ph.needs_person, 'nobody') || ' ' || (p ->> 'asked_for_a_person'))
+   FROM jsonb_array_elements(private.meet_collect_personal_data(pg_temp.uid('o')::uuid) -> 'photos') p
+   JOIN public.meet_photos ph ON ph.id::text = p ->> 'id'),
+  ARRAY['asked true', 'blurred false', 'nobody false'],
+  'the copy of their data says where they asked for a person, and nothing of a photo that was taken for blurred');
 
 SELECT * FROM finish();
 ROLLBACK;

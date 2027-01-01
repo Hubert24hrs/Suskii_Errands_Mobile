@@ -524,7 +524,7 @@ SELECT is(
   (SELECT jsonb_agg(v - 'id' - 'created_at' - 'submitted_at' - 'decided_at' - 'pose_key')
    FROM jsonb_array_elements(private.meet_collect_personal_data('b8122222-2222-4222-8222-818181818181')
                              -> 'verifications') v),
-  '[{"status": "rejected", "reason_code": "other", "selfie_kept": false}]'::jsonb,
+  '[{"status": "rejected", "reason_code": "other", "selfie_kept": false, "compared_photo_ids": null}]'::jsonb,
   'the export lists the attempt; an under-18 rejection reads `other`, and nobody''s name is in it');
 SELECT pg_temp.act('b8133333-3333-4333-8333-818181818181');
 SELECT private.meet_erase_account('b8133333-3333-4333-8333-818181818181');
