@@ -128,13 +128,16 @@ export function IdCaseDrawer({
   if (!desk) return <>{codePrompt}</>;
   const { idCase, shown, question } = desk;
   const photo = idCase?.photo ?? null;
-  const unseen = photo?.uploadRefs.some((ref) => !desk.seen.includes(ref)) ?? false;
+  const files = photo?.uploadRefs ?? [];
 
   /** Why this half cannot be approved now, in words. */
   const blockOf = (half: IdHalfName, of: IdCase): string | undefined => {
     const why = half === 'number' ? numberBlock(of) : photoHasNoFile(of) ? 'noFile' : undefined;
     if (why) return t.block[why];
-    return unseen ? t.block.notSeen : undefined;
+    if (files.every((ref) => desk.seen.includes(ref))) return undefined;
+    return files.length === 1
+      ? t.block.notSeen
+      : t.block.notAllSeen.replace('{n}', String(files.length));
   };
 
   const half = (name: IdHalfName, of: IdCase) => (
@@ -235,7 +238,7 @@ export function IdCaseDrawer({
                 ) : null}
                 {shown ? (
                   <div className="flex flex-wrap gap-sm empty:hidden">
-                    {photo?.uploadRefs.map((ref, i) =>
+                    {files.map((ref, i) =>
                       shown.files.some((file) => file.uploadRef === ref) ? null : (
                         <button
                           key={ref}
@@ -244,7 +247,7 @@ export function IdCaseDrawer({
                           onClick={() => openPhoto(ref)}
                           className={plainButton}
                         >
-                          {photo.uploadRefs.length === 1
+                          {files.length === 1
                             ? t.photoAgain
                             : t.morePhotos.replace('{n}', String(i + 1))}
                         </button>

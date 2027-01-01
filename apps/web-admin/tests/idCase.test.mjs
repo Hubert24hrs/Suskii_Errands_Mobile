@@ -98,7 +98,7 @@ test('a number can be approved only beside a photo that waits or is approved, wi
   assert.equal(photoHasNoFile(idCase('in_review', null)), false);
   // A step of before 2026-12-21 can have no number behind it.
   assert.equal(numberBlock(idCase('in_review', 'in_review', { numberOnFile: false })), 'notOnFile');
-  for (const why of ['photoNotSent', 'photoRefused', 'photoExpired', 'noFile', 'notOnFile', 'notSeen']) {
+  for (const why of ['photoNotSent', 'photoRefused', 'photoExpired', 'noFile', 'notOnFile', 'notSeen', 'notAllSeen']) {
     assert.ok(dict.verification.id.block[why], why);
   }
   assert.match(dict.verification.id.block.photoNotSent, /No photo yet/);

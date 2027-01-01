@@ -633,6 +633,8 @@ const en = {
         noFile: 'There is no file behind this photo. Reject the photo, so that the person sends a new one.',
         notOnFile: 'No number is on file behind this step. Reject it, so that the person sends the number again.',
         notSeen: 'Look at the photo first. You can approve this once the photo was on the screen.',
+        notAllSeen:
+          'There are {n} photos of this ID. You can approve this once each of them was on the screen.',
       },
       reject: {
         number: 'Reject the ID number',

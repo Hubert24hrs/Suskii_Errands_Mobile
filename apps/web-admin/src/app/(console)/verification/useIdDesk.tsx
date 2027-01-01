@@ -199,7 +199,8 @@ export function useIdDesk({
     void read(id, { ...target, steps }, false);
   };
 
-  /** One more file of the photo, or the first one again where it did not come. */
+  /** One more file of the photo, or the first one again where it did not come. It is there for a
+   * minute of its own, and what it is compared with stays beside it that long. */
   const openPhoto = async (uploadRef: string) => {
     if (!desk || desk.reading) return;
     const { id, target } = desk;
