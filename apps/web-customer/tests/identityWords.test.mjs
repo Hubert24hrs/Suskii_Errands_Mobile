@@ -162,6 +162,7 @@ test('Ask Suskii names what stands on the page, and the way there', async () => 
     'providerStatusSuspended',
   ]);
   says('On your verification page, Pending', ['verificationPending', 'verificationVerified', 'verificationRejected']);
+  says('If your ID was refused', ['verificationRejected', 'idUseAnother']);
   says('If your approved ID has expired', ['supportTitle']);
   says('The green badge Verified', ['verifiedBadge']);
   // No page has this button any more, so a fact may only say what to do where it is still there.

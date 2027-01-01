@@ -2118,7 +2118,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "If your ID was refused, your status is Rejected, and your verification page says why and asks only for what has to be sent again: the number, the photo or both. Unless the number was approved already, you can also use another ID that your country accepts, and then you send its number and its photo.",
+      "If your ID was refused, your status is Rejected, and your verification page says why and asks only for what has to be sent again: the number, the photo or both. Where the page offers 'Use another ID', you can also send a different one that your country accepts, with its number and its photo.",
     "w": "provider",
     "l": false,
   },

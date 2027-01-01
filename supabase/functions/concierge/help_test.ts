@@ -370,6 +370,7 @@ Deno.test("the facts about an ID hold in front of the one form and in front of t
   for (const q of ["my ID was refused, what do I do now", "my ID was rejected"]) {
     expect(q, /asks only for what has to be sent again/);
   }
+  expect("can I use another ID if mine was refused", /Where the page offers 'Use another ID'/);
   for (const q of ["why was my approval taken back", "I am no longer verified"]) {
     expect(q, /^If you were verified and no longer are, Suskii may have taken the approval of your ID back/);
   }
