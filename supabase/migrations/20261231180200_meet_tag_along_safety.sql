@@ -830,7 +830,9 @@ AS $$
     'photos', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                                  'id', ph.id, 'position', ph.position, 'status', ph.status,
                                  'media_path', ph.media_path, 'mime', ph.mime, 'width', ph.width,
-                                 'height', ph.height, 'created_at', ph.created_at)
+                                 'height', ph.height, 'created_at', ph.created_at,
+                                 -- They did this themselves. That a check took a photo for blurred is not told.
+                                 'asked_for_a_person', ph.needs_person IS NOT DISTINCT FROM 'asked')
                                ORDER BY ph.created_at, ph.id), '[]'::jsonb)
                FROM public.meet_photos ph JOIN me m ON m.id = ph.profile_id),
     'prompts', (SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -906,6 +908,7 @@ AS $$
                                    'media_path', st.media_path, 'audience', st.audience,
                                    'state', st.state, 'created_at', st.created_at,
                                    'expires_at', st.expires_at, 'removed_at', st.removed_at,
+                                   'asked_for_a_person', st.needs_person IS NOT DISTINCT FROM 'asked',
                                    'view_count', (SELECT count(*) FROM public.meet_status_views v
                                                   WHERE v.status_id = st.id))
                                  ORDER BY st.created_at, st.id), '[]'::jsonb)
@@ -1003,6 +1006,7 @@ AS $$
                                         'created_at', v.created_at,
                                         'submitted_at', v.submitted_at,
                                         'decided_at', v.decided_at,
+                                        'compared_photo_ids', v.compared_photo_ids,
                                         'selfie_kept', v.selfie_path IS NOT NULL)
                                       ORDER BY v.created_at, v.id), '[]'::jsonb)
                       FROM public.meet_verifications v WHERE v.user_id = p_user),
