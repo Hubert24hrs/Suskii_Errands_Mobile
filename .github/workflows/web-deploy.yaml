@@ -37,9 +37,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Pinned at releases at least two weeks old; raise together (the adapter names its wrangler range).
-  OPENNEXT_CLOUDFLARE_VERSION: 1.20.10
-  WRANGLER_VERSION: 4.149.0
+  # Pinned at releases that are two weeks old by the time they go out; raise together (the adapter
+  # names its wrangler range). The adapter also follows Next.js: before 1.20.20 it builds a Next.js
+  # 16.5 site without a word, and then every request answers 500. Start the Worker once before a new
+  # pair of versions goes out (infra/web/README.md, "Trying a build without deploying").
+  OPENNEXT_CLOUDFLARE_VERSION: 1.21.2
+  WRANGLER_VERSION: 4.173.1
 
 jobs:
   plan:
@@ -161,8 +164,6 @@ jobs:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: bash infra/web/write-cloudflare-config.sh "$APP" "$WEB_ZONE"
 
-      # Next.js 15 left the Next.js team's support window in October 2026 and the adapter refuses it
-      # without this flag. Upgrading to Next 16 is filed for the apps' owner (HANDOFF part 15).
       - name: Build
         working-directory: apps/${{ matrix.app }}
         env:
@@ -173,7 +174,19 @@ jobs:
           NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL: ${{ matrix.app == 'web-admin' && vars.NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL || '' }}
           NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ matrix.app == 'web-customer' && secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '' }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ matrix.app != 'web-marketing' && vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '' }}
-        run: ../../node_modules/.bin/opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
+        run: ../../node_modules/.bin/opennextjs-cloudflare build
+
+      # Puts the pages the build has finished among the static files, under cdn-cgi/, where only the
+      # Worker can read them. Without this step the sites would still work, but the Worker would find
+      # no copy and make every page again for every request (ADR-0076). So an empty copy is an error.
+      - name: Finished pages
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          ../../node_modules/.bin/opennextjs-cloudflare populateCache local
+          count="$(find .open-next/assets/cdn-cgi/_next_cache -type f | wc -l)"
+          echo "$count files"
+          [ "$count" -gt 0 ] || { echo "::error::the copy of the finished pages is empty"; exit 1; }
 
       # Static assets are served by Cloudflare before the Worker runs, so next.config's headers
       # never reach them; Workers reads the assets' own headers from _headers in that directory.
@@ -202,7 +215,8 @@ jobs:
       - name: No secret keys in the build
         run: python3 infra/web/check_public_keys.py scan "apps/$APP/.open-next"
 
-      # Workers Free accepts at most 3 MiB compressed per Worker [S, developers.cloudflare.com/workers/platform/limits].
+      # A line of our own: a Worker that grows past it has taken in something it should not have. Cloudflare
+      # itself counts only the size before compression, 64 MiB [V, its limits page, 2026-12-31].
       - name: Worker size
         working-directory: apps/${{ matrix.app }}
         run: |
@@ -214,7 +228,7 @@ jobs:
           gzip_kib="$(sed -nE 's/.*gzip: ([0-9.]+) KiB.*/\1/p' <<<"$line")"
           [ -n "$gzip_kib" ] || { echo "::error::could not read the Worker size"; echo "$out" | tail -20; exit 1; }
           if [ "$WORKERS_PLAN" = free ] && awk -v k="$gzip_kib" 'BEGIN { exit !(k > 3072) }'; then
-            echo "::error::$APP is ${gzip_kib} KiB compressed, over the Workers Free limit of 3 MiB (WORKERS_PLAN=free)"
+            echo "::error::$APP is ${gzip_kib} KiB compressed, over our limit of 3 MiB for WORKERS_PLAN=free"
             exit 1
           fi
 

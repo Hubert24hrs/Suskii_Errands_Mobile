@@ -90,8 +90,9 @@ jobs:
           args=()
           for f in "${lockfiles[@]}"; do args+=(-L "$f"); done
           osv-scanner scan "${args[@]}"
-      # Next 15.5 pins postcss 8.4.31, which carries advisories; the root package.json override
-      # replaces that nested copy. A bare `npm update` brings it back, so fail if it reappears.
+      # next pins a postcss of its own (16.5.3: 8.5.23), older than the one the sites build with. The
+      # override in the root package.json keeps one copy. npm brings the nested one back whenever it
+      # resolves next without that override, so fail if it reappears.
       - name: The nested postcss copy under next stays gone
         run: |
           jq -e '.packages["node_modules/next/node_modules/postcss"] == null' package-lock.json >/dev/null \
