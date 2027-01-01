@@ -192,7 +192,7 @@
       "sqlstate": null,
       "http_status": 429,
       "retryable": true,
-      "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day) and change_my_country (3 real changes a day, 20261230220300; choosing the country one has, or repeating a call, does not count). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage.",
+      "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day), change_my_country (3 real changes a day, 20261230220300; choosing the country one has, or repeating a call, does not count) and what somebody writes for a Tag along (meet_create_tag_along, and meet_ask_tag_along with a note: `texts_per_day` of the setting `meet.tag_along`, 30 a day together, those whose words were refused included). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage.",
       "client_action": "Carry on without it: for geocode, let the customer type the address or move the pin. For a database write, tell the person they have done that too often and to try again later; do not retry automatically."
     },
     {
@@ -984,7 +984,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The text names something the platform does not carry (`prohibited_items`, action `block`). Deterministic and explainable: `details` carries the rule key that fired. Only requests and Meet profile text (first name, bio, prompt answers, which pass the errands screen after the Meet one) are refused; errands chat and reviews are held for review instead (OD-21 fail-open). The name of the place and the note of a Tag along are refused the same way; there `details` names the field (`place_name` or `note`).",
+      "description": "The text names something the platform does not carry (`prohibited_items`, action `block`). Deterministic and explainable: `details` carries the rule key that fired. Only requests and Meet profile text (first name, bio, prompt answers, which pass the errands screen after the Meet one) are refused; errands chat and reviews are held for review instead (OD-21 fail-open). What is written for a Tag along is answered as `{status: 'blocked', reason: 'not_allowed'}` instead.",
       "client_action": "Name the rule from `details` and let them edit the text. Never retry the same text; a retry produces the same refusal."
     },
     {
@@ -1911,7 +1911,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Profile text (first name, bio, prompt, status, game answer) contains a phone number, email, link or social handle. Nothing is written. A chat refusal is a returned status instead, never this error. Table triggers on meet_profiles and meet_prompts (every write path); statuses and game answers from M1-PR7. Since M1-PR4 the full filter (design §8.2): normalisation, number words in English, Pidgin, Yoruba, Igbo and Hausa, emails written or spelled, links, and a handle next to a platform word or contact phrase. meet_create_tag_along refuses the name of the place and the note the same way, with the field in `details` (`place_name` or `note`); the numbers of an address pass. The note of a request is answered as `{status: 'blocked'}`.",
+      "description": "Profile text (first name, bio, prompt, status, game answer) contains a phone number, email, link or social handle. Nothing is written. A chat refusal is a returned status instead, never this error. Table triggers on meet_profiles and meet_prompts (every write path); statuses and game answers from M1-PR7. Since M1-PR4 the full filter (design §8.2): normalisation, number words in English, Pidgin, Yoruba, Igbo and Hausa, emails written or spelled, links, and a handle next to a platform word or contact phrase. What is written for a Tag along, or in a request for one, is answered as `{status: 'blocked', reason: 'contact'}` instead; the numbers of an address pass in the name of a place.",
       "client_action": "Keep the text and show the category message; never highlight the matched words."
     },
     {
@@ -1922,7 +1922,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Profile text asks for money or gifts, offers paid company, or is a scam term (the solicitation, scam and sexual categories of meet_text_rules, all [A] until counsel signs them, OD-24 and OD-50). Nothing is written. A chat refusal is a returned status instead. meet_create_tag_along refuses the name of the place and the note the same way, with the field in `details`, and also a note that offers or asks for money, gifts or an allowance for company, or talks about money in a way that need not be harmless. What a ticket or anything else at the place costs, that everybody pays for themselves and that nobody is paid all pass.",
+      "description": "Profile text asks for money or gifts, offers paid company, or is a scam term (the solicitation, scam and sexual categories of meet_text_rules, all [A] until counsel signs them, OD-24 and OD-50). Nothing is written. A chat refusal is a returned status instead. What is written for a Tag along, or in a request for one, is answered as `{status: 'blocked', reason: 'solicitation'}` (or `scam`, or `sexual`) instead. There it is also refused when it offers or asks for money, gifts or an allowance for company, or talks about money in a way that need not be harmless; what a ticket or anything else at the place costs, that everybody pays for themselves and that nobody is paid all pass.",
       "client_action": "Keep the text and show the category message."
     },
     {
@@ -2131,8 +2131,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "meet_ask_tag_along: this Tag along cannot be asked about, because it has begun, somebody else is coming, it was called off, its author does not take part at the moment, it is not shown to the caller, or there is none with that id; one answer for all of it. meet_respond_tag_along_request with a yes: the request was taken back, the Tag along is over or taken, or one of the two does not take part at the moment.",
-      "client_action": "Say that it is not open any more and read the list or the page again."
+      "description": "meet_ask_tag_along: this Tag along cannot be asked about, because it has begun, somebody else is coming, it was called off, its author does not take part at the moment, it is not shown to the caller, or there is none with that id; one answer for all of it. A yes that comes too late is not this error: meet_respond_tag_along_request answers it with the status `closed`, and the request is over.",
+      "client_action": "Say that it is not open any more and read the list again."
     },
     {
       "code": "ERR_MEET_TAG_ALONG_LIMIT",
@@ -2142,7 +2142,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The caller already has `max_open` open Tag alongs that have not begun (setting `meet.tag_along`). The number for a day is ERR_MEET_DAILY_LIMIT.",
+      "description": "The caller already has `max_open` open Tag alongs that have not begun (setting `meet.tag_along`). Only a new one is refused: one that is open again because the accepted person left stays open, so there can be more of them for a while. The number for a day is ERR_MEET_DAILY_LIMIT.",
       "client_action": "Explain the limit; suggest calling one off first."
     },
     {

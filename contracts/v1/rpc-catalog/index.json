@@ -11804,7 +11804,6 @@
       },
       "errors": [
         "ERR_INVALID_ARGUMENT",
-        "ERR_MEET_TAG_ALONG_CLOSED",
         "ERR_MEET_TAG_ALONG_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
