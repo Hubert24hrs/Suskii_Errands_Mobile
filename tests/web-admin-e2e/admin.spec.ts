@@ -116,36 +116,82 @@ test('a customer account cannot get into the console at all', async ({ page }) =
   await expect(page.getByText('You do not have permission for this action.')).toBeVisible();
 });
 
-test('a verification officer looks at the document itself and approves the step under it', async ({ browser }) => {
+/** How somebody's ID stands, as their own app reads it. */
+async function ownId(userId: string): Promise<{ number?: string; photo?: string; reason?: string; overall?: string }> {
+  const { data: user } = await service.auth.admin.getUserById(userId);
+  const person = createClient(SUPABASE_URL, process.env.SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  await person.auth.signInWithPassword({ email: user.user!.email!, password: PASSWORD });
+  const { data, error } = await person.rpc('get_my_kyc_profile', { p_mode: 'provider' });
+  expect(error).toBeNull();
+  const steps = data as Array<{ kind: string; status: string; rejection_reason_key: string | null; overall_status: string }>;
+  const step = (kind: string) => steps.find((s) => s.kind === kind);
+  return {
+    number: step('government_id')?.status,
+    photo: step('id_document_capture')?.status,
+    reason: step('government_id')?.rejection_reason_key ?? undefined,
+    overall: steps[0]?.overall_status,
+  };
+}
+
+test('a verification officer sees the whole ID of one person and approves each half', async ({ browser }) => {
   const s = seed();
   const page = await as(browser, 'verifier');
   await page.goto('/verification');
   const row = page.getByRole('row', { name: new RegExp(s.kycCustomer.name) });
-  await expect(row).toBeVisible();
-  await row.click();
-  const drawer = page.getByRole('dialog', { name: s.kycCustomer.name });
-  await drawer.getByRole('button', { name: 'View document' }).click();
+  await expect(row).toContainText('Number and photo');
+  await expect(row.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
+  await row.getByRole('button', { name: 'Open' }).click();
   await stepUpIfAsked(page, 'verifier');
+  const id = page.getByRole('dialog', { name: s.kycCustomer.name });
+  await expect(id.getByTestId('id-number')).toHaveText(s.kycCustomer.nin);
   // The uploaded file itself, out of the private bucket, and no address anybody could pass on.
-  const picture = drawer.getByTestId('verification-document').locator('img');
+  const picture = id.getByTestId('verification-document').locator('img');
   await expect(picture).toBeVisible();
   await expect(picture).toHaveAttribute('src', /^blob:/);
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-  await expect(drawer).not.toContainText('/storage/v1/');
+  await expect(id).not.toContainText('/storage/v1/');
 
-  await drawer.getByRole('button', { name: 'Approve' }).click();
-  await expect(drawer).toHaveCount(0);
-  await expect(page.getByRole('row', { name: new RegExp(`${s.kycCustomer.name}.*Approved`) })).toBeVisible();
-  // The customer's own view of the step: verified, by a person, through decide_kyc_step.
-  const { data: user } = await service.auth.admin.getUserById(s.kycCustomer.id);
-  const customer = createClient(SUPABASE_URL, process.env.SUPABASE_ANON_KEY!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  await customer.auth.signInWithPassword({ email: user.user!.email!, password: PASSWORD });
-  const { data: kyc, error } = await customer.rpc('get_my_kyc_profile');
-  expect(error).toBeNull();
-  const steps = (kyc as Array<{ kind: string; status: string }>);
-  expect(steps.find((k) => k.kind === 'id_document_capture')?.status).toBe('verified');
+  await id.getByRole('button', { name: 'Approve: ID number' }).click();
+  await expect(page.getByText(`${s.kycCustomer.name}: the ID number is approved.`)).toBeVisible();
+  await id.getByRole('button', { name: 'Approve: ID photo' }).click();
+  await expect(id).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  // The person's own view: verified, by a person, through decide_kyc_step.
+  expect(await ownId(s.kycCustomer.id)).toEqual({ number: 'verified', photo: 'verified', reason: undefined, overall: 'verified' });
+});
+
+test('a number without its photo cannot be approved, and the page says why', async ({ browser }) => {
+  const s = seed();
+  const page = await as(browser, 'verifier');
+  await page.goto('/verification');
+  const row = page.getByRole('row', { name: new RegExp(s.numberOnly.name) });
+  await expect(row).toContainText('No photo yet');
+  await row.getByRole('button', { name: 'Open' }).click();
+  await stepUpIfAsked(page, 'verifier');
+  const id = page.getByRole('dialog', { name: s.numberOnly.name });
+  await expect(id).toContainText('No photo yet, so there is nothing to compare this number with.');
+  await expect(id.getByRole('button', { name: 'Approve: ID number' })).toBeDisabled();
+  await id.getByRole('button', { name: 'Close' }).click();
+});
+
+test('an approval is taken back, by the time the server gave it', async ({ browser }) => {
+  const s = seed();
+  const page = await as(browser, 'verifier');
+  await page.goto('/verification');
+  await page.getByRole('tab', { name: 'Decided' }).click();
+  const row = page.getByRole('row', { name: new RegExp(`${s.kycCustomer.name}.*ID number`) });
+  await expect(row).toContainText('Approved');
+  await row.getByRole('button', { name: 'Take back this approval' }).click();
+  await stepUpIfAsked(page, 'verifier');
+  const dialog = page.getByRole('dialog', { name: 'Take back this approval' });
+  await expect(dialog).toContainText('The person is no longer verified');
+  await dialog.getByLabel('Reason').selectOption({ label: 'Details do not match' });
+  await dialog.getByRole('button', { name: 'Take it back' }).click();
+  await expect(page.getByText(`${s.kycCustomer.name}: the approval is taken back.`)).toBeVisible();
+  await expect(row).toContainText('Rejected');
+  expect(await ownId(s.kycCustomer.id)).toEqual({ number: 'rejected', photo: 'verified', reason: 'kycRejectMismatch', overall: 'rejected' });
 });
 
 test('a dispute officer takes the case and resolves a 40% refund at the quoted amounts', async ({ browser }) => {
@@ -345,6 +391,9 @@ test('jobs, the audit log and analytics read real rows', async ({ browser }) => 
   await expect(page.getByRole('row', { name: /config\.review/ }).first()).toBeVisible();
   // The document read was audited before the link existed.
   await expect(page.getByRole('row', { name: /kyc\.document_access/ }).first()).toBeVisible();
+  // That ID was opened by two presses, to decide it and to take the approval back, and drawing the
+  // page, deciding and reading the lists again have added no line.
+  await expect(page.getByRole('row').filter({ hasText: `${s.kycCustomer.id}:government_id` })).toHaveCount(2);
   await expect(page.getByRole('row', { name: /dispute\.resolve/ }).first()).toBeVisible();
 
   await page.goto('/analytics');
