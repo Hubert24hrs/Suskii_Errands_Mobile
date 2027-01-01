@@ -224,7 +224,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     } on Object catch (error) {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
-        showSToast(context, localizedError(l10n, error), isError: true);
+        showSToast(context, _payError(l10n, error), isError: true);
         if (error is AppError &&
             error.code == ErrorCodes.verificationRequired) {
           unawaited(context.push(AppRoutes.verifyCustomer));
@@ -417,7 +417,9 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         if (failed) ...<Widget>[
           _FailedCard(
             payment: payment,
-            body: payment.ranOutOfTime
+            body: payment.goesBack
+                ? l10n.payGoesBackBody
+                : payment.ranOutOfTime
                 ? l10n.errPaymentTtlExpired
                 : l10n.payDeclinedReason,
           ),
@@ -429,8 +431,10 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
           Text(amount.format(), style: theme.textTheme.displaySmall)
         else if (quote != null && quote.hasError)
           SErrorState(
-            title: l10n.stateErrorGeneric,
-            message: localizedError(l10n, quote.error!),
+            title: _providerGone(quote.error!)
+                ? l10n.errOfferNotActive
+                : l10n.stateErrorGeneric,
+            message: _payError(l10n, quote.error!),
             retryLabel: l10n.actionRetry,
             onRetry: () => ref.invalidate(paymentQuoteProvider(_quoteKey)),
           )
@@ -642,10 +646,19 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
   }
 }
 
+/// The price and the payment of an agreed errand are refused with this code for
+/// one reason only: the provider may not work any more.
+bool _providerGone(Object error) =>
+    error is AppError && error.code == ErrorCodes.offerNotActive;
+
+String _payError(AppLocalizations l10n, Object error) =>
+    _providerGone(error) ? l10n.payProviderGone : localizedError(l10n, error);
+
 /// An attempt that did not go through. Money may be on its way all the same: a
 /// transfer can arrive after its time ran out (C12), and a card can be declined
 /// while a transfer from the same page is under way (ADR-0068). So it never
-/// invites the person to pay again without saying when not to.
+/// invites the person to pay again without saying when not to. Money that came
+/// in and goes back is the third case, and the only one that says so.
 class _FailedCard extends StatelessWidget {
   const _FailedCard({required this.payment, required this.body, super.key});
 
@@ -657,25 +670,33 @@ class _FailedCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final late = payment.ranOutOfTime;
+    final goesBack = payment.goesBack;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(SSpacing.lg),
         child: Row(
           children: <Widget>[
-            Icon(Icons.error_outline, color: theme.colorScheme.error),
+            if (goesBack)
+              Icon(Icons.undo_outlined, color: theme.colorScheme.primary)
+            else
+              Icon(Icons.error_outline, color: theme.colorScheme.error),
             const SizedBox(width: SSpacing.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    late ? l10n.payExpiredTitle : l10n.payFailedTitle,
+                    goesBack
+                        ? l10n.payGoesBackTitle
+                        : late
+                        ? l10n.payExpiredTitle
+                        : l10n.payFailedTitle,
                     style: theme.textTheme.titleSmall,
                   ),
                   Text(body, style: theme.textTheme.bodySmall),
                   const SizedBox(height: SSpacing.sm),
                   Text(
-                    l10n.payExpiredCheckBank,
+                    goesBack ? l10n.refundTimes : l10n.payExpiredCheckBank,
                     style: theme.textTheme.bodyMedium,
                   ),
                   const SizedBox(height: SSpacing.sm),

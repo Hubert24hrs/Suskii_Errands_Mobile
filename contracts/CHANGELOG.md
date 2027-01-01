@@ -6,6 +6,31 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: ordering at home from abroad, the server's part (2026-12-31, `20261231110000` to `20261231110500`,
+ADR-0074). Every function keeps its arguments and its answer, and the released apps go on as before; for the one new
+code they show their general error.
+- **`publish_request`** refuses an errand whose pickup or drop-off is not in the errand's country: new code
+  `ERR_PLACE_OUTSIDE_COUNTRY`, with `pickup` or `destination` as its detail. The errand stays a draft. A scheduled
+  errand keeps the code in `schedule_failed_reason`, and its customer gets the notice that exists.
+- **`create_request`** takes any pin for a draft, as before. With `p_created_via` = `concierge`, which is Ask Suskii's
+  card and posts the errand with the same tap, it answers the same code and detail and writes nothing, so the card can
+  send the errand again with another pin.
+- **`set_request_business_details`** without an organisation keeps `p_onsite_contact_name` and
+  `p_onsite_contact_phone`, each optional, for a personal errand; the other details are dropped. It answers null, as
+  before. The number is part of what the idempotency key stands for, so a changed number needs a new key.
+- **`request_business_details`**: `organization_id` can be null. A personal errand has a row only when somebody was
+  named. The same people read it as before, the provider once the errand is paid for and theirs. 90 days after the
+  errand has ended the name and the number are deleted: a personal errand has no row then, a business errand keeps the
+  rest of its row.
+- **`set_first_country`** is new: `set_initial_country` with an idempotency key and the country the phone is in
+  (`p_phone_country`), which is only ever counted. `set_initial_country` stays as it is.
+- **`get_bootstrap`**: `remote_config` has `payments.card_first_abroad`, `false`. While it is true, a client whose phone
+  is outside the errand's country ticks "Card" first.
+- **`analytics_report`** knows `first_countries_monthly`: `day` (the last day of the month, today in a running one),
+  `country_code`, `phone_country` (ISO 3166-1, or `other`) and `accounts`, null for a small number.
+- The copy of somebody's data has `onsite_contact` with each errand: null, or `name` and `phone`.
+- **`db-types/tables.json`** follows `ALTER COLUMN` from now on. That also corrects
+  `meet_subscriptions.entitlement`, which has had no default since `20261206150000`.
 **MINOR**: well lit and sharp pictures, the server's part (2026-12-31, `20261231100000` to `20261231100300`,
 ADR-0073). The apps in use call and read everything as before.
 - **`get_bootstrap`**: `remote_config` has `photos.quality`, for every picture a person takes or picks:

@@ -254,6 +254,22 @@ BEGIN
       private.required_kyc_steps('NG', 'provider'), private.required_kyc_steps('RW', 'provider');
   END IF;
 
+  -- An errand's places lie in its country (20261231110000, ADR-0074): the measured distances ship
+  -- with the migrations. A card is ticked first for nobody until the owner says so
+  -- (20261231110400).
+  IF (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+      WHERE key = 'requests.place_max_km')
+       IS DISTINCT FROM '{"all": 2500, "NG": 350, "RW": 100}'::jsonb THEN
+    RAISE EXCEPTION 'the distances for an errand''s places are not the measured ones: %',
+      (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+       WHERE key = 'requests.place_max_km');
+  END IF;
+  IF (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+      WHERE key = 'payments.card_first_abroad')
+       IS DISTINCT FROM '{"all": false}'::jsonb THEN
+    RAISE EXCEPTION 'payments.card_first_abroad must ship false, for every country';
+  END IF;
+
   -- Dev-only rows must not reach production.
   IF EXISTS (SELECT 1 FROM public.legal_documents WHERE url LIKE '%.invalid%') THEN
     RAISE EXCEPTION 'a placeholder legal document is in the migrations';

@@ -13,7 +13,8 @@ repository is exempt, and every website call on one is a gap whether or not the 
 
 Read:
   Dart  apps/mobile/lib/**/*.dart
-  TS    apps/web-customer/src/app/**/*.tsx, apps/web-customer/src/components/**/*.tsx
+  TS    apps/web-customer/src/app/**/*.tsx, apps/web-customer/src/components/**/*.tsx, and a class
+        in apps/web-customer/src/lib that one of them hands a repository
 
 Usage: python3 contracts/tools/check_screen_parity.py <repo root>   (exit 1 on any gap)
 """
@@ -128,6 +129,18 @@ def app_calls(root: Path) -> set[tuple[str, str]]:
     return calls
 
 
+def _helper_methods(lib: Path, helper: str) -> set[str]:
+    """What a class in the website's lib calls on the repository its constructor takes."""
+    methods: set[str] = set()
+    for path in lib.rglob("*.ts"):
+        text = path.read_text(encoding="utf-8")
+        held = re.search(r"\bclass " + re.escape(helper) + r"\b.*?\bconstructor\(private readonly (\w+)",
+                         text, re.DOTALL)
+        if held:
+            methods.update(re.findall(r"\bthis\." + held.group(1) + r"\s*\.\s*(\w+)\s*\(", text))
+    return methods
+
+
 def website_calls(root: Path) -> set[tuple[str, str]]:
     calls: set[tuple[str, str]] = set()
     web = root / "apps/web-customer/src"
@@ -138,6 +151,11 @@ def website_calls(root: Path) -> set[tuple[str, str]]:
             if key[0].startswith(("supabase", "mock")):
                 continue
             calls.add(ALIASES.get(key, key))
+        # new PostedErrand(requestRepository)   a helper that is handed the repository, as in the app
+        for m in re.finditer(r"\bnew (\w+)\((\w+Repository)\)", text):
+            for method in _helper_methods(web / "lib", m.group(1)):
+                key = (_norm(m.group(2)), method)
+                calls.add(ALIASES.get(key, key))
     return calls
 
 

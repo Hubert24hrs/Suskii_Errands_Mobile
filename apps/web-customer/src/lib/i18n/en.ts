@@ -218,6 +218,8 @@ const en = {
     ERR_OFFER_EXPIRED: 'This offer has expired.',
     ERR_OFFER_NOT_FOUND: 'This offer is no longer available.',
     ERR_PRICE_OUT_OF_RANGE: 'That price is outside the allowed range for this errand.',
+    ERR_PLACE_OUTSIDE_COUNTRY:
+      "The pickup or drop-off on the map is outside the errand's country. Move the pin and try again.",
     ERR_PROMO_INVALID: 'This promo code is invalid, expired or already used.',
     ERR_REFERRAL_CODE_NOT_FOUND: "That referral code doesn't exist.",
     ERR_REFERRAL_ALREADY_ATTRIBUTED: "You've already used a referral code.",
@@ -775,6 +777,12 @@ const en = {
     expiredTitle: 'The payment window has closed',
     expiredBody: 'The job is back at the agreed price, so you can try again.',
     expiredMoneyLeft: 'If your bank shows the money has left, do not pay again.',
+    goesBackTitle: 'Your money is on its way back',
+    goesBackBody:
+      "This provider can't take your errand any more, so your payment goes back to you in full.",
+    // Where the price would stand.
+    providerGone:
+      "This provider can't take your errand any more. You can cancel the errand at no cost and post it again.",
     contactSupport: 'Contact support',
     tryAgain: 'Try again',
     tryAgainTotal: 'Try again ({amount})',
