@@ -315,6 +315,17 @@ test('RB-13 says which switches the app and the website read, and which nothing 
   }
 });
 
+test('RB-05 names the way back from an approval by the words on the page', () => {
+  const text = paragraph(runbook('RB-05'), '**An approval can be taken back**');
+  const { takeBack, tabs } = dict.verification;
+  for (const words of [dict.nav.verification, tabs.decided, takeBack.cta]) assert.ok(text.includes(words), words);
+  // What the dialog promises about money is true from this migration on, and its function is newer.
+  const migrations = readdirSync(new URL('../../../supabase/migrations/', import.meta.url)).sort();
+  const at = (words) => migrations.findIndex((file) => file.includes(words));
+  assert.ok(at(text.match(/`(\d{14})`/)[1]) >= 0);
+  assert.ok(at('pay_only_an_active_provider') < at('approval_taken_back'));
+});
+
 test('the copies of personal data have a weekly step, as their card says', () => {
   assert.match(dict.dashboard.waiting.exportsHint, /weekly step in the runbooks/);
   assert.match(

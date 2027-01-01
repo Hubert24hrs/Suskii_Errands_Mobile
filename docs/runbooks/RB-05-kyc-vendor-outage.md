@@ -35,6 +35,12 @@ alarm do not count it, and it cannot be approved (`ERR_KYC_INCOMPLETE`). The off
 listing it, because a number keeps everybody else from using it and only a refusal lets it go. So
 leave it alone, unless somebody else shows that the number is theirs: then refuse it.
 
+**An approval can be taken back**: staff console, Verification, tab *Decided*, *Take back this approval*.
+The dialog says what follows for the person and for errands they have agreed to. That rests on the
+payment repair (`20261230130000`): without it a payment for somebody who may not work any more would
+get stuck. `reopen_kyc_step`, which the button calls, comes later in the order of the migrations, so a
+server that knows it has the repair as well.
+
 The face step returns only by
 configuration: once a vendor is contracted and its integration is live, add `provider_facial` back
 to `remote_config` `kyc_steps_provider` through a config change. Never add it before then: a step
