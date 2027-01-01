@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(111);
+SELECT plan(119);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c84' || to_char(n, 'FM00000') || '-0000-4000-8000-184184184184')::uuid, '23480001840' || to_char(n, 'FM00')
@@ -433,6 +433,33 @@ SELECT is((SELECT array_agg(DISTINCT pg_temp.if_so(w, format('UPDATE public.meet
            FROM unnest(ARRAY['musa', 'ngozi']) w, unnest(ARRAY['child_safety_report', 'underage_report', 'report_threshold', 'moderation']) h),
   ARRAY[ARRAY['open with nobody | called_off nobody nowhere', 'open with nobody | called_off nobody nowhere', 'tag_along.left', 'tag_along.called_off']],
   'a hold on either of them ends it for both, at once and with a notice, and looks the same from every side');
+-- A selfie that is refused. That the face is not the one in the photos is nothing somebody can put right
+-- before they meet, so it ends like a selfie of somebody who looks under 18.
+INSERT INTO public.consents (user_id, kind, granted) SELECT pg_temp.uid(n), 'biometric', true FROM unnest(ARRAY['musa', 'ngozi']) n;
+CREATE FUNCTION pg_temp.selfie_refused(p_who text, p_reason text) RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_id     uuid := gen_random_uuid();
+  v_answer text;
+BEGIN
+  INSERT INTO public.meet_verifications (id, user_id, pose_key, pose_expires_at, selfie_path, consent_id, status, submitted_at)
+  SELECT v_id, c.user_id, 'thumb_up', now(), c.user_id || '/' || v_id || '.jpg', c.id, 'submitted', now()
+  FROM public.consents c WHERE c.user_id = pg_temp.uid(p_who) AND c.kind = 'biometric';
+  v_answer := pg_temp.says('staff', format('SELECT public.admin_meet_decide_verification($key, %L, false, %L)', v_id, p_reason));
+  IF v_answer NOT LIKE '%"rejected"%' THEN
+    RAISE EXCEPTION 'the selfie was not refused: %', v_answer;
+  END IF;
+END $fn$;
+SELECT is((SELECT array_agg(DISTINCT pg_temp.if_so(w, format('SELECT pg_temp.selfie_refused(%L, %L)', w, r)))
+           FROM unnest(ARRAY['musa', 'ngozi']) w, unnest(ARRAY['not_same_person', 'underage_appearance']) r),
+  ARRAY[ARRAY['open with nobody | called_off nobody nowhere', 'open with nobody | called_off nobody nowhere', 'tag_along.left', 'tag_along.called_off']],
+  'so does a selfie of somebody else, whichever of the two sent it, as one of somebody who looks under 18 does');
+SELECT is((SELECT array_agg(DISTINCT pg_temp.if_so(w, format('SELECT pg_temp.selfie_refused(%L, %L)', w, r)))
+           FROM unnest(ARRAY['musa', 'ngozi']) w, unnest(ARRAY['pose_mismatch', 'not_clear', 'no_face', 'other']) r),
+  ARRAY[ARRAY['filled with Ngozi | accepted Musa Freedom Park, Hospital Road', 'filled with Ngozi | accepted Musa Freedom Park, Hospital Road', 'no news', 'no news']],
+  'a picture that is not good enough ends nothing');
+SELECT is((pg_temp.if_so('ngozi', $$UPDATE public.meet_tag_alongs SET starts_at = now() - interval '5 minutes' WHERE id = pg_temp.id('walk');
+                                    SELECT pg_temp.selfie_refused('ngozi', 'not_same_person')$$))[1],
+  'ended with nobody | called_off nobody nowhere', 'and one that has begun is over');
 -- The phone of somebody who was refused as under 18, and the phone of somebody who is suspended.
 SELECT is((SELECT array_agg(pg_temp.if_so(w, $$INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash) VALUES ($me, 'android', '\x0184'); $$ || c) ORDER BY w, n)
            FROM unnest(ARRAY['musa', 'ngozi']) w, unnest(ARRAY[
@@ -497,6 +524,29 @@ UPDATE public.meet_profiles SET hold_reason = NULL, hold_at = NULL WHERE id = pg
 SELECT is(ARRAY[pg_temp.states('walk')::text, pg_temp.ask('ngozi', 'walk')::jsonb ->> 'status'], ARRAY['{open,"ngozi called_off"}', 'sent'],
   'when the hold is lifted nothing comes back by itself, and they may ask again');
 DELETE FROM public.meet_tag_alongs WHERE id = pg_temp.id('walk');
+-- Written down at the decision and not by the next sweep, and only what was agreed.
+DELETE FROM public.meet_tag_alongs WHERE profile_id IN (pg_temp.id('kemi'), pg_temp.id('lara'));
+SELECT pg_temp.plans('ngozi', 'peju', 'lara', 'kemi');
+-- And somebody else is going to one that they are only just asking about.
+SELECT pg_temp.post('peju taken', 'peju');
+SELECT pg_temp.asks('lara', 'peju taken');
+SELECT pg_temp.answers('peju', 'lara peju taken', true);
+INSERT INTO ids VALUES ('ngozi peju taken', gen_random_uuid());
+INSERT INTO public.meet_tag_along_requests (id, tag_along_id, from_profile_id)
+VALUES (pg_temp.id('ngozi peju taken'), pg_temp.id('peju taken'), pg_temp.id('ngozi'));
+SELECT pg_temp.selfie_refused('ngozi', 'not_same_person');
+SELECT is(ARRAY[pg_temp.states('ngozi open'), pg_temp.states('ngozi filled'), pg_temp.states('peju asked'), pg_temp.states('peju going')]::text,
+  ARRAY[ARRAY['open', 'lara pending'], ARRAY['open', 'kemi called_off'], ARRAY['open', 'ngozi pending'], ARRAY['open', 'ngozi called_off']]::text,
+  'what nobody has said yes to waits for the next selfie');
+SELECT is(pg_temp.states('peju taken'), ARRAY['filled', 'lara accepted', 'ngozi pending'], 'and what two others agreed is not theirs to lose');
+SELECT is(ARRAY[pg_temp.news('kemi'), pg_temp.news('ngozi', 'ngozi filled'), pg_temp.news('ngozi', 'peju going'), pg_temp.news('peju'), coalesce(pg_temp.news('lara'), 'no news')],
+  ARRAY['tag_along.called_off', 'tag_along.left', 'tag_along.called_off', 'tag_along.left', 'no news'], 'the two of each pair are told at once, and nobody else');
+SELECT private.meet_sweeps();
+SELECT is((SELECT count(*)::integer FROM public.notifications n WHERE n.title_key IN ('notification.meet.tag_along.left.title', 'notification.meet.tag_along.called_off.title')),
+  4, 'and nobody a second time');
+UPDATE public.meet_profiles SET photo_verified_at = now() WHERE id = pg_temp.id('ngozi');
+SELECT is(pg_temp.page('lara', 'ngozi open'), ARRAY['asked', 'open', 'waiting', NULL, 'Ngozi'], 'with a new tick the open post is there again');
+DELETE FROM public.meet_tag_alongs WHERE profile_id IN (pg_temp.id('ngozi'), pg_temp.id('peju'));
 
 -- ---------------------------------------------------------------------------
 -- A start or an end that has passed while somebody had the page open.

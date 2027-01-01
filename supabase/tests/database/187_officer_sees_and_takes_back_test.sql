@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(140);
+SELECT plan(149);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1870000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -690,6 +690,52 @@ SELECT is(pg_temp.take_back_listed(21, '18-now', pg_temp.step(18, 'government_id
 SELECT is(pg_temp.take_back_listed(21, '18-now', pg_temp.step(18, 'government_id'),
                                    (SELECT l.reviewed_at FROM old_list l)),
   'ERR_IDEMPOTENCY_KEY_REUSED', 'and the same key for another approval is another call');
+
+-- ---------------------------------------------------------------------------
+-- A suspended provider. The approval of the number is taken back before the suspension or after it.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.approved_whole(p_user integer, p_key text, p_number text) RETURNS text
+LANGUAGE sql AS $fn$
+  SELECT pg_temp.form(p_user, p_key, 'nin', p_number, 'front.jpg', 'Sade', 'Bello', '1987-07-07')
+         || ', ' || pg_temp.decide(20, p_key || '-number', p_user, 'government_id', 'approved')
+         || ' ' || pg_temp.decide(20, p_key || '-photo', p_user, 'id_document_capture', 'approved');
+$fn$;
+CREATE FUNCTION pg_temp.suspend(p_user integer, p_key text) RETURNS boolean LANGUAGE sql AS $fn$
+  SELECT pg_temp.staff(24, format(
+    $$SELECT public.suspend_provider(%L, %L, 'harassment', now() + interval '30 days')::text$$,
+    'key-187-suspend-' || p_key, pg_temp.uid(p_user)))::timestamptz = now() + interval '30 days';
+$fn$;
+SELECT is(pg_temp.approved_whole(19, 'nineteen', '18700000019'), 'in_review / in_review, verified verified',
+  'person 19 is approved');
+SELECT ok(pg_temp.suspend(19, 'nineteen1'), 'and suspended for a month');
+SELECT is((SELECT array_agg(pg_temp.take_back(n, '19-during' || n, pg_temp.step(19, 'government_id')))
+           FROM unnest(ARRAY[20, 24]) n),
+  array_fill('ERR_ILLEGAL_TRANSITION (suspended)'::text, ARRAY[2]),
+  'meanwhile neither an officer nor a super admin takes back the approval of the number');
+SELECT is(pg_temp.take_back_listed(20, '19-old-list', pg_temp.step(19, 'government_id'),
+                                   (now() - interval '1 hour')::text), 'ERR_ILLEGAL_TRANSITION',
+  'and from an old list they hear what they always did');
+SELECT is(pg_temp.own_profile(19) || ', ' || (SELECT count(*) FROM kyc.identity_documents d
+                                             WHERE d.user_id = pg_temp.uid(19))
+          || ', ' || pg_temp.form(3, 'three-19', 'nin', '18700000019', 'front.jpg', 'Sade', 'Bello',
+                                  '1987-07-07'),
+  'verified, nin / verified, 1, ERR_IDENTITY_ALREADY_REGISTERED', 'the number stays where it is');
+SELECT is(pg_temp.take_back(20, '19-photo', pg_temp.step(19, 'id_document_capture')), 'rejected',
+  'the approval of the photo can be taken back at any time');
+UPDATE public.provider_profiles SET suspended_until = now() - interval '1 minute'
+WHERE user_id = pg_temp.uid(19);
+SELECT is(pg_temp.take_back(20, '19-during20', pg_temp.step(19, 'government_id')), 'rejected',
+  'when the month is over, the same call takes back the number');
+SELECT is(pg_temp.approved_whole(19, 'nineteen2', '18700000019') || ', '
+          || pg_temp.suspend(19, 'nineteen2') || ', '
+          || pg_temp.take_back(20, '19-second', pg_temp.step(19, 'government_id')),
+  'in_review / in_review, verified verified, true, ERR_ILLEGAL_TRANSITION (suspended)',
+  'the same number is approved again, and its provider suspended again');
+SELECT is(pg_temp.staff(24, format(
+            $$SELECT public.reinstate_provider('key-187-reinstate-001', %L, 'appeal_accepted')::text$$,
+            pg_temp.uid(19))) || ', '
+          || pg_temp.take_back(20, '19-second', pg_temp.step(19, 'government_id')), 'true, rejected',
+  'and when the suspension is lifted it can be taken back as well');
 
 -- ---------------------------------------------------------------------------
 -- Rwanda takes five kinds of ID and Nigeria three. What is on file under the two that left

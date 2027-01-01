@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(178);
+SELECT plan(186);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -580,6 +580,43 @@ SELECT is(pg_temp.decide('kemi pool', true), 'upheld', 'and takes it down');
 SELECT is((SELECT ARRAY[r.status, r.note] FROM public.meet_tag_along_requests r WHERE r.id = pg_temp.id('kemi pool')), ARRAY['declined', NULL], 'the words are gone');
 SELECT is((SELECT ARRAY[p.status, p.moderation] FROM public.meet_tag_alongs p WHERE p.id = pg_temp.id('pool')), ARRAY['open', 'clean'], 'the post stays as it is');
 SELECT is(pg_temp.notices('kemi'), ARRAY['review upheld'], 'and its writer is told');
+
+-- How a report ends. "Asked for or offered money for company" can be said of a friendly offer: about a
+-- Tag along the post may come down and that is all. Every other report about money ends as it did.
+SELECT pg_temp.post('treat', 'ada', 'The new film, tickets at the gate.'), pg_temp.post('treat2', 'ada'), pg_temp.post('treat3', 'ada');
+SELECT pg_temp.asks('femi', 'treat'), pg_temp.asks('femi', 'treat3', 'See you there');
+SELECT pg_temp.answers('ada', 'femi treat', true);
+CREATE FUNCTION pg_temp.reported(p_as text, p_by text, p_kind text, p_id uuid, p_reason text) RETURNS void LANGUAGE sql AS $fn$
+  INSERT INTO ids SELECT p_as, (pg_temp.says(p_by, format('SELECT public.meet_report($key, %L, %L, %L, NULL, false)', p_kind, p_id, p_reason))::jsonb ->> 'report_id')::uuid;
+$fn$;
+SELECT pg_temp.reported('r treat', 'vera', 'meet_tag_along', pg_temp.id('treat'), 'asking_for_gifts'),
+       pg_temp.reported('r treat2', 'vera', 'meet_tag_along', pg_temp.id('treat2'), 'asking_for_gifts'),
+       pg_temp.reported('r scam', 'vera', 'meet_tag_along', pg_temp.id('treat2'), 'scam_or_money_request'),
+       pg_temp.reported('r request', 'ada', 'meet_tag_along', pg_temp.id('femi treat3'), 'asking_for_gifts'),
+       pg_temp.reported('r photo', 'vera', 'meet_photo', (SELECT ph.id FROM public.meet_photos ph WHERE ph.profile_id = pg_temp.id('ada')), 'asking_for_gifts');
+CREATE FUNCTION pg_temp.ends(p_report text, p_outcome text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT CASE WHEN x.a LIKE '{%' THEN (x.a::jsonb ->> 'status') || ' ' || (x.a::jsonb ->> 'outcome') ELSE x.a END
+  FROM (SELECT pg_temp.says('mod', format('SELECT public.admin_meet_resolve_report($key, %L, %L, NULL)', pg_temp.id(p_report), p_outcome)) AS a) x;
+$fn$;
+SELECT is(ARRAY(SELECT DISTINCT pg_temp.ends(r, o) FROM (VALUES ('r treat', 'warned'), ('r treat', 'restricted'), ('r request', 'warned'),
+                  ('r scam', 'content_removed'), ('r photo', 'content_removed')) v (r, o)),
+  ARRAY['22023 ERR_INVALID_ARGUMENT asking for money: suspend for at least 30 days, dismiss or escalate'],
+  'no warning and no pause for it, and neither a scam nor a photo ends with the content alone');
+DELETE FROM public.notifications;
+SELECT is(pg_temp.ends('r treat', 'content_removed'), 'actioned content_removed', 'a post that offered money is taken down, and the report is closed');
+SELECT is((SELECT ARRAY[p.status, p.moderation, r.status, c.status::text] FROM public.meet_tag_alongs p
+           JOIN public.meet_tag_along_requests r ON r.tag_along_id = p.id JOIN public.moderation_cases c ON c.subject_id = p.id::text
+           WHERE p.id = pg_temp.id('treat')), ARRAY['cancelled', 'removed', 'called_off', 'upheld'], 'it is off, and its case is decided with it');
+SELECT is(ARRAY[pg_temp.notices('femi')::text, pg_temp.notices('ada')::text], ARRAY['{tag_along.called_off}', '{"review upheld"}'],
+  'whoever was coming is told that it is off, and its author that it was taken down');
+SELECT is((SELECT concat_ws(' ', (SELECT count(*) FROM public.meet_suspensions s WHERE s.user_id = mp.user_id),
+                            (SELECT count(*) FROM public.meet_restrictions s WHERE s.user_id = mp.user_id AND s.source = 'moderator'), coalesce(mp.hold_reason, 'free'))
+           FROM public.meet_profiles mp WHERE mp.id = pg_temp.id('ada')), '0 0 free', 'nobody is suspended, paused or held for it');
+SELECT is(pg_temp.ends('r request', 'content_removed'), 'actioned content_removed', 'a request can end the same way');
+SELECT is((SELECT ARRAY[r.status, r.note, p.status] FROM public.meet_tag_along_requests r JOIN public.meet_tag_alongs p ON p.id = r.tag_along_id
+           WHERE r.id = pg_temp.id('femi treat3')), ARRAY['declined', NULL, 'open'], 'its words are gone, and the post it was sent to stays');
+SELECT is(ARRAY[pg_temp.decide('treat2', true), pg_temp.ends('r treat2', 'content_removed')], ARRAY['upheld', 'actioned content_removed'],
+  'after a decision from the other list the report is closed the same way');
 
 -- Somebody takes back a request that reads "no longer open" to them. Whatever the reason is, it is the
 -- same answer.

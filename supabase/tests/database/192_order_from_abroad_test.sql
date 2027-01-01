@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(102);
+SELECT plan(103);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 UPDATE public.countries SET status = 'disabled' WHERE code = 'KE';
@@ -275,6 +275,9 @@ SELECT pg_temp.past('cancelled-91', 'cancelled', 1, NULL, 91);
 SELECT pg_temp.past('cancelled-89', 'cancelled', 1, NULL, 89);
 SELECT pg_temp.past('settled-91', 'settled', 1, 91, NULL, true);
 SELECT pg_temp.past('settled-89', 'settled', 1, 89, NULL, true);
+-- Confirmed long ago, and its provider has not been paid out.
+SELECT pg_temp.past('payout-91', 'settlement_pending', 1, 91);
+SELECT pg_temp.past('payout-89', 'settlement_pending', 1, 89);
 SELECT pg_temp.past('refunded-91', 'refunded', 1, 91);
 -- Expiring leaves no step: the last one is from a price that was agreed and fell through.
 SELECT pg_temp.past('expired-91', 'expired', 91, 95);
@@ -293,14 +296,15 @@ SELECT is((SELECT rc.value::text || ' ' || rc.client_visible::text FROM public.r
 UPDATE public.remote_config SET value = '99999' WHERE key = 'requests.onsite_contact_retention_days';
 SELECT is(private.purge_onsite_contacts(), 1, 'for a year at the most, whatever the setting says');
 UPDATE public.remote_config SET value = '"soon"' WHERE key = 'requests.onsite_contact_retention_days';
-SELECT is(private.purge_onsite_contacts(), 4,
+SELECT is(private.purge_onsite_contacts(), 5,
   'and for ninety days after the end of the errand when it holds no number');
 SELECT is(pg_temp.still_named(),
-  'cancelled-89 dispute-over disputed expired-89 settled-89 today under-way unposted', 'no day sooner');
+  'cancelled-89 dispute-over disputed expired-89 payout-89 settled-89 today under-way unposted', 'no day sooner');
 SELECT is(pg_temp.contact('cancelled-91'), NULL, 'nothing is left of it on a personal errand');
+SELECT is(pg_temp.contact('payout-91'), NULL, 'nor when its provider still waits to be paid out');
 SELECT is(pg_temp.contact('settled-91'), 'business|-|-|PO-9', 'a business errand keeps its purchase order');
 UPDATE public.remote_config SET value = '0' WHERE key = 'requests.onsite_contact_retention_days';
-SELECT is(private.purge_onsite_contacts(), 4, 'a shorter setting is followed');
+SELECT is(private.purge_onsite_contacts(), 5, 'a shorter setting is followed');
 SELECT is(pg_temp.still_named(), 'disputed today under-way unposted',
   'for a day at the least, and never during a dispute, on an errand under way or on a draft');
 SELECT is((SELECT string_agg(x, ',') FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) x

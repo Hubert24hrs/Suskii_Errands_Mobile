@@ -1256,7 +1256,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261230230000_meet_tick_follows_photo.sql"
+      "defined_in": "20261231210100_parts_together.sql"
     },
     {
       "name": "admin_meet_lift_suspension",
@@ -1661,7 +1661,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120300_meet_v5_safety.sql"
+      "defined_in": "20261231210100_parts_together.sql"
     },
     {
       "name": "admin_meet_set_readiness",
@@ -13047,7 +13047,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261231180100_meet_tag_along.sql"
+      "defined_in": "20261231210100_parts_together.sql"
     },
     {
       "name": "meet_tag_alongs",
@@ -16796,7 +16796,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261230210300_approval_taken_back.sql"
+      "defined_in": "20261231210100_parts_together.sql"
     },
     {
       "name": "reply_to_ticket",
