@@ -627,13 +627,13 @@ resource "google_monitoring_uptime_check_config" "sos_alarm" {
 resource "google_monitoring_alert_policy" "sos_unacknowledged" {
   count                 = local.uptime_checks ? 1 : 0
   project               = var.project_id
-  display_name          = "suskii-${var.environment}: SOS unacknowledged"
+  display_name          = "suskii-${var.environment}: SOS or child-safety report waiting"
   combiner              = "OR"
   severity              = "CRITICAL"
   notification_channels = [for c in google_monitoring_notification_channel.email : c.id]
 
   conditions {
-    display_name = "An escalated SOS has nobody on it"
+    display_name = "An SOS or a report about a child has nobody on it"
     condition_threshold {
       filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.sos_alarm[0].uptime_check_id}\" AND resource.type=\"uptime_url\""
       duration        = "0s"
@@ -648,13 +648,19 @@ resource "google_monitoring_alert_policy" "sos_unacknowledged" {
     }
   }
 
+  # Every hour until somebody has it: an email that came once can lie unread, and two hours is what
+  # we promise for a report about a child.
   alert_strategy {
     auto_close = "1800s"
+    notification_channel_strategy {
+      notification_channel_names = [for c in google_monitoring_notification_channel.email : c.name]
+      renotify_interval          = "3600s"
+    }
   }
 
   documentation {
     mime_type = "text/markdown"
-    content   = "**Somebody raised an SOS more than three minutes ago and nobody has acknowledged it.** Open the admin console's SOS queue now, acknowledge, and call them: RB-06, first 60 seconds. This clears itself once the incident is acknowledged. If the console shows nothing open, the safety check could not reach the database: treat it as an outage (RB-01) and check the queue by SQL."
+    content   = "**Somebody is waiting for help: an SOS, or a report about a child.** Open the admin console now and look at both.\n\n1. **SOS alerts.** One that is escalated and still *Active* was raised more than three minutes ago, and nobody has acknowledged it. Acknowledge it and call them: RB-06, first 60 seconds.\n2. **Meet safety, then Reports.** One marked *Urgent* is about a child. Press *Take it* and follow RB-17, section 3: we promise two hours. A report about a meet-up or an errand is on the page *Reports*.\n\nThis email comes again every hour until somebody has it, and the alarm then clears by itself. If neither page shows anything, the safety check could not reach the database: treat it as an outage (RB-01) and check both queues by SQL."
   }
 }
 

@@ -99,14 +99,15 @@ asks for them:
    an escalated SOS would sit unheard (rehearsal record). A Cloud Monitoring uptime check asks
    `health?scope=safety` every minute (five on staging), from three regions;
    `public.get_safety_alarm()` answers 503 while any escalated SOS is still `open`, and two failing
-   regions raise the **CRITICAL** alert *"SOS unacknowledged"* to the on-call addresses. Expect it
+   regions raise the **CRITICAL** alert *"SOS or child-safety report waiting"* to the on-call addresses. Expect it
    **one to two minutes after the escalation**, so four to six after the SOS, where the check runs
    every minute; on staging's five-minute check it took 5 min 13 s. The check and the alert exist
    only in an environment whose Terraform was given the project and the monitoring key. The alert
    clears itself when somebody acknowledges. It is an email, which is not a pager: a live country
    still needs the console staffed, and the alert is for the minute when it is not.
 
-   **The same alert fires for two other things, and its text names neither:**
+   **The same alert fires for two other things.** Its text says so since 2027-01-01, and it comes again
+   every hour until somebody has it, in an environment that has had an `infra-deploy` since:
    - **A child-safety concern** waiting for somebody: a report in Meet, about a meet-up or about an
      errand that nobody has taken, or one that was taken, or a case, past its two hours. That is
      RB-17 section 1, not this runbook.
@@ -146,7 +147,7 @@ tapped.
 
 A new row on the **SOS alerts** page: at once while live updates are connected, within 10 seconds
 when they are not, while the page is showing. Then, if nobody acknowledges, an *Escalated* time on the alert, and one to two
-minutes later the *SOS unacknowledged* email. There is no ambiguous version of the row; the email
+minutes later the email of the alert in step 3. There is no ambiguous version of the row; the email
 can also mean a Meet report or a database that cannot answer (above).
 
 ## Impact
