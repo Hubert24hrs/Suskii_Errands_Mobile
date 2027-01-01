@@ -85,8 +85,12 @@ class SupabaseProviderKycRepository implements ProviderKycRepository {
     );
   }
 
+  /// A reading that fails or never ends on a weak line is skipped, and the
+  /// next one is made all the same.
   @override
-  Stream<ProviderKycProfile> watchKycProfile() => _poll(getKycProfile);
+  Stream<ProviderKycProfile> watchKycProfile() => _gateway.streamRead(
+    () => getKycProfile().timeout(const Duration(seconds: 30)),
+  );
 
   @override
   Future<ProviderKycProfile> saveOnboarding(
@@ -312,16 +316,6 @@ class SupabaseProviderKycRepository implements ProviderKycRepository {
       for (final row in rows) {
         _cityCodes[SupabaseGateway.asId(row['id'])] = row['code'] as String;
       }
-    }
-  }
-
-  Stream<T> _poll<T>(
-    Future<T> Function() load, {
-    Duration interval = const Duration(seconds: 15),
-  }) async* {
-    yield await load();
-    await for (final _ in Stream<void>.periodic(interval)) {
-      yield await load();
     }
   }
 }

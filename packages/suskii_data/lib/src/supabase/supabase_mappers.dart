@@ -1439,8 +1439,7 @@ String vehicleTypeToWire(VehicleType type) => switch (type) {
 ProviderKind providerKindFromWire(Object? value) =>
     value == 'business' ? ProviderKind.business : ProviderKind.individual;
 
-/// One row of `get_my_kyc_profile`. The wire carries no `submitted_at` /
-/// `reviewed_at` (CR-20260923-10), so those stay null.
+/// One row of `get_my_kyc_profile`.
 KycStep kycStepFromProfileRow(Map<String, dynamic> row) => KycStep(
   kind: kycStepKindFromWire(row['kind']),
   status: kycStepStatusFromWire(row['status']),
