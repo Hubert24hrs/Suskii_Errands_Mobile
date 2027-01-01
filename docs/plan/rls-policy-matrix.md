@@ -99,7 +99,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `data_export_requests` | — | R:own, F (`request_data_export`) | — | R:scope | — | — | — | R |
 | `admin_users` | — | — | — | — | — | — | — | R + F (four-eyes) |
 
-`profiles.customer_verification`, `provider_verification`, `trust_level` and `active_mode` have **no client grant**. `active_mode` changes through `set_active_mode()`. `contact_phone_set_at` (rev. 2026-12-21) has none either: it changes through `set_contact_phone()`, and erasure clears it. Super admin deliberately has no read on `trusted_contacts` and `saved_places`: nobody operates on them, so nobody sees them.
+`profiles.customer_verification`, `provider_verification`, `trust_level` and `active_mode` have **no client grant**. `active_mode` changes through `set_active_mode()`. `contact_phone_set_at` (rev. 2026-12-21) has none either: it changes through `set_contact_phone()`, and erasure clears it. Nor has `country_code` (rev. 2026-12-31): `set_first_country()` or `set_initial_country()` sets it once, `change_my_country()` changes it. Super admin deliberately has no read on `trusted_contacts` and `saved_places`: nobody operates on them, so nobody sees them.
 
 ## 3. Providers, businesses and fleets
 
@@ -113,7 +113,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `organization_members` | — | R:own | — | R:org, F (`invite_member`, `set_member_role`) | R:scope | R:scope | R |
 | `private.org_email_invitations` (rev. 2026-12-22, `20261222130500`) | — | F only: `my_organization_invitations()` lists what waits for the caller's own **confirmed** address, `accept_organization_invite()` turns one into a membership; no grant on the table | — | F, the owner alone invites and withdraws: `invite_member_by_email()`, `remove_member()`; `my_organization_members()` lists each under an opaque id with the address masked. Nothing here differs between an address with an account and one without, before or after the person looks | — | — | — |
 | `vehicles` | — | R:own (the plate as `plate_masked` only, 2026-12-18), F (`register_vehicle`; an assigned worker must be a worker of the same business) | vehicle type/colour via job snapshot | R:org, F | R:scope | R:scope | R |
-| `request_business_details` | — | R:own (the request's customer), F (`set_request_business_details`, draft only) | R:part (assigned provider, after funding) | R:org | R:scope | — | R |
+| `request_business_details` (rev. 2026-12-31, ADR-0074: a personal errand has a row too when its customer names somebody at the place; it holds that name and number and no org) | — | R:own (the request's customer), F (`set_request_business_details`, draft only) | R:part (assigned provider, after funding) | R:org | R:scope | — | R |
 | `admin_onboardings` | — | — | — | — | — | — | R; a country admin reads only their own countries' rows, F (`admin_onboardings_list`) |
 
 Business accounts (20261210170100): `organizations` gains company details and `is_customer` / `is_provider`; registration goes through F (`register_business`), and a business bids only once verified (BU-01, enforced on `offer_threads`). `requests.organization_id` names the business a request is for, and owners and dispatchers read their business's requests. **Country admin** (`country_admin`, always with a `country_scope`) holds the Support and Verification columns inside their countries and onboards people and businesses (F `admin_onboarding_authorise` + the `admin-onboard` Edge Function).
@@ -259,6 +259,7 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 | Object | Access |
 |---|---|
 | `private.idempotency_keys`, `private.outbox` | No role. Written only inside `SECURITY DEFINER` functions |
+| `private.first_country_counts` (2026-12-31, ADR-0074) | No role. How many accounts chose a country, by day and by the country their phone was in; it names no account. `set_first_country()` adds to it. Finance (own countries) and super admin read it by the month through `analytics_report('first_countries_monthly')`, where a number below `ai.kpi_min_cell` is left out |
 | `approvals` | Requester R:own; approvers R:scope + F (`approve`); `CHECK (approved_by <> requested_by)`. (rev. 2026-11-27) A `meet_ban` row is read by a meet moderator in scope and a super admin, never a finance officer, and signed only through `admin_meet_approve_ban()`; (rev. 2026-11-30, review of M1-PR4) never by the person it names, staff included (`payload.user_id`) |
 | `ai_conversations`, `ai_messages` | User R:own (conversation list, redacted content); support R:scope (ticket-linked) |
 | `ai_usage`, `ai_usage_accounts` | No client role (rev. 2026-11-03). The person reads their own allowance through `my_ai_usage()`; the concierge reserves through `concierge_begin_turn()`, made as the customer, and settles through `gateway_concierge_record_turn()` and `gateway_concierge_release_turn()`, which only the service role may call, for the person the function verified (rev. 2026-12-18). Finance and super admin read the spend through `admin_ai_usage_summary()`; support, finance and super admin list people through `admin_ai_users()` (audited, country-scoped); support and super admin change one person's allowance, credits or suspension (`admin_set_ai_quota()`, `admin_grant_ai_credits()`, `admin_set_ai_suspension()`); super admin alone moves the budget, the tiers and the switch (`admin_set_ai_budget()`, `admin_set_ai_tier()`, `admin_set_ai_enabled()`) |
@@ -374,6 +375,13 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 
 ## Revisions
 
+**2026-12-31** (ADR-0074, `20261231110000` to `20261231110400`, owner). Ordering at home from abroad. §3:
+a personal errand can name who will be at the place, in the table and under the policy a business
+errand has: the same people read it, and the provider from the same moment, when the errand is paid
+for. The name and number are in the customer's data export and go with the account. §10 gets a row for
+`private.first_country_counts`, numbers without accounts, and §2 says how `profiles.country_code`
+changes. New function: `set_first_country()`, for the caller's own profile. An errand whose pickup or
+drop-off lies outside its country is not published (`ERR_PLACE_OUTSIDE_COUNTRY`), whoever asks.
 **2026-12-31** (`20261231100000` to `20261231100300`, ADR-0073). §11: a member may ask for a person to look at
 a photo or a photo status of their own, six a day for both together, and nobody else sees it before that
 person said yes. The case tells the reviewer why it needs a person. Its owner reads that it is in review, as

@@ -218,6 +218,8 @@ const en = {
     ERR_OFFER_EXPIRED: 'This offer has expired.',
     ERR_OFFER_NOT_FOUND: 'This offer is no longer available.',
     ERR_PRICE_OUT_OF_RANGE: 'That price is outside the allowed range for this errand.',
+    ERR_PLACE_OUTSIDE_COUNTRY:
+      "The pickup or drop-off on the map is outside the errand's country. Move the pin and try again.",
     ERR_PROMO_INVALID: 'This promo code is invalid, expired or already used.',
     ERR_REFERRAL_CODE_NOT_FOUND: "That referral code doesn't exist.",
     ERR_REFERRAL_ALREADY_ATTRIBUTED: "You've already used a referral code.",

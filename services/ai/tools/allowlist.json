@@ -84,6 +84,7 @@
     "staff_job_contact",
     "set_contact_phone",
     "my_contact_phone",
+    "set_request_business_details",
     "create_trip_share",
     "add_trusted_contact",
     "send_message",
@@ -120,6 +121,9 @@
     "admin_save_service",
     "admin_set_service_active",
     "select_initial_role",
+    "set_initial_country",
+    "set_first_country",
+    "change_my_country",
     "meet_get_state",
     "meet_check_in",
     "meet_accept_guidelines",
@@ -197,6 +201,7 @@
     "staff_job_contact": "The phone number of the customer or the provider of a paid job that has stopped moving, for the staff member who is going to ring them. The same reason as sos_contact_phone.",
     "set_contact_phone": "The number Suskii's safety desk rings after an SOS. The person types it into the app themselves, so the number saved is the number they meant; one a model misheard or misread would put a stranger's phone where the desk calls, and a transcript that contains it is a copy nobody can delete.",
     "my_contact_phone": "Same as set_contact_phone: the app shows a person their own number, masked. A model gains nothing by reading it, and a transcript would keep it.",
+    "set_request_business_details": "It names somebody else: who meets the provider at the place, and their phone number. The customer types both into the form. One a model misheard would send a provider to ask for a stranger, and a transcript that contains them is a copy of another person's number.",
     "submit_identity": "The number of an ID, the legal name, the birth date and the photo. The person fills in that form themselves; a model that did it for them would have read all of it, and a transcript would keep it. submit_identity_document, the older call for the number alone, is denied for the same reason.",
     "get_kyc_step_payload": "Somebody's ID, opened for the officer who is deciding about it after an audit row is written. No model is that officer. kyc_review_queue and kyc_decided_steps say whose papers wait and who was refused, which is for the same people.",
     "reopen_kyc_step": "Taking an approval back stops somebody's work. An officer decides that, as they decided the approval, and with a code entered in the last five minutes.",
@@ -208,6 +213,9 @@
     "set_saved_place_access_note": "Same as set_request_access_note.",
     "admin_set_ai_enabled": "The assistant's own off switch, budget, allowances and credits are staff controls over what the assistant costs. A model that could reach them could lift its own limits.",
     "select_initial_role": "Choosing how to use the app is the person's first decision, on a screen of its own; a model choosing it for them would be deciding who they are on the platform.",
+    "set_first_country": "The country decides the prices, the providers, the currency and whether Meet is there. The person chooses it on a screen of its own, which says so.",
+    "set_initial_country": "Same as set_first_country, which it is part of.",
+    "change_my_country": "Same as set_first_country: a change of country is a choice of its own, and Meet starts again with it.",
     "meet_*, admin_meet_*, gateway_meet_*": "Dating data never reaches Ask Suskii (Meet v5 design 4.1). A Meet profile is a separate identity on purpose (D15), and what somebody likes, who matched them, what they wrote in a private chat, their birth date and their safety reports would all be copies in a transcript nobody can delete. The admin side is Meet trust and safety (D25), decided by a person, and the gateway side is the media worker's, which no model is. Every Meet function is denied by name as it is created, so a rename is caught."
   }
 }

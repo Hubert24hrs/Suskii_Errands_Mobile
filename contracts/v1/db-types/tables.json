@@ -3193,7 +3193,7 @@
             "type": "string"
           },
           "nullable": false,
-          "server_default": true
+          "server_default": false
         },
         {
           "name": "gives_access",
@@ -6958,7 +6958,7 @@
             "type": "string",
             "format": "uuid"
           },
-          "nullable": false,
+          "nullable": true,
           "server_default": false
         },
         {

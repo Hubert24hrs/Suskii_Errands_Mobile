@@ -57,6 +57,8 @@ SELECT is(
        'public.admin_service_catalogue',
        -- The country follows the person when they travel (20261203140000).
        'public.change_my_country', 'public.country_at_point',
+       -- The first country, counted with the one the phone is in (20261231110300, ADR-0074).
+       'public.set_first_country',
        -- Ask Suskii usage and cost control (20261103120200).
        -- Settling a turn is the service role's alone (20261218120000).
        'public.my_ai_usage', 'public.admin_ai_usage_summary',
