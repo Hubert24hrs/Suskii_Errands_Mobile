@@ -12,6 +12,7 @@ const { mockBehavior } = await import('../src/mocks/behavior.ts');
 const { AppError } = await import('../src/mocks/errors.ts');
 const { createMockDatabase } = await import('../src/mocks/fixtures.ts');
 const { MockRequestRepository } = await import('../src/mocks/repos/requests.ts');
+const { isTerminalJobStatus } = await import('../src/mocks/types.ts');
 const { PostedErrand } = await import('../src/lib/postedErrand.ts');
 const { mapSupabaseError } = await import('../src/lib/supabase/errors.ts');
 const { SupabaseGateway } = await import('../src/lib/supabase/gateway.ts');
@@ -24,39 +25,69 @@ const fail = (code) => {
 /** As cancel_request has them. */
 const CANCELLABLE = ['draft', 'published', 'offers_received', 'negotiating', 'agreed'];
 
+/** What the page gets instead of the answer to a call that was done. */
+const ANSWER_LOST = {
+  unheard: () => fail('ERR_NETWORK'),
+  // By a server on the way.
+  'cut off': () => {
+    throw mapSupabaseError({ message: '<html>502 Bad Gateway</html>' });
+  },
+  // The errand could not be read back: the session ended, or it was refused.
+  unread: () => fail('ERR_UNAUTHENTICATED'),
+  hidden: () => fail('ERR_PERMISSION_DENIED'),
+  // The page itself fell over the answer.
+  broken: () => {
+    throw new SyntaxError('Unexpected end of JSON input');
+  },
+};
+
+/** An errand as the website reads it back: without the name of a custom service, the photos in any order. */
+const asRow = ({ id, status, input: { customCategoryLabel: _, ...input } }) => ({
+  isCustomCategory: false,
+  ...input,
+  mediaPaths: [...(input.mediaPaths ?? [])].reverse(),
+  id,
+  status,
+});
+
 /**
  * What the pages call, answering as the functions in supabase/migrations do, over a connection that
  * fails. `wrong` says what becomes of the next call of a kind, or of the tap's nth call: 'lost' never
- * arrives, 'unheard' is done and its answer lost, 'cut off' is done and a server on the way answers
- * instead, 'unread' is done and the errand then not read back, 'swept' is done and the errand's time
- * comes right after it, 'signed out' is turned away at the door, and a code is a refusal.
+ * arrives, 'signed out' is turned away at the door, 'swept' is done and the errand's time comes right
+ * after it, a code is a refusal, and the others are in ANSWER_LOST.
  */
 class Server {
   errands = [];
   wrong = {};
   calls = [];
+  keys = { create: [], details: [], publish: [], cancel: [], read: [] };
   verified = true;
+  /** Every errand counts, also a draft and one that is cancelled. */
+  limit = Infinity;
   answers = new Map();
   refusal = undefined;
 
   get open() {
-    return this.errands.filter((errand) => errand.status !== 'cancelled');
+    return this.errands.filter(({ status }) => !isTerminalJobStatus(status));
   }
 
-  async call(kind, run) {
+  get live() {
+    return this.open.filter(({ status }) => status !== 'draft');
+  }
+
+  async call(kind, key, run) {
     const which = kind in this.wrong ? kind : this.calls.length;
     const wrong = this.wrong[which];
     delete this.wrong[which];
     this.calls.push(kind);
+    this.keys[kind].push(key);
     await null;
     if (wrong === 'lost') fail('ERR_NETWORK');
     if (wrong === 'signed out') fail('ERR_UNAUTHENTICATED');
     this.refusal = wrong?.startsWith('ERR_') ? wrong : undefined;
     const answer = run();
     if (wrong === 'swept') this.sweep();
-    if (wrong === 'unheard') fail('ERR_NETWORK');
-    if (wrong === 'cut off') throw mapSupabaseError({ message: '<html>502 Bad Gateway</html>' });
-    if (wrong === 'unread') fail('ERR_UNAUTHENTICATED');
+    ANSWER_LOST[wrong]?.();
     return answer;
   }
 
@@ -90,24 +121,26 @@ class Server {
   }
 
   createRequest(input, key) {
-    return this.call('create', () => {
+    return this.call('create', key, () => {
       // Not even the function is reached, however often this is sent.
       if (input.description === GARBLED.input.description) {
         throw mapSupabaseError({ code: '22P05', message: 'unsupported Unicode escape sequence', details: null });
       }
-      // A key with another pin is not told apart here, and gives the errand at the old one.
+      // A key with another pin, note, photo or name of a custom service is not told apart here, and
+      // gives the errand it has.
       const { categoryId, description, pickup, destination, urgency, scheduledAt } = input;
       const compared = [categoryId, description, pickup.label, destination?.label, urgency, scheduledAt];
       const id = this.once(key, compared, () => {
+        if (this.errands.length >= this.limit) fail('ERR_RATE_LIMITED');
         this.errands.push({ id: `errand-${this.errands.length + 1}`, status: 'draft', input, business: null });
         return this.errands.at(-1).id;
       });
-      return { ...this.find(id) };
+      return asRow(this.find(id));
     });
   }
 
   setRequestBusinessDetails({ requestId, ...business }, key) {
-    return this.call('details', () => {
+    return this.call('details', key, () => {
       // Nor is one with another phone number.
       this.once(key, [requestId, { ...business, onsiteContactPhone: undefined }], () => {
         const errand = this.find(requestId);
@@ -118,25 +151,25 @@ class Server {
   }
 
   publishRequest(id, key) {
-    return this.call('publish', () => {
+    return this.call('publish', key, () => {
       this.once(key, [id], () => this.publish(this.find(id)));
-      return { ...this.find(id) };
+      return asRow(this.find(id));
     });
   }
 
   cancelRequest(id, reason, key) {
-    return this.call('cancel', () => {
+    return this.call('cancel', key, () => {
       this.once(key, [id, reason], () => {
         const errand = this.find(id);
         if (!CANCELLABLE.includes(errand.status)) fail('ERR_JOB_NOT_CANCELLABLE');
         Object.assign(errand, { status: 'cancelled', reason });
       });
-      return { ...this.find(id) };
+      return asRow(this.find(id));
     });
   }
 
   getMyActiveJobs() {
-    return this.call('read', () => this.open.map((errand) => ({ ...errand })));
+    return this.call('read', undefined, () => this.open.map(asRow));
   }
 }
 
@@ -155,7 +188,14 @@ const business = {
 const SHOWN = { input: parcel };
 const MOVED = { input: { ...parcel, pickup: { ...parcel.pickup, point: { latitude: 2, longitude: 2 } } } };
 const REWORDED = { input: { ...parcel, description: 'Collect two parcels' } };
+const NOTED = { input: { ...parcel, pickup: { ...parcel.pickup, landmarkNote: 'The blue gate' } } };
+const PICTURED = { input: { ...parcel, mediaPaths: ['me/front.jpg', 'me/back.jpg'] } };
 const ANOTHER = { input: { ...parcel, categoryId: 'repairs', description: 'Mend the kitchen tap' } };
+const custom = { ...parcel, categoryId: 'custom', isCustomCategory: true, customCategoryLabel: 'Queueing' };
+const CUSTOM = { input: custom };
+const RENAMED = { input: { ...custom, customCategoryLabel: 'Standing in line' } };
+/** What the screen may show after a tap that failed, other than SHOWN again. */
+const CHANGED = [MOVED, REWORDED, NOTED, PICTURED, ANOTHER];
 /** A text the database cannot hold. */
 const GARBLED = { input: { ...parcel, description: 'Collect a parcel \u0000' } };
 const FOR_BUSINESS = { ...SHOWN, business };
@@ -175,6 +215,16 @@ const at = (when, { input, business }) => ({
   business,
 });
 
+/** A page on which the first tap failed in this way, with the errand of that tap. */
+async function afterFirst(screen, wrong, button = 'post') {
+  const server = new Server();
+  const errand = new PostedErrand(server);
+  server.wrong = { ...wrong };
+  await assert.rejects(errand[button](screen.input, screen.business));
+  server.calls = [];
+  return { server, errand, first: server.errands[0] };
+}
+
 /** Taps on one page, each [the screen, what goes wrong, the button], until one goes through: that one
  * opens the page of the errand. `missed` when something was to go wrong with a call nobody made. */
 async function play(page, when, taps) {
@@ -191,7 +241,9 @@ async function play(page, when, taps) {
     }
     played.missed ||= Object.keys(server.wrong).length > 0;
     if (when === 'soon') server.sweep();
-    assert.ok(server.open.length <= 1, 'two errands at the same time');
+    // The customer may leave after any tap, and with a time a draft posts itself then.
+    const posted = when === 'at once' ? server.live : server.open;
+    assert.ok(posted.length <= 1, 'two errands are posted, or will be');
     if (played.id) break;
   }
   return played;
@@ -224,9 +276,15 @@ const FIRST = {
     [SHOWN, { publish: 'lost' }],
     [MOVED, { cancel: 'lost' }],
   ],
+  'the connection lost while the old one was looked up': [
+    [SHOWN, { publish: 'lost' }],
+    [MOVED, { read: 'lost' }],
+  ],
   'written, and the answer lost': [[SHOWN, { create: 'unheard' }]],
   'written, and cut off on the way back': [[SHOWN, { create: 'cut off' }]],
   'written, and not read back': [[SHOWN, { create: 'unread' }]],
+  'written, and refused when it was read back': [[SHOWN, { create: 'hidden' }]],
+  'written, and the page fell over the answer': [[SHOWN, { create: 'broken' }]],
   'posted, and the answer lost': [[SHOWN, { publish: 'unheard' }]],
   'the old one cancelled, and the answer lost': [
     [SHOWN, { publish: 'lost' }],
@@ -236,19 +294,52 @@ const FIRST = {
     [SHOWN, { publish: 'lost' }],
     [MOVED, { publish: 'lost' }],
   ],
+  'the words changed, and both not known to be written': [
+    [SHOWN, { create: 'unheard' }],
+    [REWORDED, { create: 'lost' }],
+  ],
+  'the words changed and put back, and the connection lost again': [
+    [SHOWN, { publish: 'lost' }],
+    [REWORDED, { create: 'unheard' }],
+    [SHOWN, { create: 'lost' }],
+  ],
 };
 
 for (const page of Object.keys(PAGES)) {
   for (const [name, taps] of Object.entries(FIRST)) {
-    test(`${page}, ${name}: tapped again as it was, with the pin elsewhere, in other words`, async () => {
-      for (const next of [SHOWN, MOVED, REWORDED]) await assertPosted(page, [...taps, [next]]);
+    test(`${page}, ${name}: tapped again as it was, or with anything corrected`, async () => {
+      for (const next of [SHOWN, ...CHANGED]) await assertPosted(page, [...taps, [next]]);
     });
   }
+
+  test(`${page}, a custom service is given another name after a failed tap: it is posted with that one`, async () => {
+    for (const wrong of [{ create: 'lost' }, { create: 'unheard' }, { publish: 'lost' }, { publish: 'unheard' }]) {
+      await assertPosted(page, [[CUSTOM, wrong], [RENAMED]]);
+      await assertPosted(page, [[CUSTOM, wrong], [RENAMED, wrong], [CUSTOM]]);
+    }
+  });
 
   test(`${page}, nothing changed and tapped again: the same errand, written once`, async () => {
     for (const wrong of [{ create: 'lost' }, { create: 'unheard' }, { publish: 'lost' }, { publish: 'unheard' }]) {
       const { server } = await play(page, 'at once', [[SHOWN, wrong], [SHOWN, wrong], [SHOWN]]);
       assert.equal(server.errands.length, 1, JSON.stringify(wrong));
+    }
+  });
+
+  // The old one must not be written only to be cancelled: it would take a place under the limit, and with
+  // a time it would post itself if the customer left then.
+  test(`${page}, what never reached the server is not written after a correction`, async () => {
+    for (const when of WHEN) {
+      for (const next of CHANGED) {
+        const { server, error } = await play(page, when, [
+          [SHOWN, { create: 'lost' }],
+          [SHOWN, { create: 'signed out' }],
+          [next],
+        ]);
+        assert.ifError(error);
+        assert.deepEqual(server.calls, ['create', 'publish']);
+        assert.deepEqual(server.errands.map(({ input }) => input), [at(when, next).input]);
+      }
     }
   });
 
@@ -258,6 +349,7 @@ for (const page of Object.keys(PAGES)) {
       await assertPosted(page, [[GARBLED, { create: 'lost' }], [next]]);
       await assertPosted(page, [[GARBLED, { create: 'lost' }], [GARBLED], [next]]);
       await assertPosted(page, [[SHOWN, { publish: 'lost' }], [GARBLED], [next]]);
+      await assertPosted(page, [[SHOWN, { create: 'unheard' }], [GARBLED], [next]]);
     }
   });
 
@@ -317,6 +409,12 @@ test('the form, one button and then the other: still one errand', async () => {
   }
   const { server } = await play('the form', 'at once', [[SHOWN, { publish: 'lost' }], [SHOWN, {}, 'write']]);
   assert.equal(server.errands.length, 1);
+
+  const saved = new Server();
+  const errand = new PostedErrand(saved);
+  const id = await errand.write(SHOWN.input);
+  assert.equal(await errand.post(SHOWN.input), id);
+  assertOnlyThat({ server: saved, shown: SHOWN, id });
 });
 
 test('its time comes in the middle of the tap: it is posted once, for its business', async () => {
@@ -324,6 +422,37 @@ test('its time comes in the middle of the tap: it is posted once, for its busine
   await assertPosted('the form', [[SHOWN, { create: 'swept' }]]);
   await assertPosted('the form', [[FOR_BUSINESS, { create: 'swept' }]]);
   await assertPosted('the form', [[FOR_BUSINESS, { details: 'swept' }]]);
+  // Twice in one tap, that tap gives up.
+  const twice = [FOR_BUSINESS, { 0: 'swept', 4: 'swept' }];
+  const { error } = await play('the form', 'later', [twice]);
+  assert.equal(error?.code, 'ERR_ILLEGAL_TRANSITION');
+  assertOnlyThat(await play('the form', 'later', [twice, [FOR_BUSINESS]]));
+});
+
+// It may be live with nobody knowing it here, so it is not given up for one that is not posted then.
+test('the corrected errand is refused: the one before it stays, and is posted when that one is back', async () => {
+  const refused = [
+    [REWORDED, { create: 'ERR_RATE_LIMITED' }],
+    [REWORDED, { create: 'lost' }],
+    [{ ...REWORDED, business }, { details: 'ERR_ORG_ROLE_REQUIRED' }],
+  ];
+  for (const [next, wrong] of refused) {
+    const { server, errand, first } = await afterFirst(SHOWN, { publish: 'unheard' });
+    server.wrong = wrong;
+    await assert.rejects(errand.post(next.input, next.business));
+    assert.deepEqual(server.live, [first]);
+    server.limit = server.errands.length;
+    assertOnlyThat({ server, shown: SHOWN, id: await errand.post(SHOWN.input) });
+    assert.equal(first.status, 'published');
+  }
+});
+
+test('one place is left under the limit: a correction gets it, whatever became of the first try', async () => {
+  for (const next of CHANGED) {
+    const { server, errand } = await afterFirst(SHOWN, { create: 'lost' });
+    server.limit = 1;
+    assertOnlyThat({ server, shown: next, id: await errand.post(next.input) });
+  }
 });
 
 test('posted, it is over: the next errand in the conversation is another one', async () => {
@@ -363,12 +492,18 @@ test('an errand a provider answered to stays when something else is posted', asy
   }
 });
 
+test('asked for again as it was, an errand with offers opens and is not written twice', async () => {
+  const { server, errand, first } = await afterFirst(SHOWN, { publish: 'unheard' });
+  first.status = 'offers_received';
+  server.wrong = { publish: 'ERR_CONTENT_NOT_ALLOWED' };
+  await assert.rejects(errand.post(REWORDED.input), { code: 'ERR_CONTENT_NOT_ALLOWED' });
+  assert.equal(await errand.post(SHOWN.input), first.id);
+  assert.deepEqual(server.open, [first]);
+});
+
 test('an errand that is replaced is cancelled for that reason, unless it went another way in that moment', async () => {
   for (const meanwhile of [undefined, 'cancelled', 'payment_pending']) {
-    const server = new Server();
-    const errand = new PostedErrand(server);
-    server.wrong = { publish: 'unheard' };
-    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
+    const { server, errand } = await afterFirst(SHOWN, { publish: 'unheard' });
     const look = server.getMyActiveJobs.bind(server);
     server.getMyActiveJobs = async () => {
       const seen = await look();
@@ -410,11 +545,8 @@ test('another errand asked for while a tap is on its way changes nothing about t
 
 test('cancelled on another page: the tap says so, and the next one writes it again', async () => {
   for (const wrong of ['lost', 'unheard']) {
-    const server = new Server();
-    const errand = new PostedErrand(server);
-    server.wrong = { publish: wrong };
-    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
-    server.errands[0].status = 'cancelled';
+    const { server, errand, first } = await afterFirst(SHOWN, { publish: wrong });
+    first.status = 'cancelled';
     await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_ILLEGAL_TRANSITION' });
     assertOnlyThat({ server, shown: SHOWN, id: await errand.post(SHOWN.input) });
   }
@@ -422,44 +554,68 @@ test('cancelled on another page: the tap says so, and the next one writes it aga
 
 test('cancelled on another page, "Save draft" saves it again and does not open the cancelled one', async () => {
   for (const wrong of ['lost', 'unheard']) {
-    const server = new Server();
-    const errand = new PostedErrand(server);
-    server.wrong = { publish: wrong };
-    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
-    server.errands[0].status = 'cancelled';
+    const { server, errand, first } = await afterFirst(SHOWN, { publish: wrong });
+    first.status = 'cancelled';
     assertOnlyThat({ server, shown: SHOWN, button: 'write', id: await errand.write(SHOWN.input) });
   }
 });
 
+test('written with its answer lost and cancelled on another page: the next tap writes it again', async () => {
+  for (const next of [SHOWN, MOVED, REWORDED]) {
+    for (const button of ['write', 'post']) {
+      const { server, errand, first } = await afterFirst(SHOWN, { create: 'unheard' }, button);
+      first.status = 'cancelled';
+      assertOnlyThat({ server, shown: next, button, id: await errand[button](next.input) });
+    }
+  }
+});
+
 test('posted, done and closed before the next tap: that one opens it and posts no other', async () => {
-  const server = new Server();
-  const errand = new PostedErrand(server);
-  server.wrong = { publish: 'unheard' };
-  await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_NETWORK' });
-  server.errands[0].status = 'closed';
-  assert.equal(await errand.post(SHOWN.input), 'errand-1');
+  const { server, errand, first } = await afterFirst(SHOWN, { publish: 'unheard' });
+  first.status = 'closed';
+  assert.equal(await errand.post(SHOWN.input), first.id);
   assert.equal(server.errands.length, 1);
 });
 
 // The card looks at the errand's time for as long as this says no.
 test('it is written once its id has come, and no longer when its cancel went out', async () => {
+  const [shown, moved] = [SHOWN, MOVED].map((screen) => at('later', screen).input);
   const server = new Server();
   const errand = new PostedErrand(server);
-  const after = async (screen, wrong) => {
+  const after = async (input, wrong) => {
     server.wrong = wrong;
-    await assert.rejects(errand.post(screen.input));
-    return [SHOWN, MOVED].map(({ input }) => errand.has(input));
+    await assert.rejects(errand.post(input));
+    return [shown, moved].map((each) => errand.has(each));
   };
-  assert.deepEqual(await after(SHOWN, { create: 'unheard' }), [false, false]);
-  assert.deepEqual(await after(SHOWN, { publish: 'lost' }), [true, false]);
-  assert.deepEqual(await after(MOVED, { cancel: 'lost' }), [false, false]);
-  assert.deepEqual(await after(MOVED, { publish: 'lost' }), [false, true]);
+  assert.deepEqual(await after(shown, { create: 'unheard' }), [false, false]);
+  assert.deepEqual(await after(shown, { publish: 'lost' }), [true, false]);
+  assert.deepEqual(await after(moved, { cancel: 'lost' }), [false, false]);
+  assert.deepEqual(await after(moved, { publish: 'lost' }), [false, true]);
+});
+
+test('a step that is tried again keeps its key, and a corrected errand has keys of its own', async () => {
+  const server = new Server();
+  const errand = new PostedErrand(server);
+  const failing = async ({ input }, kind) => {
+    server.wrong = { [kind]: 'lost' };
+    await assert.rejects(errand.post(input, business), { code: 'ERR_NETWORK' });
+  };
+  for (const kind of ['create', 'details', 'publish']) for (let i = 0; i < 2; i += 1) await failing(SHOWN, kind);
+  for (const kind of ['create', 'cancel', 'publish']) for (let i = 0; i < 2; i += 1) await failing(REWORDED, kind);
+  await errand.post(REWORDED.input, business);
+
+  assert.deepEqual(server.errands.map(({ status }) => status), ['cancelled', 'published']);
+  const { read, ...keys } = server.keys;
+  const used = Object.fromEntries(Object.entries(keys).map(([kind, sent]) => [kind, new Set(sent).size]));
+  assert.deepEqual(used, { create: 2, details: 2, publish: 2, cancel: 1 });
+  assert.equal(new Set(Object.values(keys).flat()).size, 7);
+  assert.equal(keys.details.length, 4, 'details the server has are not sent again');
 });
 
 // Two things go wrong one after the other, at any call and in every way, and then a tap goes through.
 test('whatever went wrong twice, the tap that goes through leaves that one errand', async () => {
   const ways = {
-    create: ['lost', 'unheard', 'swept', 'signed out', 'ERR_INVALID_ARGUMENT'],
+    create: ['lost', 'unheard', 'swept', 'signed out', 'hidden', 'ERR_INVALID_ARGUMENT'],
     details: ['lost', 'unheard', 'swept', 'ERR_ORG_ROLE_REQUIRED'],
     publish: ['lost', 'unheard', 'ERR_VERIFICATION_REQUIRED'],
     cancel: ['lost', 'unheard', 'signed out'],
@@ -467,6 +623,7 @@ test('whatever went wrong twice, the tap that goes through leaves that one erran
   };
   let ends = 0;
   const from = async (when, taps, more) => {
+    if (more > 0) await from(when, [...taps, [GARBLED]], more - 1);
     for (const screen of [SHOWN, MOVED, FOR_BUSINESS]) {
       const through = await play('the form', when, [...taps, [screen]]);
       assertOnlyThat(through);
@@ -483,15 +640,91 @@ test('whatever went wrong twice, the tap that goes through leaves that one erran
     }
   };
   for (const when of ['at once', 'soon']) await from(when, [], 2);
-  assert.ok(ends > 2000, `${ends} ways`);
+  assert.ok(ends > 4000, `${ends} ways`);
+});
+
+/** A point as the database gives it out: its bytes in hex, with the system it is in. */
+function pointAsHex(longitude, latitude) {
+  const bytes = new DataView(new ArrayBuffer(25));
+  bytes.setUint8(0, 1);
+  bytes.setUint32(1, 0x20000001, true);
+  bytes.setUint32(5, 4326, true);
+  bytes.setFloat64(9, longitude, true);
+  bytes.setFloat64(17, latitude, true);
+  return Buffer.from(bytes.buffer).toString('hex').toUpperCase();
+}
+
+// Were anything lost between what is sent and the row that comes back, a corrected errand would be taken
+// for the one before it, cancelled and written a second time.
+test('a corrected errand is known again in the row the server answers with', async () => {
+  const input = {
+    ...custom,
+    pickup: { label: 'The market', point: { latitude: 6.123456789012345, longitude: 3.1 }, landmarkNote: 'Blue gate' },
+    destination: { label: 'The station', point: { latitude: -1.9, longitude: 30.000000000000004 } },
+    scheduledAt: new Date('2027-01-05T09:00:00Z'),
+    preferredPrice: { amountMinor: 150000, currency: 'NGN' },
+    itemFloat: { amountMinor: 200000, currency: 'NGN' },
+    mediaPaths: ['me/front.jpg', 'me/back.jpg'],
+  };
+  const sent = [];
+  const gateway = new SupabaseGateway({});
+  gateway.rpc = async (name, args) => {
+    sent.push([name, args]);
+    if (sent.length === 1) fail('ERR_NETWORK');
+    return 'request-1';
+  };
+  gateway.selectSingle = async () => {
+    const [, p] = sent.findLast(([name]) => name === 'create_request');
+    return {
+      id: 'request-1',
+      customer_id: 'me',
+      service_categories: { key: p.p_category_key },
+      is_custom_category: p.p_is_custom_category,
+      custom_category_label: p.p_custom_category_label,
+      description: p.p_description,
+      urgency: p.p_urgency,
+      status: sent.at(-1)[0] === 'publish_request' ? 'published' : 'draft',
+      pickup_label: p.p_pickup_label,
+      pickup_point: pointAsHex(p.p_pickup_lng, p.p_pickup_lat),
+      pickup_landmark_note: p.p_pickup_landmark_note,
+      destination_label: p.p_destination_label,
+      destination_point: pointAsHex(p.p_destination_lng, p.p_destination_lat),
+      destination_landmark_note: null,
+      scheduled_at: '2027-01-05T09:00:00+00:00',
+      preferred_price_minor: p.p_preferred_price_minor,
+      item_float_minor: p.p_item_float_minor,
+      declared_value_minor: null,
+      currency: 'NGN',
+      created_at: '2026-12-31T09:00:00+00:00',
+    };
+  };
+  gateway.selectList = async () => [{ storage_path: 'me/back.jpg' }, { storage_path: 'me/front.jpg' }];
+
+  const errand = new PostedErrand(new SupabaseRequestRepository(gateway));
+  const before = { ...input, pickup: { ...input.pickup, point: { latitude: 6.1, longitude: 3.1 } } };
+  await assert.rejects(errand.post(before), { code: 'ERR_NETWORK' });
+  await errand.post(input);
+  assert.deepEqual(sent.map(([name]) => name), ['create_request', 'create_request', 'publish_request']);
 });
 
 // The browser tests post to a stand-in server. Where it refuses in another way than the real one, the
 // class goes another way there, and those tests say nothing about it.
-test('on the stand-in server of the browser tests: posted or cancelled on its own page meanwhile', async () => {
+test('on the stand-in server of the browser tests: corrected, posted and cancelled as on the real one', async () => {
   mockBehavior.latencyMs = 2;
   const requests = new MockRequestRepository(createMockDatabase(), mockBehavior);
   const errand = new PostedErrand(requests);
+  const before = await requests.getMyActiveJobs();
+  const answerLost = async ({ input }) => {
+    mockBehavior.answersLost = true;
+    await assert.rejects(errand.post(input), { code: 'ERR_NETWORK' });
+    mockBehavior.answersLost = false;
+  };
+
+  await answerLost(SHOWN);
+  await answerLost(MOVED);
+  const corrected = await errand.post(REWORDED.input);
+
+  // Posted on its own page meanwhile, and then one that is cancelled there.
   const posted = await errand.write(parcel);
   await requests.publishRequest(posted, 'the key of its own page');
   assert.equal(await errand.post(parcel), posted);
@@ -502,16 +735,16 @@ test('on the stand-in server of the browser tests: posted or cancelled on its ow
 
   // Posted, the answer lost, and cancelled then.
   const unheard = await errand.write(parcel);
-  mockBehavior.answersLost = true;
-  await assert.rejects(errand.post(parcel), { code: 'ERR_NETWORK' });
-  mockBehavior.answersLost = false;
+  await answerLost(SHOWN);
   await requests.cancelRequest(unheard, 'changed_mind', 'a third key of its own page');
   await assert.rejects(errand.post(parcel), { code: 'ERR_ILLEGAL_TRANSITION' });
 
   const again = await errand.post(parcel);
-  const live = (await requests.getMyActiveJobs()).filter(({ status }) => status === 'published');
-  const all = [posted, cancelled, unheard, again];
-  assert.deepEqual(all.map((id) => live.some((job) => job.id === id)), [true, false, false, true]);
+  const open = (await requests.getMyActiveJobs()).filter(({ id }) => !before.some((job) => job.id === id));
+  assert.deepEqual(
+    open.map(({ id, status }) => [id, status]).sort(),
+    [corrected, posted, again].map((id) => [id, 'published']).sort(),
+  );
 
   for (const call of [
     requests.publishRequest('nobody knows it', 'a key for nothing'),
