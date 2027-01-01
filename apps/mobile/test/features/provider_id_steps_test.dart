@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/provider_kyc.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/features/provider/provider_feed_page.dart';
@@ -144,21 +149,29 @@ void main() {
       });
     }
 
-    testWidgets('a reason this version does not know is a general one', (
-      tester,
-    ) async {
-      final app = await openKyc(
-        tester,
-        idHalves(
-          KycStepStatus.rejected,
-          KycStepStatus.inReview,
-          numberReason: 'kycRejectSomethingNew',
-        ),
-        overall: KycStepStatus.rejected,
-      );
-      expect(onTile(l10n.kycRejectOther), findsOneWidget);
-      await app.dispose(tester);
-    });
+    for (final String? reason in <String?>[
+      'kycRejectOther',
+      'kycRejectSomethingNew',
+      null,
+    ]) {
+      testWidgets('another reason, or one this version does not know, is '
+          'about the ID ($reason)', (tester) async {
+        final app = await openKyc(
+          tester,
+          idHalves(
+            KycStepStatus.rejected,
+            KycStepStatus.rejected,
+            numberReason: reason,
+            photoReason: reason,
+          ),
+          overall: KycStepStatus.rejected,
+        );
+        // Once, and not as a "step", which the person was never shown.
+        expect(onTile(l10n.idNotApproved), findsOneWidget);
+        expect(find.text(l10n.kycRejectOther), findsNothing);
+        await app.dispose(tester);
+      });
+    }
   });
 
   testWidgets('a country that asks for one half keeps the tile it had', (
@@ -346,6 +359,116 @@ void main() {
     await app.dispose(tester);
   });
 
+  testWidgets('an approval that was taken back is known to the whole app once '
+      'this page has read it', (tester) async {
+    final app = await openKyc(
+      tester,
+      idHalves(
+        KycStepStatus.rejected,
+        KycStepStatus.verified,
+        numberReason: 'kycRejectMismatch',
+      ),
+      overall: KycStepStatus.rejected,
+      prepare: (app) {
+        final id = app.behavior.currentUserId;
+        app.database.users[id] = app.database.users[id]!.copyWith(
+          providerVerification: VerificationStatus.verified,
+        );
+      },
+    );
+    VerificationStatus known() =>
+        app.container.read(authStateProvider).value!.user!.providerVerification;
+    // The list and the account do not agree yet, and the app asked about it.
+    expect(known(), VerificationStatus.verified);
+    final id = app.behavior.currentUserId;
+    app.database.users[id] = app.database.users[id]!.copyWith(
+      providerVerification: VerificationStatus.rejected,
+    );
+    await goTo(tester, app, AppRoutes.customerHome);
+    await goTo(tester, app, AppRoutes.providerKyc);
+    expect(known(), VerificationStatus.rejected);
+    await goTo(tester, app, AppRoutes.customerProfile);
+    expect(find.text(l10n.verificationRejected), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  group('a weak connection', () {
+    Future<(TestApp, _Spoken)> listening(WidgetTester tester) async {
+      late _Spoken list;
+      final app = await openKyc(
+        tester,
+        idHalves(KycStepStatus.inReview, KycStepStatus.inReview),
+        submitted: DateTime.utc(2100),
+        overrides: [
+          providerKycRepositoryProvider.overrideWith(
+            (ref) => list = _Spoken(
+              ref.watch(mockDatabaseProvider),
+              ref.watch(mockBehaviorProvider),
+            ),
+          ),
+        ],
+      );
+      return (app, list);
+    }
+
+    testWidgets('a reading that fails later takes nothing off the page', (
+      tester,
+    ) async {
+      final (app, list) = await listening(tester);
+      list.says.add(kycOf(app));
+      await settle(tester);
+      expect(onTile(l10n.verificationPending), findsOneWidget);
+      // The app asks again by itself for some 40 seconds, and then gives up.
+      list
+        ..down = true
+        ..says.addError(const AppError(ErrorCodes.network));
+      for (var second = 1; second <= 60; second++) {
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          onTile(l10n.verificationPending),
+          findsOneWidget,
+          reason: 'after $second seconds',
+        );
+      }
+      final read = app.container.read(providerKycProfileProvider);
+      expect(read.isLoading, isFalse, reason: 'it has given up');
+      expect(read.hasError, isTrue);
+      // The list itself goes on, and what it says next is there at once.
+      list.says.add(
+        kycOf(app).copyWith(
+          steps: idHalves(KycStepStatus.verified, KycStepStatus.verified),
+          overallStatus: KycStepStatus.verified,
+        ),
+      );
+      await settle(tester);
+      expect(onTile(l10n.verificationVerified), findsOneWidget);
+      await app.dispose(tester);
+    });
+
+    testWidgets('where nothing was ever read it says so, and offers to retry', (
+      tester,
+    ) async {
+      final (app, list) = await listening(tester);
+      list
+        ..down = true
+        ..says.addError(const AppError(ErrorCodes.network));
+      // While the app asks again by itself this page waits, as every page.
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byType(SSkeletonListTile), findsWidgets);
+      expect(find.text(l10n.stateErrorGeneric), findsNothing);
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.text(l10n.stateErrorGeneric), findsOneWidget);
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      list.down = false;
+      await tester.tap(find.text(l10n.actionRetry));
+      await settle(tester);
+      list.says.add(kycOf(app));
+      await settle(tester);
+      expect(onTile(l10n.verificationPending), findsOneWidget);
+      await app.dispose(tester);
+    });
+  });
+
   testWidgets('verified: one button, and it leads to the errands', (
     tester,
   ) async {
@@ -418,6 +541,8 @@ void main() {
     await tapOn(tester, kycNext);
     await fillForm(tester);
     await tapOn(tester, idSend);
+    // It asked for what has been done now.
+    expect(find.text(l10n.providerDocsIntro), findsNothing);
     expect(tester.widget<SButton>(skip).label, l10n.actionContinue);
     await tapOn(tester, skip);
     expect(
@@ -480,6 +605,26 @@ class _SlowList extends MockProviderKycRepository {
   Stream<ProviderKycProfile> watchKycProfile() async* {
     await Future<void>.delayed(takes);
     yield await getKycProfile();
+  }
+}
+
+/// A list that says what the test says, when the test says it. Where the line
+/// is [down], the first reading of whoever starts to listen fails.
+class _Spoken extends MockProviderKycRepository {
+  _Spoken(super.db, super.behavior);
+
+  final StreamController<ProviderKycProfile> says =
+      StreamController<ProviderKycProfile>.broadcast();
+  bool down = false;
+
+  @override
+  Stream<ProviderKycProfile> watchKycProfile() async* {
+    if (down) {
+      yield* Stream<ProviderKycProfile>.error(
+        const AppError(ErrorCodes.network),
+      );
+    }
+    yield* says.stream;
   }
 }
 

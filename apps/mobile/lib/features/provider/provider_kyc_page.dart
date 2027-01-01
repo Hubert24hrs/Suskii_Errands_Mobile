@@ -44,6 +44,9 @@ class _ProviderKycPageState extends ConsumerState<ProviderKycPage> {
   /// looks once, not with every reading.
   DateTime? _lookedAt;
 
+  /// Whether the person was approved when this page last looked.
+  bool? _approved;
+
   bool _leaving = false;
 
   @override
@@ -60,6 +63,7 @@ class _ProviderKycPageState extends ConsumerState<ProviderKycPage> {
     final profile = read.value;
     if (read.isLoading || read.hasError || profile == null) return;
     if (_answer != null) setState(() => _answer = null);
+    _compareStanding(profile);
     final sent = profile.lastSentAt;
     // A form on its way does it itself.
     if (sent == null || sent == _lookedAt || ref.read(idTripProvider) != null) {
@@ -67,6 +71,20 @@ class _ProviderKycPageState extends ConsumerState<ProviderKycPage> {
     }
     _lookedAt = sent;
     unawaited(ref.read(kycHandOverProvider).onOpening(profile));
+  }
+
+  /// Staff approve, and take an approval back, on the server. Profile and the
+  /// router go by the app's own copy, so it is read again where it says
+  /// something else than this list: once for each answer, not with every
+  /// reading.
+  void _compareStanding(ProviderKycProfile profile) {
+    final approved = profile.overallStatus == KycStepStatus.verified;
+    if (approved == _approved) return;
+    _approved = approved;
+    final held = ref.read(authStateProvider).value?.user?.providerVerification;
+    if (approved != (held == VerificationStatus.verified)) {
+      unawaited(ref.read(providerStandingProvider).refresh());
+    }
   }
 
   /// Opens the form for [kind], and once it is sent the next one still
@@ -147,6 +165,10 @@ class _ProviderKycPageState extends ConsumerState<ProviderKycPage> {
         child: answer != null
             ? _list(l10n, answer, reading: false)
             : read.when(
+                // A reading that fails takes nothing off the page: neither
+                // while the app tries again by itself nor after that.
+                skipLoadingOnReload: read.hasValue && read.retrying,
+                skipError: true,
                 loading: () => const Padding(
                   padding: EdgeInsets.all(SSpacing.xl),
                   child: Column(
@@ -187,11 +209,15 @@ class _ProviderKycPageState extends ConsumerState<ProviderKycPage> {
     // Where the first half of the ID stands, all of it does.
     final idPlace = profile.steps.indexWhere((s) => idSteps.contains(s.kind));
     final busy = reading || trip != null;
+    final nothingSent =
+        trip == null &&
+        (id == null ? next != null : id.stage == IdStage.notStarted);
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
         if (!verified) ...<Widget>[
-          if (widget.firstRun) ...<Widget>[
+          // It says to send the ID, so it goes once that is done.
+          if (widget.firstRun && nothingSent) ...<Widget>[
             Text(
               l10n.providerDocsIntro,
               key: const ValueKey<String>('kyc.firstRunIntro'),
