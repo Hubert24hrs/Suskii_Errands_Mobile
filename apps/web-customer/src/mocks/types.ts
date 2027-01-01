@@ -471,6 +471,8 @@ export interface Offer {
   /** Jobs that customers confirmed. Undefined when their card could not be read. */
   providerJobsCompleted?: number;
   providerTrustLevel: TrustLevel;
+  /** Staff have approved this person's ID. True only when the server says so. */
+  providerVerified?: boolean;
   amount: Money;
   status: OfferStatus;
   /** Negotiation round (1-based). Server enforces max rounds per category. */
@@ -1038,31 +1040,33 @@ export interface CountryPack {
   /** The networks shown under mobile money (Rwanda: MTN MoMo, Airtel Money). */
   mobileMoneyNetworks?: string[];
   /** The kinds of ID a person here may give, under the pack's own names and in its order
-   * (`countries.config.client.accepted_id_types`): Rwanda `national_id`, `passport`.
-   * `submit_identity_document` refuses any other kind. See `idTypesFor`. */
+   * (`countries.config.client.accepted_id_types`): Nigeria `nin`, `passport`, `drivers_licence`.
+   * The server refuses any other kind. See `offeredIdTypes` in lib/idTypes.ts. */
   acceptedIdTypes?: string[];
+  /** What the server says about a kind of ID in place of the site's own words, by kind
+   * (`countries.config.client.id_type_details`). Mostly empty. */
+  idTypeDetails?: Record<string, IdTypeDetails>;
+}
+
+/** The keyboard a number is typed with. */
+export type IdKeyboard = 'digits' | 'text';
+
+/** What the server says about one kind of ID. What it does not say is missing here. */
+export interface IdTypeDetails {
+  label?: string;
+  numberLabel?: string;
+  numberHint?: string;
+  keyboard?: IdKeyboard;
+  /** Whether a picture belongs to this kind. Without one no path is sent. */
+  needsPhoto: boolean;
+  /** What to photograph. */
+  photoHint?: string;
 }
 
 /** The methods a pay screen offers: the pack's list, else card alone. */
 export function paymentMethodsFor(pack: CountryPack | undefined | null): PaymentMethod[] {
   const methods = pack?.paymentMethods ?? [];
   return methods.length > 0 ? methods : ['card'];
-}
-
-/** The ID kinds offered when the pack names none (an older server): Nigeria's, the list
- * every form offered before packs carried their own. */
-export const FALLBACK_ID_TYPES: readonly string[] = [
-  'nin',
-  'bvn',
-  'voters_card',
-  'drivers_licence',
-  'passport',
-];
-
-/** The ID kinds a verification form offers: the pack's list, else `FALLBACK_ID_TYPES`. */
-export function idTypesFor(pack: CountryPack | undefined | null): readonly string[] {
-  const kinds = pack?.acceptedIdTypes ?? [];
-  return kinds.length > 0 ? kinds : FALLBACK_ID_TYPES;
 }
 
 export function offersSignIn(pack: CountryPack | undefined | null, method: string): boolean {
@@ -1379,6 +1383,8 @@ export interface KycStep {
   submittedAt?: Date;
   reviewedAt?: Date;
   rejectionReasonKey?: string;
+  /** The kind of ID on file, in the pack's word for it. On `government_id` only. */
+  idType?: string;
 }
 
 export interface ProviderKycProfile {
@@ -1397,6 +1403,22 @@ export interface ProviderOnboardingInput {
   serviceCategoryIds: string[];
   serviceAreaIds: string[];
   vehicleType?: VehicleType;
+}
+
+/** The ID in one form (`submit_identity`). What is not asked for is left out, never sent empty. */
+export interface IdentityInput {
+  idType: string;
+  idNumber: string;
+  /** `<user id>/<file>` in `kyc-docs`. Without one the photo on file stays. */
+  photoPath?: string;
+  /** Two letters, for a passport and a driver's licence. */
+  issuingCountry?: string;
+  /** As printed on the ID. Asked for only while the server's switch `kyc.id_details` is on. */
+  firstName?: string;
+  lastName?: string;
+  /** `YYYY-MM-DD`, and text from the form to the server: a `Date` is a moment, and read in another
+   * time zone it can be the day before. */
+  dateOfBirth?: string;
 }
 
 /** Step input, typed per kind (the mobile `submitStep(kind, Object input)`). */

@@ -19,6 +19,7 @@ the same signatures. Wired so far: auth + user profile.
 | `errors.ts` | `AppError` + `ErrorCodes` (the mobile codes plus the marketplace/chat codes from the state-machine docs). |
 | `behavior.ts` | `mockBehavior` switches (latency, offline, failNextCalls, failNextPayment, failLiveness, delays, per-currency withdrawal approval thresholds), the `gate()`, `Emitter`, `IdempotencyStore`, and `simulateCustomerCharge` / `simulateJobEarnings` / `applyBps` / `roundHalfEven` — the only place money math happens. |
 | `fixtures.ts` | `MockDatabase` seed + event channels; `db` shared instance, `createMockDatabase()` for isolated tests/resets. |
+| `identityRules.ts` | What the server takes as an ID number, a name and a birth date, for `repos/providerKyc.ts`. |
 | `repos/*.ts` | Repository implementations (see below). |
 | `repositories.ts` | Barrel: classes + ready-made singletons over `db`/`mockBehavior`. |
 | `../lib/money.ts` | Exponent table (UGX/XOF/… = 0), `formatMoney`, `parseMajorUnits` (string math only). |
@@ -50,8 +51,9 @@ the same signatures. Wired so far: auth + user profile.
   wallet balance, 4 transactions, trusted contact `tc-1`.
 - `user-chidi` — unverified customer (NG) for the
   `ERR_VERIFICATION_REQUIRED` flows.
-- `user-keza` — customer in Rwanda (RW, RWF, no decimals) with a saved home address and nothing
-  else seeded.
+- `user-keza` — customer in Rwanda (RW, RWF, no decimals) with a saved home address, who applied as a
+  provider: staff could not read the photo of the ID.
+- `user-ife` — wants to run errands (NG), sent the number of the ID and no photo.
 - `user-bisi` — has just signed up (NG): no phone number yet, so the site asks for one.
 - Requests: `req-1` negotiating with offers `offer-1a` (pending), `offer-1b`
   (pending, round 3, with its answered rounds `offer-1b-r1/r2`), `offer-1c` (expired) · `req-2` in_progress (PIN 428135,

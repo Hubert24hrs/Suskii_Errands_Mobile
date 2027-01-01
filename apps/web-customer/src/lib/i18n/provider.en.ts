@@ -1,6 +1,8 @@
 // Provider mode strings (English). The same screens and wording as the mobile
 // app's provider side (packages/suskii_l10n app_en.arb), kept in their own file.
 
+import identityEn from './identity.en';
+
 const providerEn = {
   modeCustomer: 'Customer mode',
   modeProvider: 'Provider mode',
@@ -38,6 +40,8 @@ const providerEn = {
     docExpiry: '{document} expires in {days} days',
     nearby: 'Open requests near you',
     nearbyEmpty: 'No open requests near you right now.',
+    // A browser gets no alerts, and the site cannot tell whether this person's phone shows them.
+    nearbyAlerts: 'The Suskii app for Android can alert you when somebody nearby posts an errand.',
     seeArea: 'See the area on a map',
     areaNote: 'About one kilometre around the pickup. You get the exact address once the customer has paid.',
     budget: 'Customer budget',
@@ -350,27 +354,47 @@ const providerEn = {
     },
   },
   kyc: {
+    // "From your profile" in the app. Here the home page asks for it.
     firstRunIntro:
-      'Upload your ID document and the other checks so customers can trust you. You can do it now or later from your profile.',
+      'Send your ID so customers can trust you. You can do it now or later from the home page.',
     skip: 'Skip for now',
+    continue: 'Continue',
     reminderTitle: 'Finish your provider verification',
-    reminderBody: 'Add your documents to start getting jobs.',
+    reminderBody: 'Add your ID to start getting jobs.',
     reminderAction: 'Continue',
     title: 'Verification',
-    intro: 'Complete each step. Our team reviews your documents before you can go online.',
-    submit: 'Submit for review',
-    submitted: 'Submitted for review.',
+    intro: 'Suskii checks your ID before you can take errands.',
     next: 'Next: {step}',
     editServices: 'Services and state',
+    // Pending, Verified and Rejected, and before them what is missing (owner, 2026-12-30).
     overall: {
       not_started: 'Not started',
       consent_pending: 'Consent needed',
       in_progress: 'In progress',
-      in_review: 'In review',
+      in_review: 'Pending',
       verified: 'Verified',
-      rejected: 'Needs changes',
+      rejected: 'Rejected',
       expired: 'Expired',
     },
+    id: identityEn,
+    // The app says that the answer will be seen there. Somebody who sent it here may have the app too.
+    idWaiting: 'We have your ID. We tell you here and in the app when somebody has looked at it.',
+    // Another step that is with staff.
+    waiting: 'Somebody at Suskii will look at it, and you will see the answer here.',
+    birthMonths: [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ],
     refused: {
       kycRejectPoliceClearanceExpired: 'Your police clearance certificate has expired. Submit a current one.',
       kycRejectDocUnreadable: 'We could not read your document. Upload a clearer photo.',
@@ -395,18 +419,18 @@ const providerEn = {
     update: 'Update',
     save: 'Submit',
     saved: 'Submitted.',
-    idType: 'ID type',
     idTypes: {
-      nin: 'NIN',
-      bvn: 'BVN',
+      nin: 'National Identification Number (NIN)',
+      bvn: 'Bank Verification Number (BVN)',
       voters_card: "Voter's card",
       passport: 'International passport',
       drivers_licence: "Driver's licence",
       national_id: 'National ID',
       ghana_card: 'Ghana Card',
       sa_id: 'South African ID',
+      resident_id: 'Resident ID card (foreign residents)',
+      refugee_id: 'Refugee ID card',
     },
-    idNumber: 'ID number',
     selfieBody: 'The selfie check needs your phone camera. Open the Suskii app to take it.',
     file: 'Upload a photo or PDF',
     fileType: 'Use a JPEG or PNG photo, or a PDF, of up to 15 MB.',

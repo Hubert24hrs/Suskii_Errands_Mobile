@@ -1,15 +1,29 @@
 'use client';
 
+// What a provider sends before they may take errands, and how it stands. An ID is one thing here although
+// the server knows it as two steps, and it has a form of its own (IdForm.tsx). Every other step of the
+// country's list keeps a place and a form of its own. Mirrors
+// apps/mobile/lib/features/provider/provider_kyc_page.dart.
+
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
-import { bootstrapRepository, mediaUploadRepository, providerKycRepository } from '@/lib/repositories';
+import {
+  authRepository,
+  bootstrapRepository,
+  mediaUploadRepository,
+  providerKycRepository,
+} from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { idTypeLabel } from '@/lib/idTypes';
+import { elevenDigits } from '@/lib/idForm';
+import { ID_STEPS, idState, lastSentAt, nextToSend, type IdState } from '@/lib/idState';
+import { cleanIdNumber, idKindWords, idNumberFits, offeredIdTypes } from '@/lib/idTypes';
+import { idActionLabel, idStageBody, idStageLabel, idStageTone } from '@/lib/idWords';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
-import { idTypesFor } from '@/mocks/types';
+import { SentIdentity, type IdOutcome } from '@/lib/sentIdentity';
+import { within } from '@/lib/within';
 import type {
   KycStep,
   KycStepInput,
@@ -18,9 +32,12 @@ import type {
   PayoutAccountResult,
   ProviderKycProfile,
 } from '@/mocks/types';
+import { useModeSwitch } from '@/components/ModeSwitch';
 import { PhoneNumberField, usePhoneNumber } from '@/components/PhoneNumberField';
+import { useSession } from '@/components/Session';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
+import { IdForm } from './IdForm';
 import {
   Notice,
   ProviderPage,
@@ -28,6 +45,7 @@ import {
   btnSecondary,
   card,
   errorText,
+  fill,
   inputClass,
   labelClass,
   mutedText,
@@ -39,6 +57,28 @@ type Feedback = { text: string; tone: 'success' | 'error' } | undefined;
 
 /** A file kyc-docs would refuse, caught before it is sent. */
 class FileNotAccepted extends Error {}
+
+/** A number that cannot be a NIN or a BVN. */
+class NumberNotAccepted extends Error {}
+
+const KYC = ['provider', 'kyc'] as const;
+
+/** What else on the site goes by how the person stands. */
+const STANDING = [['bootstrap'], ['provider', 'home'], ['user', 'me']] as const;
+
+/** The ID on its way, one for each person for as long as they are on the site: it must not end with the
+ * page it was sent from. Somebody else gets a new client, and with it a new one of these (Providers). */
+const sentIdentities = new WeakMap<QueryClient, SentIdentity>();
+
+function useSentIdentity(): SentIdentity {
+  const client = useQueryClient();
+  let sent = sentIdentities.get(client);
+  if (sent === undefined) {
+    sent = new SentIdentity(providerKycRepository);
+    sentIdentities.set(client, sent);
+  }
+  return sent;
+}
 
 function tone(status: KycStepStatus) {
   switch (status) {
@@ -56,14 +96,6 @@ function tone(status: KycStepStatus) {
   }
 }
 
-const WAITS_FOR_THE_PERSON: readonly KycStepStatus[] = ['not_started', 'consent_pending', 'rejected', 'expired'];
-
-/** The first step that still waits for the person; undefined once staff have everything. A number
- * without its photo reads "in progress": what is missing is the photo, not the number. */
-function nextToSend(profile: ProviderKycProfile): KycStep | undefined {
-  return profile.steps.find((s) => s.required && WAITS_FOR_THE_PERSON.includes(s.status));
-}
-
 /** Why staff turned a step down, in the app's words. A reason this version does not know still gets some. */
 function refusalText(t: Dictionary['provider']['kyc'], step: KycStep): string {
   const reasons: Record<string, string> = t.refused;
@@ -73,117 +105,274 @@ function refusalText(t: Dictionary['provider']['kyc'], step: KycStep): string {
 export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider.kyc;
   const queryClient = useQueryClient();
-  const profile = useQuery({ queryKey: ['provider', 'kyc'], queryFn: () => providerKycRepository.getKycProfile() });
-  const [open, setOpen] = useState<KycStepKind>();
-  const [busy, setBusy] = useState(false);
+  const session = useSession();
+  const { switching, switchTo } = useModeSwitch(locale);
+  const sent = useSentIdentity();
+  const { trip, lost } = useSyncExternalStore(sent.onChange, sent.onItsWay, sent.onItsWay);
+  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
+  const profile = useQuery({
+    queryKey: KYC,
+    // Somebody may look at the ID while the page is open. A reading that fails or never ends is skipped:
+    // what stands on the page stays, and the next one comes all the same.
+    queryFn: () => within(30_000, providerKycRepository.getKycProfile()),
+    refetchInterval: 15_000,
+  });
+  /** The form that is open. An ID is taken as it stood then. */
+  const [open, setOpen] = useState<{ kind: KycStepKind; id?: IdState }>();
   const [notice, setNotice] = useState<Feedback>();
-  const reviewKey = useRef<string>(undefined);
-  const next = profile.data && nextToSend(profile.data);
+  /** Staff decided while somebody filled in the form. */
+  const [checked, setChecked] = useState(false);
   // From onboarding at sign up: the documents can wait (owner brief 2026-12-01).
   const [firstRun, setFirstRun] = useState(false);
   useEffect(() => setFirstRun(new URLSearchParams(window.location.search).get('firstRun') === '1'), []);
 
-  async function submitForReview() {
-    setBusy(true);
+  const pack = bootstrap.data?.countryPack;
+  const data = profile.data;
+  const id = data && idState(data, pack);
+  const next = data && nextToSend(data, pack);
+  // Decided for this person as a whole, and nothing has run out since.
+  const verified = data !== undefined && next === undefined && data.overallStatus === 'verified';
+  // It says to send the ID, so it goes once that is done.
+  const nothingSent = trip === null && (id === undefined ? next !== undefined : id.stage === 'notStarted');
+
+  /** Puts an answer of the server on the page. A reading on its way may be older, and would undo it. */
+  async function show(answer: ProviderKycProfile) {
+    await queryClient.cancelQueries({ queryKey: KYC });
+    queryClient.setQueryData(KYC, answer);
+  }
+
+  async function handOver(answer: ProviderKycProfile) {
+    const told = await sent.handOver(answer, pack);
+    if (told === undefined) return;
+    await show(told);
+    for (const queryKey of STANDING) void queryClient.invalidateQueries({ queryKey });
+  }
+
+  // When the page opens, and after each sending: a hand-over that got lost is made up for, and so is one
+  // an older version of this page left to a button. Once for each sending and not with every reading.
+  const sentAt = data && lastSentAt(data)?.getTime();
+  const mayHandOver = data !== undefined && !bootstrap.isPending && trip === null;
+  useEffect(() => {
+    if (mayHandOver && sentAt !== undefined) void handOver(data);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mayHandOver, sentAt]);
+
+  // Staff approve, and take an approval back, while the page is open. The other pages are read again.
+  const overall = data?.overallStatus;
+  const stood = useRef(overall);
+  useEffect(() => {
+    if (overall === undefined || overall === stood.current) return;
+    const first = stood.current === undefined;
+    stood.current = overall;
+    if (!first) for (const queryKey of STANDING) void queryClient.invalidateQueries({ queryKey });
+  }, [overall, queryClient]);
+
+  function openStep(kind: KycStepKind) {
     setNotice(undefined);
-    reviewKey.current ??= newIdempotencyKey();
-    try {
-      await providerKycRepository.submitForReview(reviewKey.current);
-      reviewKey.current = undefined;
-      setNotice({ text: t.submitted, tone: 'success' });
-      await queryClient.invalidateQueries({ queryKey: ['provider', 'kyc'] });
-    } catch (error) {
-      setNotice({ text: errorText(dict, error), tone: 'error' });
-    } finally {
-      setBusy(false);
+    setChecked(false);
+    sent.forgetLost();
+    setOpen({ kind, id: ID_STEPS.includes(kind) ? id : undefined });
+  }
+
+  /** On to the next one still missing: people typed the ID number, saw it listed and left, and nobody can
+   * check a number without the photo. Only where `kind` is still open. */
+  function goOnFrom(kind: KycStepKind, answer: ProviderKycProfile) {
+    const following = nextToSend(answer, pack);
+    setOpen((now) =>
+      now?.kind !== kind
+        ? now
+        : // Refused at once, which its place on the page says.
+          following === undefined || following === kind
+          ? undefined
+          : { kind: following, id: ID_STEPS.includes(following) ? idState(answer, pack) : undefined },
+    );
+  }
+
+  async function sendId(what: Pick<Parameters<SentIdentity['send']>[0], 'picture' | 'form'>): Promise<IdOutcome> {
+    const outcome = await sent.send({
+      ...what,
+      person: session.status === 'signed_in' ? session.userId : session.status === 'signed_out' ? null : undefined,
+      watchSession: (onChange) => authRepository.watchSession(onChange),
+    });
+    if (outcome.how === 'sent') {
+      await show(outcome.profile);
+      goOnFrom('government_id', outcome.profile);
+      void handOver(outcome.profile);
+    } else if (outcome.how === 'checked') {
+      setOpen((now) => (now?.kind === 'government_id' ? undefined : now));
+      setChecked(true);
+      void queryClient.invalidateQueries({ queryKey: KYC });
+    } else if (outcome.how === 'failed' && outcome.earlier) {
+      // An earlier form is on file that nobody was told about.
+      void queryClient.invalidateQueries({ queryKey: KYC });
     }
+    return outcome;
   }
 
   return (
     <ProviderPage locale={locale} dict={dict}>
       <div className="flex flex-wrap items-center justify-between gap-md">
         <h1 className={pageTitle}>{t.title}</h1>
-        {profile.data ? (
-          <StatusChip label={t.overall[profile.data.overallStatus]} tone={tone(profile.data.overallStatus)} />
-        ) : null}
+        {data === undefined ? null : id !== undefined && (next === undefined || next === 'government_id') && !verified ? (
+          <StatusChip label={idStageLabel(dict, id.stage)} tone={idStageTone(id.stage)} />
+        ) : (
+          <StatusChip label={t.overall[data.overallStatus]} tone={tone(data.overallStatus)} />
+        )}
       </div>
-      {firstRun ? (
+      {firstRun && nothingSent ? (
         <p data-testid="kyc-first-run" className="text-body-large text-ink-primary dark:text-ink-dark-primary">
           {t.firstRunIntro}
         </p>
       ) : null}
-      <p className={mutedText}>{t.intro}</p>
+      {verified ? null : <p className={mutedText}>{t.intro}</p>}
       <Link href={`/${locale}/provider/onboarding`} className="text-label-large text-brand-primary hover:underline dark:text-brand-secondary">
         {t.editServices}
       </Link>
       <Notice text={notice?.text} tone={notice?.tone} />
-      {profile.isPending ? (
-        <StateBlock variant="loading" />
-      ) : profile.isLoadingError ? (
-        <StateBlock variant="error" errorMessage={errorText(dict, profile.error)} retryLabel={dict.common.retry} onRetry={() => void profile.refetch()} />
+      {data === undefined ? (
+        profile.isError ? (
+          <StateBlock variant="error" errorMessage={errorText(dict, profile.error)} retryLabel={dict.common.retry} onRetry={() => void profile.refetch()} />
+        ) : (
+          <StateBlock variant="loading" />
+        )
       ) : (
         <>
           <ul className="flex flex-col gap-md" data-testid="kyc-steps">
-            {profile.data.steps.map((step) => (
-              <li key={step.kind} className={`${card} flex flex-col gap-md`} data-testid={`kyc-step-${step.kind}`}>
-                <div className="flex flex-wrap items-center justify-between gap-sm">
-                  <span className={sectionTitle}>{t.steps[step.kind]}</span>
-                  <div className="flex items-center gap-sm">
-                    <StatusChip label={t.overall[step.status]} tone={tone(step.status)} />
-                    {step.status !== 'verified' && step.status !== 'in_review' ? (
-                      <button
-                        type="button"
-                        data-testid={`kyc-open-${step.kind}`}
-                        onClick={() => setOpen(open === step.kind ? undefined : step.kind)}
-                        className={btnSecondary}
+            {data.steps.map((step, place) => {
+              if (id !== undefined && ID_STEPS.includes(step.kind)) {
+                // Where the first half of the ID stands, all of it does.
+                if (place !== data.steps.findIndex((s) => ID_STEPS.includes(s.kind))) return null;
+                const form = open?.kind === 'government_id' ? open.id : undefined;
+                return (
+                  <li key="id" className={`${card} flex flex-col gap-md`} data-testid="kyc-id">
+                    <div className="flex flex-wrap items-center justify-between gap-sm">
+                      <h2 className={sectionTitle}>{t.id.idTitle}</h2>
+                      {form !== undefined ? (
+                        // What is on its way goes on. The page then says how far it is.
+                        <button type="button" data-testid="kyc-id-close" onClick={() => setOpen(undefined)} className={btnSecondary}>
+                          {dict.common.close}
+                        </button>
+                      ) : (
+                        <StatusChip label={idStageLabel(dict, id.stage)} tone={idStageTone(id.stage)} />
+                      )}
+                    </div>
+                    {form !== undefined ? (
+                      bootstrap.isPending ? (
+                        <StateBlock variant="loading" />
+                      ) : (
+                        <IdForm
+                          id={form}
+                          locale={locale}
+                          dict={dict}
+                          start={bootstrap.data}
+                          trip={trip}
+                          send={sendId}
+                          onLost={() => sent.sayLost()}
+                        />
+                      )
+                    ) : (
+                      <p
+                        role="status"
+                        data-testid="kyc-id-body"
+                        aria-busy={trip !== null}
+                        className={`whitespace-pre-line text-body-medium ${
+                          trip === null && idStageTone(id.stage) === 'error'
+                            ? 'text-error dark:text-error-dark'
+                            : 'text-ink-primary dark:text-ink-dark-primary'
+                        }`}
                       >
-                        {step.status === 'not_started' ? t.start : t.update}
-                      </button>
+                        {trip === 'uploading'
+                          ? t.id.idUploading
+                          : trip === 'sending'
+                            ? t.id.idSending
+                            : idStageBody(dict, id)}
+                      </p>
+                    )}
+                    {checked ? (
+                      <p role="status" data-testid="kyc-id-checked" className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+                        {t.id.idCheckedMeanwhile}
+                      </p>
                     ) : null}
+                    {lost ? <Notice text={t.id.idNotSent} tone="error" /> : null}
+                  </li>
+                );
+              }
+              return (
+                <li key={step.kind} className={`${card} flex flex-col gap-md`} data-testid={`kyc-step-${step.kind}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-sm">
+                    <span className={sectionTitle}>{t.steps[step.kind]}</span>
+                    <div className="flex items-center gap-sm">
+                      <StatusChip label={t.overall[step.status]} tone={tone(step.status)} />
+                      {step.status !== 'verified' && step.status !== 'in_review' ? (
+                        <button
+                          type="button"
+                          data-testid={`kyc-open-${step.kind}`}
+                          onClick={() => (open?.kind === step.kind ? setOpen(undefined) : openStep(step.kind))}
+                          className={btnSecondary}
+                        >
+                          {step.status === 'not_started' ? t.start : t.update}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-                {step.status === 'rejected' ? (
-                  <p data-testid={`kyc-refused-${step.kind}`} className="text-body-medium text-error dark:text-error-dark">
-                    {refusalText(t, step)}
-                  </p>
-                ) : null}
-                {open === step.kind ? (
-                  <StepForm
-                    step={step}
-                    dict={dict}
-                    onDone={(sent) => {
-                      // On to the next one still missing: people typed the ID number, saw it
-                      // listed and left, and nobody can check a number without the photo.
-                      const following = nextToSend(sent)?.kind;
-                      setOpen(following === step.kind ? undefined : following);
-                      setNotice({ text: t.saved, tone: 'success' });
-                      queryClient.setQueryData(['provider', 'kyc'], sent);
-                    }}
-                  />
-                ) : null}
-              </li>
-            ))}
+                  {step.status === 'rejected' ? (
+                    <p data-testid={`kyc-refused-${step.kind}`} className="text-body-medium text-error dark:text-error-dark">
+                      {refusalText(t, step)}
+                    </p>
+                  ) : step.status === 'in_review' ? (
+                    <p className={mutedText}>{t.waiting}</p>
+                  ) : null}
+                  {open?.kind === step.kind ? (
+                    <StepForm
+                      step={step}
+                      dict={dict}
+                      onDone={(answer) => {
+                        setNotice({ text: t.saved, tone: 'success' });
+                        void show(answer).then(() => goOnFrom(step.kind, answer));
+                        void handOver(answer);
+                      }}
+                    />
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
-          {next ? (
-            open === next.kind ? null : (
+          {next !== undefined ? (
+            open?.kind === next ? null : (
               <div>
-                <button type="button" data-testid="kyc-next" onClick={() => setOpen(next.kind)} className={btnPrimary}>
-                  {t.next.replace('{step}', t.steps[next.kind])}
+                <button
+                  type="button"
+                  data-testid="kyc-next"
+                  disabled={trip !== null}
+                  onClick={() => openStep(next)}
+                  className={btnPrimary}
+                >
+                  {(id !== undefined && next === 'government_id' ? idActionLabel(dict, id.stage) : undefined) ??
+                    fill(t.next, { step: t.steps[next] })}
                 </button>
               </div>
             )
-          ) : profile.data.overallStatus !== 'verified' && profile.data.overallStatus !== 'in_review' ? (
+          ) : verified ? (
             <div>
-              <button type="button" data-testid="kyc-submit-review" disabled={busy} onClick={() => void submitForReview()} className={btnPrimary}>
-                {t.submit}
+              <button
+                type="button"
+                data-testid="kyc-work"
+                disabled={switching}
+                onClick={() => {
+                  setNotice(undefined);
+                  void switchTo('provider', (error) => setNotice({ text: errorText(dict, error), tone: 'error' }));
+                }}
+                className={btnPrimary}
+              >
+                {t.id.idActionWork}
               </button>
             </div>
           ) : null}
         </>
       )}
-      {firstRun ? (
+      {firstRun && !verified ? (
         <Link href={`/${locale}`} data-testid="kyc-skip" className={btnSecondary}>
-          {t.skip}
+          {data !== undefined && (next === undefined || trip !== null) ? t.continue : t.skip}
         </Link>
       ) : null}
     </ProviderPage>
@@ -244,8 +433,10 @@ function StepForm({
   const set = (name: string) => (value: string) => setValues((current) => ({ ...current, [name]: value }));
   // The kinds the person's country accepts, in its pack's order. The one picked counts while it
   // is on offer, else the first: nothing picked yet, or a pack that arrived after the pick.
-  const idTypes = idTypesFor(bootstrap.data?.countryPack);
-  const idType = idTypes.includes(v('idType')) ? v('idType') : idTypes[0];
+  const pack = bootstrap.data?.countryPack;
+  const idTypes = offeredIdTypes(pack);
+  const idType = idTypes.includes(v('idType')) ? v('idType') : (idTypes[0] ?? '');
+  const idWords = idKindWords(dict, idType, pack);
   // A photo of a document is re-encoded first, so the camera's location and the rest of its
   // metadata never reach storage; a PDF goes as it is.
   // Sent once: after an answer that got lost the next press repeats the same request, and with a
@@ -263,8 +454,13 @@ function StepForm({
 
   async function build(): Promise<KycStepInput | undefined> {
     switch (step.kind) {
-      case 'government_id':
-        return v('idNumber').trim() ? { kind: 'government_id', idType, idNumber: v('idNumber').trim() } : undefined;
+      // Alone only where the country asks for the number and for no photo.
+      case 'government_id': {
+        const idNumber = cleanIdNumber(v('idNumber'));
+        if (idType === '' || idNumber === '') return undefined;
+        if (!idNumberFits(pack, idType, idNumber)) throw new NumberNotAccepted();
+        return { kind: 'government_id', idType, idNumber };
+      }
       case 'id_document_capture':
         return files.document ? { kind: 'id_document_capture', uploadRef: await upload(files.document) } : undefined;
       case 'police_clearance':
@@ -328,7 +524,13 @@ function StepForm({
       key.current = undefined;
       onDone(sent);
     } catch (error) {
-      setNotice({ text: error instanceof FileNotAccepted ? t.fileType : errorText(dict, error), tone: 'error' });
+      const text =
+        error instanceof FileNotAccepted
+          ? t.fileType
+          : error instanceof NumberNotAccepted
+            ? elevenDigits(dict, idType)
+            : errorText(dict, error);
+      setNotice({ text, tone: 'error' });
     } finally {
       setBusy(false);
     }
@@ -350,22 +552,22 @@ function StepForm({
     return <p className={mutedText}>{t.selfieBody}</p>;
   }
 
-  const states = bootstrap.data?.countryPack.serviceAreas ?? [];
+  const states = pack?.serviceAreas ?? [];
   return (
     <div className="flex flex-col gap-md" data-testid={`kyc-form-${step.kind}`}>
       {step.kind === 'government_id' ? (
         <>
           <label className="flex flex-col gap-xs">
-            <span className={labelClass}>{t.idType}</span>
+            <span className={labelClass}>{t.id.idKindLabel}</span>
             <select data-testid="kyc-id-type" value={idType} onChange={(e) => set('idType')(e.target.value)} className={inputClass}>
               {idTypes.map((code) => (
                 <option key={code} value={code}>
-                  {idTypeLabel(t.idTypes, code)}
+                  {idKindWords(dict, code, pack).label}
                 </option>
               ))}
             </select>
           </label>
-          <Field label={t.idNumber} value={v('idNumber')} onChange={set('idNumber')} testId="kyc-id-number" />
+          <Field label={idWords.numberLabel} value={v('idNumber')} onChange={set('idNumber')} testId="kyc-id-number" />
         </>
       ) : null}
       {step.kind === 'id_document_capture' ? <FileField label={t.file} onFile={(f) => setFiles({ document: f })} /> : null}

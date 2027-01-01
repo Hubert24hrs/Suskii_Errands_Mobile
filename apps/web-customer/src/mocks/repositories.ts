@@ -47,10 +47,10 @@ import {
   MockMediaUploadRepository,
   MockOrganizationRepository,
   MockProviderJobRepository,
-  MockProviderKycRepository,
   MockProviderRepository,
   MockProviderToolsRepository,
 } from './repos/provider';
+import { MockProviderKycRepository } from './repos/providerKyc';
 
 export { mockBehavior } from './behavior';
 export { db, createMockDatabase, MockDatabase } from './fixtures';

@@ -19,6 +19,9 @@ export interface MockBehavior {
   failLiveness: boolean;
   /** Simulated review time before a verification session flips to verified. */
   kycReviewDelayMs: number;
+  /** The server's switch `kyc.id_details`: the ID form asks for the name and the birth date as printed
+   * on the ID. */
+  idDetailsAsked: boolean;
   /**
    * Skew of the simulated server clock vs the device clock (bootstrap
    * serverTime). Non-zero by default to prove the server-clock mechanism.
@@ -102,6 +105,7 @@ const defaults: MockBehavior = {
   meetBlocksUnread: false,
   failLiveness: false,
   kycReviewDelayMs: 4000,
+  idDetailsAsked: false,
   serverClockSkewMs: 7000,
   offerTtlOverrideMs: null,
   paymentConfirmDelayMs: 3000,

@@ -334,6 +334,7 @@ export class MockOfferRepository extends MockRepo {
             providerName: c[1],
             providerRating: c[2],
             providerTrustLevel: c[3],
+            providerVerified: true,
             amount,
             status: 'pending',
             round: 1,

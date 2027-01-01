@@ -400,6 +400,7 @@ const en = {
       agreedPrice: 'Agreed price',
       itemFloat: 'Item float',
       declaredValue: 'Declared value',
+      provider: 'Provider',
       photos: 'Photos',
     },
     timeline: {
@@ -668,6 +669,17 @@ const en = {
       trusted: 'Trusted',
       elite: 'Elite',
     },
+    // Beside a provider's name, where the server says that staff have approved this person's ID. The
+    // sentence is about the ID, never about a business.
+    verifiedBadge: 'Verified',
+    verifiedBadgeMeaning: "Suskii has checked this provider's ID.",
+  },
+  // What a notice of the server says, by the keys it comes with (lib/notices.ts).
+  notices: {
+    notifKycApprovedTitle: 'Your ID is verified',
+    notifKycApprovedBody: 'You can now take errands near you.',
+    notifKycRejectedTitle: 'Your ID was not accepted',
+    notifKycRejectedBody: 'See the reason and send it again.',
   },
   concierge: {
     title: 'Ask Suskii',
@@ -1226,7 +1238,7 @@ const en = {
     idNumberLabel: 'ID number',
     idSubmitCta: 'Submit for verification',
     idTypes: {
-      nin: 'National Identity Number (NIN)',
+      nin: 'National Identification Number (NIN)',
       drivers_license: "Driver's licence",
       voters_card: "Voter's card",
       intl_passport: 'International passport',
