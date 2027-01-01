@@ -65,6 +65,22 @@ class CheckScreenParityTest(unittest.TestCase):
         code, lines = self.run_cli()
         self.assertEqual(code, 0, lines)
 
+    def test_a_website_class_is_followed_when_a_page_hands_it_the_repository(self):
+        self.app("f(ref) => ref.read(requestRepositoryProvider).createRequest(i);\n", "b")
+        write(self.root, "apps/web-customer/src/lib/draft.ts",
+              "type Requests = Pick<typeof requestRepository, 'createRequest'>;\n"
+              "export class Draft {\n"
+              "  constructor(private readonly requests: Requests) {}\n"
+              "  save(input) { return this.requests.createRequest(input); }\n"
+              "}\n")
+        code, lines = self.run_cli()
+        self.assertEqual(code, 1, "no page uses it yet")
+        self.assertEqual(lines[0],
+                         "::error::app only: request.createRequest — a feature one app has and the other lacks")
+        self.website("const [draft] = useState(() => new Draft(requestRepository));\n", "B")
+        code, lines = self.run_cli()
+        self.assertEqual(code, 0, lines)
+
     def test_a_listed_method_level_difference_is_not_a_gap(self):
         self.app("f(ref) => ref.read(userRepositoryProvider).watchProfile();\n", "b")
         code, lines = self.run_cli()

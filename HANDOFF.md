@@ -8277,3 +8277,31 @@ Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.
 - **Try it on a real phone before it goes out**: a fresh install, "Don't allow", then allowed in the phone's settings and
   *Retry*; a call taken by the person who is being rung; sound in both directions. The tests use a stand-in for the room.
 - Meet's last sign-up page says "being checked" only while no photo is through.
+
+## 2027-01-01: on the website one form or card posts one errand (Claude)
+
+Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no ADR.
+
+- **`PostedErrand`** (`apps/web-customer/src/lib/postedErrand.ts`) is the errand behind the request form or behind one
+  conversation with Ask Suskii, until it is posted. Tried again it stays the same errand. Corrected, a new one is written,
+  the old one is cancelled with `replaced`, and the new one is posted. With a planned time the old one goes first, because
+  each of them would post itself. It is `RequestDraft` of the app, with the business it is for.
+- **It never cancels an errand a provider answered to.** The next card of a conversation may ask for something else.
+- **A correction goes out with the key of the try that got no answer.** The server writes one errand for one key, so
+  nothing is written only to be cancelled.
+- **A page creates an errand in no other way.** A unit test reads the pages for it.
+- **It belongs to the conversation, not to the card.** Every answer of Ask Suskii brings a new card, and an errand held
+  by the card would leave its draft behind.
+- **One tap at a time.** While one is on its way the map, the fields and the buttons rest (`inert`), so what is posted is
+  what the screen shows. The buttons of the form stand outside the form element, with `form="new-request"`.
+- **A new field of `CreateRequestInput` has to be named in `postedErrand.ts`** before it compiles: the class compares the
+  row it gets back with what it sent.
+- **An errand that is personal again is told to the server.** `setRequestBusinessDetails` sends its null: the function
+  has no default for the business.
+- **What counts as refused.** Every `ERR_` code but four, and an error of the database about a value (SQLSTATE 22 and 23):
+  for that, `ERR_UNKNOWN` now keeps in `details` the code it came with.
+- **The stand-in server of the browser tests** answers a second posting with `ERR_ILLEGAL_TRANSITION`, as the real one does.
+- **`check_screen_parity.py` follows a class in `src/lib`** once a page hands it a repository.
+- **Two browser tests play it** (`tests/web-smoke/smoke.spec.ts`): the answer lost on the form, one word changed and Enter;
+  the answer lost in Ask Suskii, a new card, the pin moved, and the next errand after going back.
+- The memory lives as long as the page.
