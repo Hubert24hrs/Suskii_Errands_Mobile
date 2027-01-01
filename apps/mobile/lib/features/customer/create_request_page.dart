@@ -14,8 +14,9 @@ import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../shared/business_registration_form.dart';
+import '../shared/rest_while.dart';
 import '../shared/service_picker.dart';
-import 'request_draft.dart';
+import 'posted_errand.dart';
 import 'request_photo_picker.dart';
 
 /// Optional prefill when the concierge hands off to the form (A.3) or the
@@ -84,15 +85,6 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   /// one can order.
   String? _orgId;
 
-  /// One key per set of business details on one draft: a different business,
-  /// PO or draft is a new intent.
-  final IdempotencyKeys _businessKeys = IdempotencyKeys();
-
-  /// What the draft last carried (draft id + details), so a retried publish
-  /// does not send the same details twice and a draft switched back to
-  /// Individual is made personal again.
-  String? _appliedBusiness;
-
   /// Where the pickup is on the map. Matching finds the nearest providers to
   /// this point; without it a request reaches nobody.
   GeoPoint? _pickupPoint;
@@ -102,8 +94,18 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   int? _itemFloatMinor;
   int? _declaredValueMinor;
   bool _moreOpen = false;
+
+  /// A tap on one of the two buttons is on its way, or went through.
   bool _busy = false;
-  final RequestDraft _draft = RequestDraft();
+
+  /// That tap has taken what the form says, so nothing on it changes any more.
+  /// Not before: the form stays open while the tap waits for photos.
+  bool _sending = false;
+
+  /// One for both buttons: what one of them wrote, the other goes on with.
+  late final PostedErrand _errand = PostedErrand(
+    ref.read(requestRepositoryProvider),
+  );
   late final RequestPhotoUploads _photos = RequestPhotoUploads(
     () => ref.read(mediaUploadRepositoryProvider),
   );
@@ -340,7 +342,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     return value.isEmpty ? null : value;
   }
 
-  RequestBusinessDetails _businessDetails() => _forBusiness
+  /// The business the errand is for, or null for a personal one.
+  RequestBusinessDetails? get _business => _forBusiness
       ? RequestBusinessDetails(
           organizationId: _selectedBusiness?.organizationId,
           poReference: _text(_poController),
@@ -348,28 +351,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           onsiteContactName: _text(_contactNameController),
           onsiteContactPhone: _text(_contactPhoneController),
         )
-      : const RequestBusinessDetails();
-
-  /// Puts the business on the draft, between create and publish. Personal
-  /// drafts that never carried a business skip the call entirely.
-  Future<void> _applyBusiness(String draftId) async {
-    final details = _businessDetails();
-    final signature = '$draftId|$details';
-    if (signature == _appliedBusiness) return;
-    if (!_forBusiness &&
-        !(_appliedBusiness?.startsWith('$draftId|') ?? false)) {
-      return;
-    }
-    await ref
-        .read(requestRepositoryProvider)
-        .setRequestBusinessDetails(
-          draftId,
-          details,
-          idempotencyKey: _businessKeys.forIntent(signature),
-        );
-    _appliedBusiness = signature;
-    _businessKeys.done(signature);
-  }
+      : null;
 
   /// A typed zero is no amount: the server refuses a budget, goods money or a
   /// declared value of nothing.
@@ -402,39 +384,52 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     );
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  /// One tap on a button: [send] writes or posts the errand as the form says
+  /// it, and its page takes the place of the form.
+  Future<void> _tap(
+    Future<String> Function(CreateRequestInput, RequestBusinessDetails?) send,
+    String done,
+  ) async {
+    // Pressed twice in one moment, before the button is off.
+    if (_busy) return;
     setState(() => _busy = true);
     try {
-      await action();
+      if (await _photosReady() && !_refusePastSchedule(_scheduledAt)) {
+        setState(() => _sending = true);
+        final id = await send(_input(), _business);
+        if (!mounted) return;
+        showSToast(context, done);
+        // Replace, not push: the form's job is done, and Back should not land
+        // on a filled-in copy of an errand that already exists. Until then its
+        // buttons stay off: pressed again, they would make another.
+        context.pushReplacement(AppRoutes.customerRequestDetailPath(id));
+        return;
+      }
     } on Object catch (error) {
       if (mounted) {
-        final l10n = AppLocalizations.of(context);
+        showSToast(
+          context,
+          localizedError(AppLocalizations.of(context), error),
+          isError: true,
+        );
         if (error is AppError &&
             error.code == ErrorCodes.verificationRequired) {
-          showSToast(context, localizedError(l10n, error), isError: true);
           unawaited(context.push(AppRoutes.verifyCustomer));
-        } else {
-          showSToast(context, localizedError(l10n, error), isError: true);
         }
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// The id of a draft that says what the form says now, business included.
-  Future<String> _saved() async {
-    final id = await _draft.ensure(
-      ref.read(requestRepositoryProvider),
-      _input(),
-    );
-    await _applyBusiness(id);
-    return id;
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _sending = false;
+      });
+    }
   }
 
   /// Waits for photos still on their way. When one does not arrive the
   /// customer is told first; pressing again posts without it. The form is
-  /// open meanwhile: a pin moved since may not have its address yet.
+  /// open meanwhile: a pin moved since may not have its address yet, and what
+  /// is picked on a sheet that is open now is not on the form yet.
   Future<bool> _photosReady() async {
     final arrived = await _photos.settled();
     if (!mounted) return false;
@@ -445,7 +440,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
         isError: true,
       );
     }
-    return arrived && _valid;
+    return arrived && _valid && (ModalRoute.isCurrentOf(context) ?? true);
   }
 
   /// The server refuses a schedule that is not ahead of it, in the same words
@@ -459,29 +454,6 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     );
     return true;
   }
-
-  Future<void> _saveDraft() => _run(() async {
-    if (!await _photosReady() || _refusePastSchedule(_scheduledAt)) return;
-    final id = await _saved();
-    if (mounted) {
-      showSToast(context, AppLocalizations.of(context).createDraftSavedToast);
-      // Replace, not push: the form's job is done, and Back should not land on
-      // a filled-in copy of an errand that already exists.
-      context.pushReplacement(AppRoutes.customerRequestDetailPath(id));
-    }
-  });
-
-  Future<void> _publish() => _run(() async {
-    if (!await _photosReady() || _refusePastSchedule(_scheduledAt)) return;
-    await _saved();
-    final published = await _draft.publish(ref.read(requestRepositoryProvider));
-    if (mounted) {
-      showSToast(context, AppLocalizations.of(context).createPublishedToast);
-      context.pushReplacement(
-        AppRoutes.customerRequestDetailPath(published.id),
-      );
-    }
-  });
 
   Future<void> _pickSchedule() async {
     final now = DateTime.now();
@@ -560,11 +532,19 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
             children: <Widget>[
               SButton(
                 label: l10n.createPublish,
-                onPressed: _valid && !_busy ? () => _publish() : null,
+                onPressed: _valid && !_busy
+                    ? () => unawaited(
+                        _tap(_errand.post, l10n.createPublishedToast),
+                      )
+                    : null,
                 loading: _busy,
               ),
               TextButton(
-                onPressed: _valid && !_busy ? () => _saveDraft() : null,
+                onPressed: _valid && !_busy
+                    ? () => unawaited(
+                        _tap(_errand.write, l10n.createDraftSavedToast),
+                      )
+                    : null,
                 child: Text(l10n.createSaveDraft),
               ),
             ],
@@ -574,13 +554,24 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     );
   }
 
+  /// Each part of the form rests by itself, so that it can still be scrolled.
+  /// The key goes up with it, because the list finds the part by it.
+  List<Widget> _restWhileSending(List<Widget> parts) => <Widget>[
+    for (final part in parts)
+      RestWhile(
+        key: part.key == null ? null : ValueKey<Key>(part.key!),
+        resting: _sending,
+        child: part,
+      ),
+  ];
+
   /// The text fields stop where the server does (the checks on `requests`):
   /// its refusal names no field.
   Widget _buildForm(AppLocalizations l10n, List<ServiceCategory> cats) {
     final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
-      children: <Widget>[
+      children: _restWhileSending(<Widget>[
         SegmentedButton<bool>(
           key: const ValueKey<String>('create.account'),
           segments: <ButtonSegment<bool>>[
@@ -784,7 +775,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           ),
         ),
         const SizedBox(height: SSpacing.lg),
-      ],
+      ]),
     );
   }
 }

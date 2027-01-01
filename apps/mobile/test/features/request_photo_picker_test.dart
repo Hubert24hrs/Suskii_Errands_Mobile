@@ -258,6 +258,33 @@ void main() {
     await app.dispose(tester);
   });
 
+  // What is picked there is not on the form yet, and the errand's page would
+  // open behind it.
+  testWidgets('nothing is posted while a sheet is open on the form', (
+    tester,
+  ) async {
+    final (app, uploads) = await openForm(tester);
+    await reveal(tester, add);
+    await pick(tester);
+    await publish(tester);
+    await tapOn(
+      tester,
+      find.byKey(const ValueKey<String>('create.when.schedule')),
+    );
+    final calendar = find.byType(DatePickerDialog);
+    expect(calendar, findsOneWidget);
+    uploads.arrive(0);
+    await beat(tester);
+    expect(posted(app), isEmpty);
+
+    Navigator.of(tester.element(calendar)).pop();
+    await settle(tester);
+    await publish(tester);
+    await settle(tester);
+    expect(posted(app).single.mediaPaths, <String>['user-ada/photo0.jpg']);
+    await app.dispose(tester);
+  });
+
   testWidgets('a photo that takes too long can be taken off while posting', (
     tester,
   ) async {
