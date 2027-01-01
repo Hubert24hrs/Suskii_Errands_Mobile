@@ -69,26 +69,33 @@ Kimi edits **this same working tree at the same time**. Untracked files that are
 
 Phases 0 and 1 produce documents only. Spike code is throwaway: `spike/*` branches, under `spikes/`, never in `apps/`, `supabase/` or `services/`. From Phase 2, `supabase/` holds production code — see `supabase/README.md` for its rules.
 
-## Start here next session (as of 2026-12-31)
+## Start here next session (as of 2027-01-01)
 
-**2026-12-31: 1.6.1 is with Google, and version 1.7 is being built.** Production and the customer website run
-`13160893` (server 30 December 15:37 UTC, website 31 December 03:39 UTC); `main` is one step further, at `8c925ca3`,
-with Next.js 15.5.31 (#291). **Build 40 (1.6.1, `8c925ca3`)** reached internal testing at 04:50 UTC. On a phone against
-production it opened, signed in with Google and received the alert for a new errand with sound; one tap on it, with the
-app closed, opened that errand. It was sent to Google at 08:28 UTC for Nigeria and Rwanda, all users, and is in review.
-Managed publishing is on: **nothing reaches people until the owner presses *Publish*.** Until then `main` stays as it
-is, and nothing else is saved in the Play Console, because a new upload or change would travel with the review.
+**2026-12-31, 12:41 UTC: version 1.6.1 (build 40, `8c925ca3`) is public** in Nigeria and Rwanda, for all users. The
+server and the customer website run `13160893`. The server's next update, `e9f1796a`, was started on 31 December at
+16:22 UTC and waits for the owner's approval on GitHub: the alert for a new errand says that it is one (#297,
+ADR-0078), and Ask Suskii knows the day and the time (#298). **Look first whether it went through**
+(`gh run list --workflow deploy-production.yaml`).
 
-**Waiting as drafts, every check green, each merge its own yes of the owner, after 1.6.1 is out:** the new logo and the
-blue colours (#290, ADR-0069; the public website goes online before the email templates that show the logo), Meet
-selfies on the staff dashboard (#292), the websites on Next.js 16 (#293, ADR-0076: **the sites leave Next.js 15 before
-31 January 2027**, when its security repairs end), a call that asks for the microphone before it rings (#294, to be
-tried on a phone first) and the server half of the ID in one form (#295, ADR-0070, **after #290**).
+**On `main` since 1 January and next for the live server:** nobody pays for a provider who may not work any more
+(#300). The owner's yes for that update is given; it goes out once staging has run it with a payment on the test page.
+
+**The order of the merges the owner said yes to on 1 January, and why:** this one (#296); a call that asks for the
+microphone before it rings (#294, app only, tried on a phone on 31 December); Meet selfies on the staff dashboard
+(#292) after the server updates above, because it brings a daily alarm for selfies nobody has looked at, so the waiting
+ones are decided first; the new logo and the blue colours (#290, ADR-0069) **last**, after the repairs of the websites
+are live, so that the websites, the emails, the app and its icon change on the same day. The public website goes online
+before the email templates that show the logo.
+
+**Waiting as drafts, each merge its own yes of the owner:** the websites on Next.js 16 (#293, ADR-0076: **the sites
+leave Next.js 15 before 31 January 2027**, when its security repairs end), the server half of the ID in one form (#295,
+ADR-0070, after #290), an errand at home ordered from abroad (#299, ADR-0074, server half), well lit and sharp pictures
+(#301, ADR-0073, server half).
 
 **Being built for 1.7, from the owner's brief of 30 December:** the ID form in the app, on the website and in the
 console; "Tag along" in Meet's events (ADR-0071; paying, verified members only, and nobody pays anybody for their
-company); the tick that follows the compared photo (ADR-0072); well lit and sharp pictures (ADR-0073); an errand at
-home ordered from abroad (ADR-0074). Automatic checks of an ID or a selfie by a company come after that (ADR-0075) and
+company); the tick that follows the compared photo (ADR-0072); the app and website halves of #299 and #301; a selfie of
+every provider, compared with the photo on the ID by a person (ADR-0077). Automatic checks of an ID or a selfie by a company come after that (ADR-0075) and
 stay with a person until a company is chosen and its licence is confirmed. Numbers for migrations, tests and ADRs are
 given out per branch, no branch restates a function another branch restates, and `HANDOFF.md` is written by whoever
 merges.
@@ -213,7 +220,7 @@ npx supabase@2.117.0 db reset --local --no-seed && psql "postgresql://postgres:p
 npx supabase@2.117.0 test db --local supabase/tests/database  # pgTAP
 npx supabase@2.117.0 db advisors --local --type all --level warn --fail-on warn
 bash supabase/local-fallback/run-plain-postgres.sh # no-Docker fallback (PSQL, PG* env vars)
-cd supabase/functions && npx deno@2.9.6 test --allow-env   # Edge Functions (also fmt --check, lint, check */index.ts)
+cd supabase/functions && npx deno@2.9.6 test --allow-env --allow-read=../migrations   # Edge Functions (also fmt --check, lint, check */index.ts)
 terraform -chdir=infra/terraform/envs/dev init -backend=false && terraform -chdir=infra/terraform/envs/dev validate
 python3 contracts/tools/check_frontend_calls.py .      # every call the apps make, against contracts/v1
 python3 contracts/tools/check_screen_parity.py .       # the website's screens against the app's: same features, bar PLATFORM / PLATFORM_REPOSITORIES

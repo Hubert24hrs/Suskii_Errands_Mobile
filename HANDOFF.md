@@ -5,6 +5,41 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2027-01-01 — Claude Code — 1.6.1 is public; three server repairs; two tests that broke on the first days of a month
+
+**Version 1.6.1 (build 40) is public** in Nigeria and Rwanda since 31 December, 12:41 UTC.
+
+**The alert for a new errand says so** (#297, ADR-0078, OD-107): "New errand near you. Open the app to see it.", with no
+name, place or amount. Every other alert keeps the general line. While the app is closed the server's words show, so
+versions from 1.5.0 on have it with the server's update; the app's own copy follows with the next version.
+
+**Ask Suskii knows the day and the time** (#298): every message starts with the customer's local day and time, and a
+planned time carries its offset. Question suite against the real model: safety 18 of 18, the rest 39 of 40
+(`services/ai/README.md`). The function tests read `supabase/migrations` now:
+`deno test --allow-env --allow-read=../migrations`.
+
+**Nobody pays for a provider who may not work any more** (#300). Between "I accept this offer" and "I pay" a provider can
+be suspended, a document can expire, or an approval can be taken back. The payment page still opened then, and the money
+waited half an hour before it went back.
+
+- `get_payment_quote` and `start_payment` answer `ERR_OFFER_NOT_ACTIVE` while the provider who made the offer may not take
+  work (`20261230130000`). Nothing is written, and an errand that is `agreed` can be cancelled at no cost.
+- Money that arrives all the same goes back at once (`20261230130100`): the payment `failed` with `provider_unavailable`,
+  the errand `agreed`, one refund, one notice. `payments-client` answers `failed` then, not "being checked".
+- A message that does not name its charge goes to finance. That case closes by itself when the money is returned, and now
+  also when the errand takes it after all.
+- A tip and a goods top-up still reach a provider whose document has expired. Nothing changed there; it has a test now.
+- `register_device`: an alert address stands on one registration, the last one that named it (`20261230130500`).
+- Still to do in the app and on the website: their own words for `provider_unavailable`. They promise the money only when a
+  refund exists for the payment.
+
+**Two tests broke on the first days of a month.** `137` sets the history of an errand back 50 hours, `170` positions by
+some minutes. On the 1st and 2nd that is last month, and a new database has no partition for it: `pipeline-main` stopped
+on 1 January with "no partition of relation job_events". Both make a default partition first now, as `128` does. **A test
+that sets a row of a monthly table back does the same** (`audit.log`, `job_events`, `location_samples`, `messages`,
+`notifications`, `webhook_events`, `meet_messages`, `meet_safety_events`). Servers were never touched by it: they have last
+month.
+
 ## 2026-12-14 — Claude Code — hand audit of the November–December changes (PR #190)
 
 `docs/audit/AUDIT-2026-12-14.md`. Backend only; no frontend file changed. Three High findings are fixed:
@@ -43,8 +78,8 @@ Faberon test secret key was rotated 2026-12-11.
 
 ## 2026-12-11 — Claude Code — staging moved to Faberon's Flutterwave; end-to-end run, card and Meet
 
-**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (merchant
-100879343, test mode) instead of the old account (100868121). Done on the dashboard, by the owner
+**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (test mode)
+instead of the old account. Done on the dashboard, by the owner
 or with them signed in: Local Cards and Bank Transfer – Nigeria on; "preferred payment methods"
 **disabled** (it overrode `payment_options`, which is why card checkout opened on bank transfer);
 relay IP `35.246.102.218` whitelisted. Test secret key and a new webhook hash set with
