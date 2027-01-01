@@ -77,7 +77,7 @@ SELECT throws_ok($$SELECT public.submit_kyc_for_review('key-pv-review-000000001'
 SELECT throws_ok(
   $$SELECT public.submit_identity_document('key-pv-id-a-00000000000', 'library_card', '12345')$$,
   '22023', 'ERR_INVALID_ARGUMENT', 'a kind of document nobody offers is refused');
-SELECT ok(public.submit_identity_document('key-pv-id-a-00000000001', 'votersCard', '12345678901')
+SELECT ok(public.submit_identity_document('key-pv-id-a-00000000001', 'driversLicense', '12345678901')
           IS NOT NULL, 'the applicant types an ID number, as the app names the document');
 RESET ROLE;
 SELECT is((SELECT s.status FROM kyc.kyc_steps s
@@ -85,7 +85,7 @@ SELECT is((SELECT s.status FROM kyc.kyc_steps s
   'in_review'::public.kyc_step_status,
   'and the step goes to an officer, where it used to wait for a vendor nobody had contracted');
 SET LOCAL ROLE authenticated;
-SELECT ok(public.submit_identity_document('key-pv-id-a-00000000002', 'voters_card',
+SELECT ok(public.submit_identity_document('key-pv-id-a-00000000002', 'drivers_licence',
             '123-4567-8901') IS NOT NULL,
   'the same number typed with dashes, as the website names the document');
 SELECT is((SELECT attempt_count FROM public.get_my_kyc_profile('provider')
@@ -96,7 +96,7 @@ RESET ROLE;
 SELECT pg_temp.act('e3222222-2222-4222-8222-000000000143');
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(
-  $$SELECT public.submit_identity_document('key-pv-id-b-00000000001', 'voters_card',
+  $$SELECT public.submit_identity_document('key-pv-id-b-00000000001', 'drivers_licence',
       '12345678901')$$,
   'P0001', 'ERR_IDENTITY_ALREADY_REGISTERED',
   'one identity, one account: nobody else may use it, however their client spells the document');
@@ -114,7 +114,7 @@ SELECT is((SELECT attempt_count FROM public.get_my_kyc_profile('provider')
 RESET ROLE;
 SELECT pg_temp.act('e3222222-2222-4222-8222-000000000143');
 SET LOCAL ROLE authenticated;
-SELECT ok(public.submit_identity_document('key-pv-id-b-00000000002', 'votersCard', '12345678901')
+SELECT ok(public.submit_identity_document('key-pv-id-b-00000000002', 'driversLicense', '12345678901')
           IS NOT NULL, 'and the document it replaced no longer keeps its owner out');
 RESET ROLE;
 
@@ -145,8 +145,12 @@ SELECT is((SELECT array_agg(kind::text ORDER BY kind::text) FROM public.kyc_revi
 INSERT INTO pv
 SELECT kind::text, step_id FROM public.kyc_review_queue()
 WHERE user_id = 'e3111111-1111-4111-8111-000000000143';
+-- The three answers an installed console reads. Those beside them came with 20261230210400, for the
+-- page that shows the whole ID, and are held to their exact shape in 187.
 SELECT is(public.get_kyc_step_payload((SELECT id FROM pv WHERE name = 'government_id'),
-            'kyc_review'),
+            'kyc_review')
+          - ARRAY['issuing_country_given', 'number_on_another_account', 'first_name', 'last_name',
+                  'date_of_birth', 'number', 'photo'],
   jsonb_build_object('id_type', 'nin', 'id_number', '99988877766', 'issuing_country', 'NG'),
   'the officer reads the type and the number last sent, to hold against the photograph');
 RESET ROLE;

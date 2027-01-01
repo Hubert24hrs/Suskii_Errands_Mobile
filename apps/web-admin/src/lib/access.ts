@@ -10,7 +10,7 @@ import type { AdminRole } from '../mocks/types';
 import type { Dictionary } from './i18n';
 
 export type NavSectionId = 'overview' | 'people' | 'operations' | 'money' | 'platform';
-export type NavLabelKey = Exclude<keyof Dictionary['nav'], 'groups' | 'scope'>;
+export type NavLabelKey = Exclude<keyof Dictionary['nav'], 'groups' | 'scope' | 'waiting'>;
 
 export interface NavEntry {
   href: string;

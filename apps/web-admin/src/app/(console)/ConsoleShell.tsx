@@ -9,14 +9,33 @@ import { isSuperAdmin, scopeBadge, visibleNav } from '@/lib/access';
 import { AppShell, type NavItem } from '@/components/AppShell';
 import { StateBlock } from '@/components/StateBlock';
 import { clearActivity } from '@/lib/sessionLimits';
-import { countryName, errorText, isSessionError, roleLabel, useAdminSession } from './_shared';
+import { menuCounts, waitingCards } from '@/lib/waitingCounts';
+import {
+  adminRoles,
+  can,
+  countryName,
+  errorText,
+  isSessionError,
+  roleLabel,
+  useAdminSession,
+  useOverview,
+} from './_shared';
 import { SessionGuard } from './SessionGuard';
+
+/** How often the menu's count is read again. The dashboard, while it is open, does so more often. */
+const MENU_REFRESH_MS = 5 * 60_000;
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const sessionQuery = useAdminSession();
   const session = sessionQuery.data;
+  const roles = adminRoles(session) ?? [];
+  // A Meet moderator has no overview, and starts on the list itself.
+  const overview = useOverview(
+    can(roles, 'metrics.read') && can(roles, 'meetVerification.review'),
+    MENU_REFRESH_MS,
+  );
 
   useEffect(() => {
     // No session (or an expired one destroyed server-side) → sign in again.
@@ -59,12 +78,13 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const roles = session.admin.roles ?? [session.admin.role];
+  const waiting = menuCounts(waitingCards(overview.data ?? [], roles, PERMISSIONS));
   const navItems: NavItem[] = visibleNav(roles, PERMISSIONS).flatMap((section) =>
     section.items.map((item) => ({
       href: item.href,
       label: dict.nav[item.labelKey],
       group: dict.nav.groups[section.id],
+      waiting: waiting[item.href],
     })),
   );
   const badge = scopeBadge(session.admin, {
@@ -89,6 +109,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
       <AppShell
         appName={dict.meta.title}
         navItems={navItems}
+        waitingLabel={dict.nav.waiting}
         adminName={session.admin.name}
         adminRoleLabel={badge}
         superAdmin={isSuperAdmin(roles)}
