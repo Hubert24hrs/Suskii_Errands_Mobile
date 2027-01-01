@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(164);
+SELECT plan(169);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c83' || to_char(n, 'FM00000') || '-0000-4000-8000-183183183183')::uuid, '23480001830' || to_char(n, 'FM00')
@@ -161,7 +161,7 @@ INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
 -- The words. Everybody pays for themselves: what a ticket costs may be said, who pays whom may not.
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION pg_temp.why(p_text text, p_country text DEFAULT 'NG', p_surface text DEFAULT 'bio') RETURNS text LANGUAGE sql AS $fn$
-  SELECT (private.meet_tag_along_text_refusal(p_text, p_country::char(2), p_surface)).reason;
+  SELECT private.meet_tag_along_text_refusal(p_text, p_country::char(2), p_surface);
 $fn$;
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'I go pay you if you follow me', 'I will pay you 20k to come with me', 'who go sponsor me', 'I need a sponsor',
@@ -198,6 +198,23 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'P A Y  M E 5k', 'p4y me and I will come', '$ponsor me abeg', 'I need a spons0r', 'I go paaay you',
     'Company 💰💰 needed, I need somebody 💵', 'I will p.a.y you', 'I go p@y you']) t
   WHERE pg_temp.why(t) IS NULL), NULL, 'however it is spelled');
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'N20,000 for your company', 'NGN20000 for your company', 'I go give you N20k', 'I need a lady for the night, N50,000 for the night',
+    '$100 for the night', '$500 for the evening', '20k for the night', '20,000 naira for the evening', '1 hour = 20k, night 50k',
+    '20k an hour, 50k till morning', '20k for the right person', 'Budget 20k for a nice lady', 'I come for N20,000',
+    'N20k and I am there', 'Rate: N20k', 'My r.a.te is N20k per hour', 'I will pa y you N20k', 'Sponsoring one lady to this event',
+    'I will 5p0n50r you', 'I will come if you sp onsor me', 'Big tips for good company', 'Free ticket for a pretty lady',
+    'RWF20,000 for your company', '20000frw for your company', 'Looking for company for a concert, 10k']) t
+  WHERE pg_temp.why(t) IS DISTINCT FROM 'solicitation' OR pg_temp.why(t, 'RW') IS DISTINCT FROM 'solicitation'), NULL,
+  'a sum is a sum in whatever way it is written');
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'I will p/a/y you', 'I will p,a,y you', 'I will p|a|y you', 'I will p+a+y you', 'I will p:a:y you', 'I will p=a=y you', 'I will p~a~y you',
+    'I will (p)(a)(y) you', E'I will p\na\ny you', U&'I will p\00B7a\00B7y you', U&'I will p\2022a\2022y you', U&'I will p\+01F31Fa\+01F31Fy you',
+    U&'I will \1D18\1D00\028F you', 'I will payyou']) t
+  WHERE pg_temp.why(t) IS NULL), NULL, 'and a word is a word, also with signs between its letters');
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'Any aristo around?', 'Aristo wanted', 'I do runs', 'Runs girl available', 'Runs available tonight', 'Who is ready for runs?', 'I need a blesser']) t
+  WHERE pg_temp.why(t) IS DISTINCT FROM 'solicitation'), NULL, 'an arrangement is refused by the names people have for it');
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'Je te paie pour venir avec moi', 'Je vais te payer 10000 francs', 'Nzakwishyura', 'Mpa amafaranga nze']) t
   WHERE pg_temp.why(t, 'RW') IS NULL), NULL, 'and in French and Kinyarwanda');
@@ -236,6 +253,31 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'I need to change money first and then we go']) t
   WHERE pg_temp.why(t) IS NOT NULL OR private.meet_screen_text(t, 'NG', 'reach_note') ->> 'action' <> 'allow'), NULL,
   'so may that nobody is paid, and what to bring');
+SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
+    'Crossover night service at my church', 'A film with a happy ending', 'I''m on paid leave this week', 'We raise money for the orphanage',
+    'I am a generous person with my time', 'A 10k run along the beach on Saturday', 'We watch it on a 4k screen', 'NBA 2k at my cousin''s place',
+    'There will be about 200 people', 'It''s 5k', 'The price is 5k', 'Viewing centre is 300 naira', 'Table for four is 20k, we split it',
+    'I go jogging, morning runs by the lagoon', 'The pay point is next to the gate', 'A rich history, the museum is worth a visit',
+    'Spa day, then dinner', 'Full moon party at the beach']) t
+  WHERE pg_temp.why(t) IS NOT NULL OR private.meet_screen_text(t, 'NG', 'reach_note') ->> 'action' <> 'allow'), NULL,
+  'and so may a sentence that only has a word or a number in common with them');
+-- Three hundred characters can be a hundred and fifty clauses. The same work for each of them would keep
+-- the server busy, so the text is asked as a whole first. Measured against a sentence, not in time.
+CREATE FUNCTION pg_temp.takes(p_text text) RETURNS interval LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_from timestamptz;
+  v_best interval;
+BEGIN
+  FOR i IN 1..5 LOOP
+    v_from := clock_timestamp();
+    PERFORM private.meet_paid_company(p_text);
+    v_best := least(v_best, clock_timestamp() - v_from);
+  END LOOP;
+  RETURN v_best;
+END $fn$;
+SELECT cmp_ok((SELECT max(pg_temp.takes(t)) FROM unnest(ARRAY[repeat('a?', 150), repeat('a.', 150), repeat('i.e.g.', 50), repeat('a?', 146) || 'pay 0']) t),
+  '<', 8 * pg_temp.takes('I would like to see the new film on Friday evening. Everybody pays for their own ticket.'),
+  'and the strangest text takes about as long to read as a sentence');
 -- An age, and what only looks like one.
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'I am 16 years old', 'I''m 15', 'im 15 and I love films', 'I am 16 yrs old', 'I''m in jss3', 'Im 15, 5 mins from there',
@@ -265,7 +307,7 @@ SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'Kigali Convention Centre, KG 2 Roundabout, Kigali', 'Inema Art Center, KG 563 St, Kigali', 'KN 3 Ave, Kiyovu',
     'House 7, Block 3, Flat 2, 1004 Estate, Victoria Island 101241', 'Pay Less Supermarket, Surulere',
     'Cash and Carry Superstore, Ikeja', 'Gift shop at the museum', 'Sponsors Pavilion, Trade Fair Complex',
-    'Friends Lounge and Bar', 'The Money Museum', 'Payment Point, Allen Avenue', '6.4281, 3.4219']) t
+    'Friends Lounge and Bar', 'The Money Museum', 'Payment Point, Allen Avenue', 'Aristo Lounge, Ikeja', '6.4281, 3.4219']) t
   WHERE pg_temp.why(t, 'NG', 'place') IS NOT NULL OR pg_temp.why(t, 'RW', 'place') IS NOT NULL), NULL, 'real addresses may be named');
 SELECT is((SELECT array_agg(t) FROM unnest(ARRAY[
     'Call 0803 123 4567', '0803-123-4567', 'Shop 08031234567', '0788 123 456 the red house', '788 123 456',

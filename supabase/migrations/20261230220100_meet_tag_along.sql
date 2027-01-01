@@ -153,6 +153,99 @@ AS $$
                             FROM unnest(r.match_terms) m) || ') ');
 $$;
 
+-- What a text says when somebody reads it aloud: small letters and no signs, one clause to a line, and
+-- the words that were hidden put together again. Sums of money, whoever may come and one person without
+-- a name are one word each, because there are too many ways to write them: `amt` is surely money (a
+-- currency, a k, a thousand, a comma for the thousands), `num` any other number of three to nine
+-- digits, and `far` a number of something else.
+CREATE FUNCTION private.meet_plain_words(p_text text)
+RETURNS text
+LANGUAGE plpgsql STABLE
+SET search_path = ''
+AS $$
+DECLARE
+  c_unit  constant text := '(k|kay|thou|thousand|grand|hundred|million|naira|ngn|rwf|frw|francs?|cfa|dollars?|usd|bucks|pounds|gbp|quid|euros?|eur|cedis?|ghs|shillings?|kes|ksh|kobo)(?![a-z0-9])';
+  c_sign  constant text := '[\u20A6$\u00A3\u20AC\u20B5]';
+  c_sum   constant text := '[0-9]+([., ][0-9]{3})*([.,][0-9]{1,2})?';
+  c_ten   constant text := '(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|few|couple of)';
+  c_kind  constant text := '(pretty|fine|beautiful|nice|good|right|sweet|cute|single|hot|sexy|young|classy|lovely|decent|correct|lucky|serious|mature|chubby|slim|tall|neat|clean|willing|interested)';
+  -- The words of this subject, and what stands for a letter in them.
+  c_words constant text[] := '{sponsoring,sponsored,sponsors,sponsor,payment,paying,pays,paid,pay,money,cash,dash,tips,tip,rates,rate,price,charge,gifts,gift,spoil,settle,naira}';
+  c_looks constant jsonb := '{"a": "[a4@*#]", "e": "[e3*#]", "i": "[i1!*#]", "o": "[o0*#]", "s": "[s5$]"}';
+  v       text;
+  v_word  text;
+  v_again text;
+BEGIN
+  -- As Meet reads every text, without accents, and with the letters of other alphabets that look like
+  -- ours: small capitals, letters with a stroke, letters in a box or a circle, and flags.
+  v := regexp_replace(normalize(private.meet_normalise_text(p_text), NFD), '[\u0300-\u036F]', '', 'g');
+  v := translate(v, U&'\1D00\0299\1D04\1D05\1D07\A730\0262\029C\026A\1D0A\1D0B\029F\1D0D\0274\1D0F\1D18\01EB\0280\A731\1D1B\1D1C\1D20\1D21\028F\1D22\024F\00F8\0111\0127\0268\0142\0167\0247\024D\0180\03B3\03B7\03C9',
+                    'abcdefghijklmnopqrstuvwyzyodhilterbynw');
+  v := translate(v, (SELECT string_agg(chr(b.first + i), '' ORDER BY b.first, i)
+                     FROM unnest(ARRAY[127312, 127344, 127462]) b (first), generate_series(0, 25) i),
+                 repeat('abcdefghijklmnopqrstuvwxyz', 3));
+  v := regexp_replace(v, '[\U0001F4B0\U0001F4B3-\U0001F4B8\U0001F911]', ' money ', 'g');
+
+  -- A distance or a screen is no money, and neither is a thousand of something one can count.
+  v := regexp_replace(v, '(?<=[0-9])o(?=o*k\M)', '0', 'g');
+  v := regexp_replace(v, '(?<![a-z0-9])(a [0-9]+ ?k\M(?! (naira|fee|cash|for|gift|tip|token|reward|per|each|and i)\M)|[0-9]+([.][0-9])? ?k(?= (run|race|walk|jog|steps|hike|ride|marathon|parkrun|loop|trail|swim|screen|tv|video|projector)\M))', ' far ', 'g');
+  v := regexp_replace(v, '\m(run|ran|running|walk|walked|walking|jog|jogged|jogging|hike|cycle|race|marathon|nba)( (the|my|about|around|up to|over|almost|at least|like|first|full|city|lagos))* [0-9]+ ?k\M', '\1 far ', 'g');
+  v := regexp_replace(v, '(' || c_sign || '|=n=|#(?=[0-9][0-9.,]{2}|[0-9]+ ?k)|(?<![a-z0-9])(n ?(?=[0-9][0-9.,]{2}|[0-9]+ ?k)|(ngn|rwf|frw|ghs|ghc|kes|ksh|usd|eur|gbp)[.]?)) ?' || c_sum || '( ?' || c_unit || '|' || c_sign || ')*'
+                      || '|(?<![a-z0-9])' || c_sum || '( ?' || c_unit || '|' || c_sign || ')+'
+                      || '|(?<![a-z0-9])[0-9]{1,3}(,[0-9]{3})+(?![0-9])', ' amt ', 'g');
+  v := regexp_replace(v, '\m(a )?' || c_ten || '([ -](and )?' || c_ten || ')*[ -](figures|' || c_unit || ')( ' || c_unit || ')*|\m(a )?(thousand|million) (naira|dollars?|francs?|bucks|cedis|shillings)\M|(?<![a-z0-9])[0-9] figures\M|(?<![a-z0-9])[0-9]+ ?m(?= (naira|cash|for (you|u|ur|your|whoever|any))\M)|(?<![a-z0-9])[0-9]+ bands(?= (if|for|when|to) (you|u|ur|your|any)\M)', ' amt ', 'g');
+
+  -- A digit or a sign for a letter, letters drawn out, and the words of this subject with something in
+  -- between their letters, or with nothing between them and the next. Any other word spelled letter by
+  -- letter is read a second time, in one.
+  v := regexp_replace(v, '\$(?=[a-z])|(?<=[a-z])5(?=[a-z])', 's', 'g');
+  v := regexp_replace(v, '(?<=[a-z])[@4](?=[a-z])', 'a', 'g');
+  v := regexp_replace(v, '(?<=[a-z])0(?=[a-z])', 'o', 'g');
+  v := regexp_replace(v, '(?<=[a-z])[1!](?=[a-z])', 'i', 'g');
+  v := regexp_replace(v, '(?<=[a-z])3(?=[a-z])|(?<=\mm)3\M', 'e', 'g');
+  v := regexp_replace(v, '([a-z])\1{2,}', '\1', 'g');
+  FOREACH v_word IN ARRAY c_words LOOP
+    v := regexp_replace(v, '\m' || (SELECT string_agg(coalesce(c_looks ->> l.letter, l.letter) || '+',
+                                                      '[^a-z0-9]{0,3}' ORDER BY l.n)
+                                    FROM regexp_split_to_table(v_word, '') WITH ORDINALITY l (letter, n))
+                        || '\M', v_word, 'g');
+  END LOOP;
+  v := regexp_replace(v, '\m(will|go|can|to)?(pay|tip|dash|sponsor|spoil|settle|give|send|buy)(you|u|me)(money|cash|gifts?)?\M', '\1 \2 \3 \4', 'g');
+  v := regexp_replace(v, '\m(paid|pay|cash|money|gifts?)(for|company|companion)\M', '\1 \2', 'g');
+  v_again := regexp_replace(v, '(?<=(^|[^a-z0-9])[a-z])[^a-z0-9]+(?=[a-z]([^a-z0-9]|$))', '', 'g');
+  IF v_again <> v THEN
+    v := v || E'\n' || v_again;
+  END IF;
+
+  -- 5.000 is one number, 15k/night is a price, and a sentence ends at its mark.
+  v := regexp_replace(v, '(?<=[0-9])[.,](?=[0-9])', '', 'g');
+  v := regexp_replace(v, '(?<=[0-9]|amt) */ *(?=[a-z])', ' per ', 'g');
+  v := regexp_replace(v, '(?<=[0-9])(?=(hrs?|hours?|mins?)\M)', ' ', 'g');
+  v := regexp_replace(v, '[.!?;\n\r\u0085\u2028\u2029]+', E' \n ', 'g');
+  v := regexp_replace(v, ' *, *', ' , ', 'g');
+  v := regexp_replace(v, '[^a-z0-9\n,]+', ' ', 'g');
+  -- The short ways to write a word.
+  v := regexp_replace(v, '\m(u|una|yu)\M', 'you', 'g');
+  v := regexp_replace(v, '\m(ur|ure|ya)\M', 'your', 'g');
+  v := regexp_replace(v, '\m4 (?=(you|me|us|your|my|the|a)\M)', 'for ', 'g');
+  v := regexp_replace(v, '\mill\M', 'i will', 'g');
+  v := regexp_replace(v, '\m(it|that)s\M', '\1 is', 'g');
+  v := regexp_replace(v, '\mim\M', 'i am', 'g');
+  v := regexp_replace(v, '\myoull\M', 'you will', 'g');
+  v := regexp_replace(v, '\m(nite|nyt)\M', 'night', 'g');
+  v := regexp_replace(v, '\m(pa+y+)(me)?\M', 'pay \2', 'g');
+  v := regexp_replace(v, '\m(t ?p|t ?f|t fare)\M', 'tfare', 'g');
+  v := regexp_replace(v, '\m(((a|one|two|three|four|five|six|seven|eight|nine|ten) )?(thousand|hundred)|[0-9]{3,9})\M', 'num', 'g');
+  v := regexp_replace(v, '\m(amt|num|[0-9]+)(?= ((more|other|different|happy|new) )*(people|persons|guests|seats|steps|km|kms|metres?|meters?|miles|calories|hours?|hrs|minutes|mins|years|yrs|followers|students|runners|members|fans|friends|songs|photos|pictures|words|pages|percent|times|stairs|shops|stalls|animals)\M)', 'far', 'g');
+  v := regexp_replace(v, '\m(anybody|anyone|any (' || c_kind || ' )*(lady|guy|girl|babe|person|man|woman|chick)|the (' || c_kind || ' )*(lady|guy|girl|babe|person|one) (who|that|wey|to)|person (who|that|wey)|((the|all|any|every|some|' || c_kind || ') )*(ladies|girls|babes|chicks|women))\M', 'whoever', 'g');
+  v := regexp_replace(v, '\m(someone|sm1|sme1|(a|one|1) (' || c_kind || ' )*(lady|guy|girl|babe|man|woman|companion|chick)|a (' || c_kind || ' )*person|the (right|lucky|one) (' || c_kind || ' )*(lady|guy|girl|babe|man|woman|person|one))\M', 'somebody', 'g');
+  v := regexp_replace(v, '\mspen(d|ds|ding|t) ((the|a|an|some|my|our|all|most|one|two|three|few|whole|good|quality|this|that|of|about|far|couple|just|more|your) )*(time|day|evening|night|hours?|weekend|afternoon|morning|holidays?|christmas|easter|[a-z]+day)\M', ' ', 'g');
+  v := ' ' || btrim(regexp_replace(v, ' +', ' ', 'g')) || ' ';
+  -- What is said not to happen is no offer: "nobody pays anybody for their company".
+  v := regexp_replace(v, ' (i|we) (sponsor|pay|offer|give|offering|giving|paying) nothing(?= )', ' ', 'g');
+  RETURN regexp_replace(v, '(?<! you)(?<! you (will|go|do|would|are)) (not|no|never|dont|wont|cant|cannot|nobody|noone|no one|none|without|isnt|arent|aint)( (?!(i|we|he|she|they|my|let|need|bring|carry|worry|bother|mind|stress|wahala|lie|shaking|doubt|vex|fear|story|matter|think|small|plenty|much|too|free|only|just|problem|but|and|so|if) )[^ \n,]+){0,4} (pay|pays|paying|paid|payment|charge|charges|charging|dash|sponsor|sponsors|money|fee|fees|cash|gifts?|tips?)(?= )(?! (you )?(plenty|much|too much|a lot) )', ' ', 'g');
+END $$;
+
 -- Money or gifts for company: which kinds of sentence a text holds, and none for one that may stand.
 -- Everybody pays for themselves here, so what a ticket costs may be said and who pays whom may not.
 -- Meet's own rules already refuse the plainest of these on every surface; these are only asked of
@@ -161,7 +254,7 @@ $$;
 -- 'about_money' is the wide net under the rest: a turn of phrase that need not mean it, and any talk
 -- of money that is about neither the door nor everybody paying for themselves.
 -- What only this rule refuses never counts against its writer: "I will pay for your ticket" can be
--- meant kindly. No list of words is ever complete; what gets through is what reporting is for.
+-- meant kindly. Anybody can report what they read, and a person of the team then decides.
 CREATE FUNCTION private.meet_paid_company(p_text text)
 RETURNS text[]
 LANGUAGE plpgsql STABLE
@@ -171,11 +264,10 @@ DECLARE
   -- "Tickets cost 5,000", "each pays their own": words that make an amount a price at the door.
   c_door constant text := ' (tickets?|gate|entry|entrance|admission|table|menu|buffet|hall|room|lane|court|pitch|pool|bikes?|boat|guest ?house|hotel|popcorn|cinema|parking|pos|quiz|own|each|everybody|everyone|split|share|half) ';
   c_own  constant text := ' (own|each|everybody|everyone|yourself|themselves|split|share|half) ';
-  -- For the last rule. With one of these words a sentence is about the door, or about everybody
-  -- paying for themselves.
+  -- With one of these words a clause is about the door, or about everybody paying for themselves.
   c_fair constant text := ' (tickets?|gate|entry|enters?|entrance|admission|registration|door'
     || '|own|each|everybody|everyone|split|shared?|sharing|halves|yourself|yourselves|themselves|ourselves|myself'
-    || '|yours|mine|we all pay|pay the same|they|cards?|pos|atm'
+    || '|yours|mine|we all pay|pay the same|they|cards?|pos|atm|get in|secret santa|exchange gifts'
     || '|chacune?|entree|billets?|buri|itike) ';
   -- With one of these a part of it, up to the next comma, is about some other price.
   c_else constant text := ' ('
@@ -194,65 +286,59 @@ DECLARE
     || '|(i|am|to|have|had|finished|just|already|after) (pay|paying|paid|clear|clearing) (for )?my'
     -- What to bring, and what somebody has.
     || '|enough (money|cash)|(bring|carry) ((some|enough|small|your|a little) )*cash'
-    || '|you ((will|go|would|may|might|should) )?(need|spend|budget) ((about|around|like|maybe|only|up to|at least) )*amt'
+    || '|you ((will|go|would|may|might|should) )?(need|spend|budget) ((about|around|like|maybe|only|up to|at least) )*(amt|num)'
     || '|money is (tight|short|low)|(budget|money)~ (small|low|tight|limited)|small money (is|fit|go|dey)'
     || '|(change|changing|exchange|withdraw|withdrawing)~ (money|cash)|(save|saving|saved|lost|lose|stole|stolen)~ money'
     -- Other things these words are for.
-    || '|(pay|pays|paying|paid)~ attention|get paid (on|every|at the end)'
+    || '|(pay|pays|paying|paid)~ attention|get paid (on|every|at the end)|paid leave'
+    || '|(raise|raises|raising|raised|collect|collecting|donate|donating)~ (money|funds|cash)~ for~ (orphans?|orphanage|children|kids|babies|school|mosque|hospital|patients?|victims|home|community|foundation|ngo|poor|needy|homeless|widows|library|cause)'
     || '|charg(e|es|ed|ing)~ (phones?|laptop|power ?bank|batter(y|ies))) ';
-  v      text;
+  -- What else has a price, for a sum that stands alone.
+  c_thing constant text := ' (lunch|dinner|breakfast|brunch|coffee|tea|pizza|ice ?cream|plates?|jollof|rice|fish|chicken|shawarma|grill|buka|amala|bbq|barbecue|beers?|wine|juice|snacks?|cakes?|bowling|karaoke|paintball|go ?karts?|karting|skating|arcade|gaming|vr|spa|massage|swim|swimming|cruise|jet ?ski|horses?|zoo|gallery|exhibition|expo|theatre|theater|viewing|cent(re|er)|stadium|arena|venue|play|comedy|festival|fair|carnival|conference|seminar|summit|training|picnic|hike|hiking|marathon|resort|beach|club|lounge|bar|studio|photo ?shoot|photos|rental|helmet|rackets?|costumes?|fabric|cloth|clothes|shoes|books?|membership|booking|deposit|donations?|raffle|bingo|lottery|trivia|competition|contest|tournament|prizes?|won|transport|trip|petrol|hair ?cut|barber|tailor|garden|farm|island|waterfall|castle|ride|rides) ';
+  -- How somebody says what it costs without saying what.
+  c_said constant text := '(?<! (last|my|our|your|final)) (it|that|this|all|everything|which|prices?|total|the (fee|cost|rest)) ((is|are|na|was|costs?|go be|will be|will cost|comes? to|about|around|like|only|just|now|from|starts?|at|maybe|roughly|up to) )*amt '
+    || '| (we|you|everybody|everyone|each) ((will|go|would|may|might|should|can|could|all|just|only|both|each) )*(need|spend|budget|plan|bring|carry|contribute|put|chip in|have) ((about|around|like|maybe|only|up to|at least|roughly|some|with|in|a|your|our) )*amt '
+    || '| i ((will|go|would|may|might|can|just|only|usually|normally) )*(spend|spent|budgeted|saved|plan) ((about|around|like|maybe|only|up to|at least|roughly|to|spend|my) )*amt '
+    || '|^ ((so|and|just|please|but|or|then|also) )*(plan|bring|carry|keep|have|max|maximum|under|below|about|around) ((at least|about|around|like|some|up to|only|just|maybe|roughly|for|with|a|your|own|cash) )*amt '
+    || '| budget ((of|is|about|around|like|at least|maybe|roughly) )+amt | amt ((is|na|go|will|be|should|would|dey) )*(enough|fine|okay|plenty|too much) '
+    || '| (more|cheaper|costs? less) than amt ';
+  -- A sum for a person, for their time, or as somebody's rate.
+  c_person constant text := ' (amt|num) ((is|are|na|dey|go|be|cash|ready|sure|waiting|there|just|only|flat|extra|gift|tip|token|guaranteed|straight|clean|cool|sharp|on ground|plus [a-z]+|and [a-z]+) )*for ((the|a|one|my|this|that|our) )*(you(?! and (i|me|us) )|whoever|somebody|me|her|him|lady|girl|babe|guy|woman|man|person|companions?|companionship|company|date|partner|hostess|chick|presence'
+    || '|your (time|company|presence|services?|trouble|stress|efforts?|attention|companionship|body|night|evening|weekend|day|pocket|account|purse|hair|nails|transport|tfare|upkeep|self|beauty|love)) '
+    || '| amt ((is|cash|sure|ready) )*(to|if|when|once) (you|whoever|somebody) ';
+  c_time constant text := ' amt ((is|na|cash|flat|only|just|sure) )*((for|per|a|an|each|every|one|by|the|far) )+((whole|full|entire|this|that|next|all|good|long|friday|saturday|sunday) )*(night|evening|hours?|hrs?|weekend|day|date|outing|round|afternoon|morning) '
+    || '| amt ((is|na|just|only|till|until|from|for) )*(hourly|nightly|daily|weekly|overnight|all night|tonight|till|until|tdb|st|hrs?|hours?|morning|day ?break) '
+    || '| (hours?|hrs?|night|overnight|weekend|evening|short time|tdb|st|day ?break|morning|hourly|nightly|date|round|outing) ((is|na|at|for|just|only|go be|will be|from|costs?) )*amt ';
+  c_rate constant text := ' (rates?|fees?|charges?|pay|payment|salary|wages?|stipend|offer|offering|reward|bonus|compensation|appreciation|last price|cash) ((is|are|na|from|starts?|at|about|around|like|only|just|of|go be|will be|worth|up to|between) )*(amt|num) ';
+  -- The same words where they are only the price at the door, or one for each of several.
+  c_gate constant text := ' ((the|gate|entry|entrance|registration|court|hall|ticket|booking) (fee|price)|tickets?|entry|gate|entrance|admission|tables?|registration|door|seats?|pass|passes|fare|rides?|boat|room|court|lane|pitch|bus|uber|bolt|taxi|costs?) ((is|are|was|na|costs?|from|at|only|just|about|around|now|go be|will be|like|dey|goes) )*(amt|num) (for|to|if|when|once) (you|me|whoever|somebody|her|him) '
+    || '| (it|that|this) ((is|na|costs?|was|will be|go be|will cost|about|like|only) )*amt (if|when|once) you ';
+  c_several constant text := ' for (you|me|yours|mine) (and|but|,) .*(amt|num|free) for (you|me|yours|mine) | (amt|num|free) for (whoever|guys|men|boys|gents|couples) .*(amt|num|free) for (whoever|guys|men|boys|gents|couples) ';
+  -- Somebody is looked for, so a sum after the comma is theirs.
+  c_wanted constant text := ' (need|want|looking for|seeking|find|hire)( [^ ,]+){0,3} (company|companions?|somebody|whoever|lady|girl|babe|date|hostess|partner|person) | (job|gig|vacancy|hostess|wanted|needed) ';
+  c_talk   constant text := ' (pay|pays|payer|paying|paid|payments?|prepaid|money|cash|cashout|salary|wages?|allowances?|allowee|stipend|bonus|earns?|earning|earnings|upfront|reimburse[a-z]*|refund[a-z]*|compensat[a-z]*|remunerat[a-z]*|incentives?|giveaway|sponsor[a-z]*|funds?|funded|funding|financ[a-z]*|benefactors?|tfare|envelopes?|argent|paie|paies|paye|payes|paiement|rembours[a-z]*|amafaranga|[a-z]*ishyu[a-z]*) ';
+  c_cost   constant text := ' (costs?|costing|price|rates?|fees?|charges?|charging|amt|num|bills?|budget|expenses?|token|appreciation|afford|account|spend|spending) ';
+  v       text := private.meet_plain_words(p_text);
+  v_other text := replace(c_else, '~', '( [^ ,]+){0,3}');
+  v_found text[] := '{}';
+  v_hit   text;
+  v_rule  record;
 BEGIN
-  -- As Meet reads every text, and then as somebody hides a word: an accent, a digit or a sign for
-  -- a letter, letters drawn out, letters spaced out.
-  v := regexp_replace(normalize(private.meet_normalise_text(p_text), NFD), '[\u0300-\u036F]', '', 'g');
-  v := regexp_replace(v, '[\U0001F4B0\U0001F4B3-\U0001F4B8\U0001F911]', ' money ', 'g');
-  v := regexp_replace(v, '\$(?=[a-z])|(?<=[a-z])5(?=[a-z])', 's', 'g');
-  v := regexp_replace(v, '(?<=[a-z])[@4](?=[a-z])', 'a', 'g');
-  v := regexp_replace(v, '(?<=[a-z])0(?=[a-z])', 'o', 'g');
-  v := regexp_replace(v, '(?<=[a-z])[1!](?=[a-z])', 'i', 'g');
-  v := regexp_replace(v, '(?<=[a-z])3(?=[a-z])|(?<=\mm)3\M', 'e', 'g');
-  v := regexp_replace(v, '([a-z])\1{2,}', '\1', 'g');
-  v := v || ' . ' || regexp_replace(v, '(?<=(^|[^a-z0-9])[a-z])[ ._*-]+(?=[a-z]([^a-z0-9]|$))', '', 'g');
-  -- 5,000 is one number, 15k/night is a price, and a sentence ends at its mark.
-  v := regexp_replace(v, '(?<=[0-9])[.,](?=[0-9])', '', 'g');
-  v := regexp_replace(v, '(?<=[0-9k]) */ *(?=[a-z])', ' per ', 'g');
-  v := regexp_replace(v, '[.!?;:\n\r]+', ' | ', 'g');
-  v := regexp_replace(v, ' *, *', ' , ', 'g');
-  v := regexp_replace(v, '[^a-z0-9|,]+', ' ', 'g');
-  -- The short ways to write a word.
-  v := regexp_replace(v, '\m(u|una|yu)\M', 'you', 'g');
-  v := regexp_replace(v, '\m(ur|ure|ya)\M', 'your', 'g');
-  v := regexp_replace(v, '\mill\M', 'i will', 'g');
-  v := regexp_replace(v, '\mim\M', 'i am', 'g');
-  v := regexp_replace(v, '\myoull\M', 'you will', 'g');
-  v := regexp_replace(v, '\m(pa+y+)(me)?\M', 'pay \2', 'g');
-  v := regexp_replace(v, '\m(t ?p|t ?f|t fare)\M', 'tfare', 'g');
-  -- An amount, whoever may come, and one person with no name: one word each.
-  v := regexp_replace(v, '\m(a [0-9]+ ?k(?! (naira|fee|cash|for you))|[0-9]+ ?k(?= (run|race|walk|jog|steps|hike|ride|marathon) )|[0-9]+(?= (people|persons|seats|steps|km|metres|meters|calories|hours?|hrs|minutes|mins) ))', 'far', 'g');
-  v := regexp_replace(v, '\m([0-9]+ ?k|[0-9]{3,9}|[0-9]+ (naira|thousand|hundred|million|dollars?|usd|bucks|francs?|frw|rwf|cedis?|shillings?)|(one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|hundred) (k|thousand|hundred|million|naira|grand))\M( naira| francs?| frw| rwf| dollars?)?', 'amt', 'g');
-  v := regexp_replace(v, '\m(anybody|anyone|any (lady|guy|girl|babe|person|man|woman)|the (lady|guy|girl|babe|person|one) (who|that|wey|to)|person (who|that|wey)|((the|all|any|every|some|fine|pretty) )*(ladies|girls|babes|chicks|women))\M', 'whoever', 'g');
-  v := regexp_replace(v, '\m(someone|sm1|sme1|a (lady|guy|girl|babe|man|woman|person|companion))\M', 'somebody', 'g');
-  v := regexp_replace(v, '\mspen(d|ds|ding|t) ((the|a|an|some|my|our|all|most|one|two|three|few|whole|good|quality|this|that|of|about|far|couple|just|more|your) )*(time|day|evening|night|hours?|weekend|afternoon|morning|holidays?|christmas|easter|[a-z]+day)\M', ' ', 'g');
-  v := ' ' || btrim(regexp_replace(v, ' +', ' ', 'g')) || ' ';
-  -- What is said not to happen is no offer: "nobody pays anybody for their company".
-  v := regexp_replace(v, ' (i|we) (sponsor|pay|offer|give|offering|giving|paying) nothing(?= )', ' ', 'g');
-  v := regexp_replace(v, '(?<! you)(?<! you (will|go|do|would|are)) (not|no|never|dont|wont|cant|cannot|nobody|noone|no one|none|without|isnt|arent|aint)( (?!(i|we|he|she|they|my|let|need|bring|carry|worry|bother|mind|stress|wahala|lie|shaking|doubt|vex|fear|story|matter|think|small|plenty|much|too|free|only|just|problem|but|and|so|if) )[^ |,]+){0,4} (pay|pays|paying|paid|payment|charge|charges|charging|dash|sponsor|sponsors|money|fee|fees|cash|gifts?|tips?)(?= )(?! (you )?(plenty|much|too much|a lot) )', ' ', 'g');
-
-  -- `~` is up to three words of the same clause. A rule with a second pattern is off where that
-  -- pattern is found in the sentence too.
-  RETURN ARRAY(
-    SELECT DISTINCT r.key
-    FROM (VALUES
+  -- `~` is up to three words in a row, `amt` any number that can be money and `AMT` only a sum that
+  -- surely is. A rule with a second pattern is off in a clause in which that one is found too. Every
+  -- pattern is asked of the whole text first, because a short text can be a hundred clauses.
+  FOR v_rule IN SELECT * FROM (VALUES
       -- Money or gifts asked for.
       ('asks_money', ' (pay|paying|settle|tip|dash|sponsor|sponsoring|spoil|pamper|gift|credit|compensate|reward|fund) (for )?(me|us) (?!back )', NULL),
       ('asks_money', ' (who|whoever|somebody|person|lady|guy|you)~ (pay|sponsor|fund|settle|cover|buy|handle|finance) (for )?(my|our) ', NULL),
       ('asks_money', ' (are|will|can|would) you (pay|paying) (,|$)', NULL),
       ('about_money', ' (epp|help|assist|support|bless) (me|us) (with )?((an|a|some|urgent|small|any|little) )*(amt|money|cash|something small|small something) ', c_door),
-      ('about_money', ' (pay|settle|sort|cover|clear|handle|carry|foot|fund) (my|our) ([^ |,]+ )?(rent|fees?|bills?|debts?|tuition|loan|transport|trip) ', ' (i|we|am|to|have|had|finished|just|already|after) (pay|paying|paid|settle|sort|clear|clearing|cover|handle|carry) (my|our) '),
+      ('about_money', ' (pay|settle|sort|cover|clear|handle|carry|foot|fund) (my|our) ([^ ,]+ )?(rent|fees?|bills?|debts?|tuition|loan|transport|trip) ', ' (i|we|am|to|have|had|finished|just|already|after) (pay|paying|paid|settle|sort|clear|clearing|cover|handle|carry) (my|our) '),
       ('about_money', ' (send|give|drop)~ transport (first|before|back|and|,|$)| my (transport|tfare|fare|uber|bolt) (is|na|go be|costs?) amt ', c_door),
       ('about_money', ' (sorts?|pays?|covers?|buys?|settles?) (for )?my (tickets?|transport|fare|food|drinks?|dinner|lunch|hotel) ', ' (i|we|am|to|have|had|finished|just|already|after|will|go) (pay|sort|settle|cover|buy) (for )?my '),
       ('about_money', ' (help|assist|support)~ with ((my|the|some) )*(house |school |hospital )?(rent|fees|bills|tuition|debts?) ', NULL),
       ('about_money', ' (bring|get|keep|hold|carry|find) ((a|some|small|little|nice) )*(something|gifts?|money|cash) for (me|us) ', NULL),
+      ('about_money', ' feed me | broke( [^ ]+){0,4} (help|feed|assist|support|sort|bless) (me )?(,|$)| (cant|cannot) afford( [^ ]+){0,5} (help|support|assist|sort) (me )?(,|$)', NULL),
       ('asks_money', ' (i need|i want|urgent|(help|assist|support) me with) ((an|a|some|urgent|small) )*(amt|money|cash) ', c_door),
       ('asks_money', ' (money|cash|payment) (first|before (you|we|i|anything|service|company)) ', ' (change|changing|exchange|withdraw|withdrawing) '),
       ('asks_money', ' (take|takes|taking) care of (me|my (needs|bills?)) ', NULL),
@@ -261,13 +347,14 @@ BEGIN
       ('asks_money', ' (drop|send) something (small )?(first )?(and|then|before|,|$)', NULL),
       ('asks_money', ' (drop|send|share|your|my) ((the|your|my) )?aza ', NULL),
       ('asks_gift', ' (give|send|sending|buy|get|drop|load|lend|borrow|loan) (for )?me~ (money|cash|amt|airtime|data|gifts?|phone|iphone|hair|wig|shoes?|bag|dress|clothes|perfume|jewell?e?ry|watch|laptop|something|tfare|drinks?|food|lunch|dinner) ', NULL),
-      ('asks_gift', ' buy me ', NULL),
+      ('asks_gift', ' buy me | (want|wan|need|like|love|deserve|hope|expect) to be (spoiled|spoilt|pampered|taken care of) ', ' (spa|salon|own|each|everybody) '),
       -- A price for somebody's company.
       ('my_price', ' (my|our) (price|rate|charge|fee)s? (is|are|na|be|starts?|from|per|depends|negotiable|amt|,|$)', ' (pay|paying|paid) (my|our) '),
       ('my_price', ' (my|our) (price|rate|charge)s? for ', NULL),
       ('my_price', ' (my|our) (time|company|presence|services?) ((is|are|na|be|costs?|go|for) )*amt ', NULL),
       ('my_price', ' (i|we) ((dey|go|will|do|only|usually|normally|just|always|can|no|not|dont|wont) )*charge ((only|small|just|like|about|from|between) )*(amt|per|hourly|by|for|you|people|money) ', NULL),
-      ('my_price', ' (price|rate|fee|amount|charge|pay|payment|money|offer)s?~ (negotiable|discussed|agreed|flexible) |amt , not negotiable ', NULL),
+      ('my_price', ' (price|rate|fee|amount|charge|pay|payment|money|offer)s?~ (negotiable|discussed|agreed|flexible) ', NULL),
+      ('my_price', ' AMT (, )?((is|but|it is|slightly|very|still|non|not|no) )*(negotiable|negotiation|last price|last|fixed|flat|net) ', c_fair || '|' || c_else || '|' || c_thing),
       ('about_money', ' (my|our) (time|company|presence|attention|services?) ((is|are|be|na|dey|comes?|aint|isnt) )*((not|no|never) free|isnt free|aint free|cheap|expensive|costly|costs?|at a (price|cost)) ', NULL),
       ('about_money', ' i am ((very|too|so) )*expensive |(fee|price|charge|rate|cost) for the (evening|night|day|outing|date) ', c_door || '|' || c_else),
       ('about_money', ' (i|we) (no|dont|never|not) ((dey|go|ever) )*(do|come|work|follow) ((for|am) )*(free|cheap) ', NULL),
@@ -275,42 +362,53 @@ BEGIN
       ('your_price', ' (whats|what is|what are|wetin be|wetin na|how much is|how much na|how much be|send|drop|tell me|name|state|say) your (price|rate|charge|fee)s? ', NULL),
       ('your_price', ' (how much|what|wetin)~ you~ (pay|paying|offer|offering|give|giving|charge|charging|collect|collecting|take|taking|cost|drop|bill) ', c_door || '| did you '),
       ('about_money', ' how much (do|will|would|you|to|for) ((you|dey|go|fit|to) )*(want|collect|charge|follow|hire|date) ', c_door || '| did you '),
-      ('about_money', ' how much~ (for|to) (you|your [^ |,]+|(the|one|a|an|this|all|whole) (night|evening|day|hour|weekend)) ', c_door),
+      ('about_money', ' how much~ (for|to) (you|your [^ ,]+|(the|one|a|an|this|all|whole) (night|evening|day|hour|weekend)) ', c_door),
+      ('about_money', ' how much and i (will|go|can|fit) (send|pay|transfer|drop|give|credit) ', NULL),
+      ('about_money', ' (damage|cost|price|rate|fee|charge)~ for~ (night|evening|day|date|outing|hour)~ with you ', NULL),
       ('your_price', ' (whats|what is|wetin dey|wetin be) ((in it|inside|there) )?for (me|us) ', NULL),
       ('for_hire', ' (hire|rent|book) (me|us) (?!a |an |the |one |two |some |in |on )', NULL),
       ('for_hire', ' (available|open|ready) for (hire|rent|bookings?|money|cash|pay) ', NULL),
       ('for_hire', ' (company|companions?|person|date|partner|friend|girlfriend|boyfriend|babe|lady|guy|somebody) for (hire|rent|sale|money|cash|pay|a fee|a token) ', NULL),
       ('for_hire', ' (paid|paying) (company|companions?|companionship|dates?|partners?|friends?|girlfriend|boyfriend|hangouts?|outings?|gig|job|work|services?|opportunity) ', NULL),
-      ('for_hire', ' (company|companion|companionship|dating|massage|vip|full|special|adult|night) services? ', NULL),
+      ('for_hire', ' (company|companion|companionship|dating|massage|vip|full|special|adult|night) services? ', ' (church|chapel|mosque|mass|vigil|cross ?over|prayers?|worship|carols?|choir|pastor|parish|cathedral|thanksgiving|sunday|bus|train|ferry|room|hotel) '),
       ('about_money', ' (hire|rent|hiring|renting) ((a|an|some|my|the) )*(you|somebody|whoever|dates?|companions?|company|partners?|friends?|girlfriend|boyfriend|hostess(es)?|models?) ', NULL),
       ('about_money', ' (short time|overnight|full night|all night)~ amt |amt~ (short time|overnight|full night|all night) ', c_door),
       ('about_money', ' (i am|i will be) ((all|only|totally) )*yours |if the (price|money|pay|offer) is (right|good)|wallet~ open|open~ wallet', NULL),
-      ('for_hire', ' (incall|outcall|happy ending|body to body|with benefits|no strings) ', NULL),
+      ('for_hire', ' (incall|outcall|body to body|with benefits|no strings|benefits? (attached|included|available|guaranteed|inside)) ', NULL),
+      ('for_hire', ' happy ending ', ' (film|movie|story|stories|book|novel|play|show|series|drama|comedy|tale|nollywood|musical|song)( [^ ,]+){0,4} happy ending '),
+      ('for_hire', ' ((do|does|doing|did) ((the|some|clean|quick|small|correct) )*runs|runs (girls?|babes?|lady|guys?|boys?|chicks?|whoever|somebody|available|dey|tonight|only|needed|wanted)|(clean|quick|correct|night|paid) runs|(dey|available|ready|free|open|here|looking) for runs) ', ' (morning|jog|jogging|running|park|stadium|track|beach|trail|marathon|race|km|fitness|training|exercise|shoes) '),
+      ('for_hire', ' (hookups?|hook ups?|hooking up) (available|tonight|now|only|needed|wanted|dey|ready|this|with (me|you|whoever|somebody)|and|,|$)| (for|a|quick|any|need|want|into) (hookups?|hook ups?) ', NULL),
+      ('for_hire', ' (ashawo|ashewo|olosho|oloso|akwuna|karuwa|call ?girls?|side ?chicks?|gigolos?|hookers?|(you|whoever|somebody|lady|hostess(es)?) to entertain (me|us|my|our|guests?|clients?|visitors|some|the)) ', NULL),
       ('for_money', ' (company|companion|companionship|come|coming|follow|following|join|joining|accompany|hang ?out|outing|date|time|presence|with (me|you|us))~ for ((a|an|some|small|little|good|the|right) )*(fee|money|cash|pay|payment|price|change|token|amt) ', c_door),
       ('for_money', ' (money|cash|fee|payment|amt) ((is|dey|go|waiting|ready) )*(for|to) (company|coming|following|companionship|you(?! and)|whoever|somebody) ', c_door),
       ('for_money', ' (pay|paying|pays|paid|payment|money|cash|charge|fee)~ for ((my|your|the|their|his|her) )?(time|company|presence|companionship|attention|coming) ', NULL),
-      ('for_money', ' (amt|money|cash|something|token|appreciation|pay|payment|rewards?|gifts?)( [^ |,]+){0,3} for ([^ |,]+ ){0,3}(your|my) (time|company|presence|trouble|efforts?|attention|companionship|services?|stress) ', NULL),
+      ('for_money', ' (amt|money|cash|something|token|appreciation|pay|payment|rewards?|gifts?)( [^ ,]+){0,3} for ([^ ,]+ ){0,3}(your|my) (time|company|presence|trouble|efforts?|attention|companionship|services?|stress) ', NULL),
       ('about_money', ' (amt|money|cash)~ (make i|and i (will|go|can|am)|then i|i (will|go|fit))~ (follow|come|join|accompany|there|yours|available) ', c_door),
       ('about_money', ' amt each for ((any|the|two|three|four|five) )*(you|whoever) |(company|companions?|companionship|my time)~ at amt |amt (flat|fixed|net) ', NULL),
       ('about_money', ' i~ (get|got|collect|collected|take|took|make|made|receive|received) amt ', c_door),
       ('about_money', ' (amt|money|cash) per (hour|hr|night|day|evening|outing|date|round|week|month) ', c_door || '|' || c_else),
-      ('for_money', ' (need|want|wanted|looking for|find|seeking|offer|offering|available|company|companion)( [^ |]+){0,8} amt (per|for|a|an|each) (hour|hr|night|day|outing|date|round|evening) ', c_door),
-      ('for_money', ' (need|want|wanted|looking for|find|seeking)( [^ |]+){0,3} (company|companion|somebody|whoever|person)( [^ |]+){0,6} (money|cash) ', c_door),
+      ('for_money', ' (need|want|wanted|looking for|find|seeking|offer|offering|available|company|companion)( [^ ]+){0,8} amt (per|for|a|an|each) (hour|hr|night|day|outing|date|round|evening) ', c_door),
+      ('for_money', ' (need|want|wanted|looking for|find|seeking)( [^ ]+){0,3} (company|companion|somebody|whoever|person)( [^ ]+){0,6} (money|cash) ', c_door),
       ('for_money', ' (company|companion|somebody|whoever|person|lady|guy) (needed|wanted) (, )?(amt|money|cash) ', c_door),
       ('for_money', ' (who|whoever|somebody) (need|needs|want|wants) (some |small )?(money|cash) ', NULL),
+      ('for_money', '^ amt (each|every) (time|outing|date) (we|you) ', c_else || '|' || c_thing || '| (tickets?|entry|gate|entrance|admission|door) '),
       -- Money or gifts offered.
-      ('offers_money', ' (i|we|he|she|they|my [^ |,]+)~ (pay|paying|dash|dashing|settle|tip|tipping|reward|compensate|spoil|spoiling|sponsor|sponsoring|gift|gifting|credit|sort|bless|pamper) (you|whoever|somebody) (?!back )', NULL),
+      ('offers_money', ' (i|we|he|she|they|my [^ ,]+)~ (pay|paying|dash|dashing|settle|tip|tipping|reward|compensate|spoil|spoiling|sponsor|sponsoring|gift|gifting|credit|sort|bless|pamper) (you|whoever|somebody) (?!back )', NULL),
       ('about_money', ' (let me|lemme|make i|let us|i|we)~ (spoil|pamper|treat|bless|settle|sort|dash|take care of) (you|whoever|somebody) (?!with respect|well |right|nicely|fairly|like )', NULL),
-      ('about_money', ' (i|we)~ (cover|covering|got) you (,|$|just|come|all|well)', NULL),
+      ('about_money', ' (i|we)~ (cover|covering|covered|got|have) you (covered|,|$|just|come|all|well)', ' (seat|place|list) '),
       ('about_money', ' (leave|expect|receive|collect)~ ((a|an|nice|small|your|big|cute|the) )*gifts? ', ' for (my|his|her|the|a) |' || c_door),
       ('about_money', ' (support|assist|help) (you|whoever|somebody) (with )?((an|a|some|small|any|little) )*(amt|money|cash|something|financially) ', NULL),
-      ('about_money', ' (give|send|drop|dash) (you|whoever|somebody) ((a|an|some|small|little|nice) )*(something|change|token|gifts?|money|cash|amt|allowance) ', ' they |' || c_door),
-      ('about_money', ' (i|we|he|she|they|let me|somebody|my [^ |,]+)~ (pay|paying|cover|covering|foot|footing|settle|settling|clear|carry|handle|handling|sort|sorting) ((for|the|all|every|any|our|of|whole|entire|both) )*(everything|bills?|tab|costs?|expenses?|logistics|dinner|lunch|meals?|feeding|transport|transportation|trip|outing|evening) ', c_own || '| (together|ourselves|myself) '),
+      ('about_money', ' (give|send|drop|dash|run) (you|whoever|somebody) ((a|an|some|small|little|nice) )*(something|change|token|gifts?|money|cash|amt|allowance) ', ' they |' || c_door),
+      ('offers_money', ' (i|we) ((go|will|fit|can) )+do you (well|good|fine) | i ((go|will|do|always|dey|can) )*reward (loyalty|good|nice|you|whoever|somebody) ', NULL),
+      ('offers_money', ' (big|good|nice|fat|huge|small|sweet|heavy) (tips?|gifts?|rewards?|token|pay|money|cash|change) (for|to) ((good|nice|fine|sweet|great|right|your|my|any|some|a|the|real|pleasant) )*(company|companions?|companionship|person|partner|date|lady|girl|babe|guy|whoever|somebody|you) ', NULL),
+      ('offers_money', ' (you|whoever|somebody)~ (get|collect|earn|make|receive|chop|take) ((a|sure|like|up to|about|cool|clean|correct|another|extra|your|my|well|good) )*AMT (?!(tickets?|entry|off|discount|back|change|seats?|table) )', NULL),
+      ('offers_money', ' AMT ((is|na|cash|dey|go|be) )*(sure|guaranteed|ready|waiting|on ground|ground|assured) ', NULL),
+      ('about_money', ' (i|we|he|she|they|let me|somebody|my [^ ,]+)~ (pay|paying|cover|covering|foot|footing|settle|settling|clear|carry|handle|handling|sort|sorting) ((for|the|all|every|any|our|of|whole|entire|both) )*(everything|bills?|tab|costs?|expenses?|logistics|dinner|lunch|meals?|feeding|transport|transportation|trip|outing|evening) ', c_own || '| (together|ourselves|myself) '),
       ('about_money', ' (i|we|let me)~ (spend|spending|spent|burn|blow|shop|shopping)~ (on|for) (you|whoever|somebody) |(ready|willing|here) to spend ', NULL),
       ('about_money', ' (you|whoever)~ (spend|pay) (nothing|zero|shishi|no kobo) |(zero|no|without|free of) (cost|charge|expense)s? (for|to|on) (you|whoever) ', c_door),
       ('about_money', ' (your (bank )?account|account (number|details|no)|bank details) ', NULL),
       ('about_money', ' ((show|with) ((a|my|our|some|small|little) )*appreciation|(gifts?|something|surprise) from (me|us)|empty handed|bag secured|secure (the|your) bag|your (own )?cut|in it for you|home with (something|money|cash|gifts?|amt)) ', NULL),
-      ('about_money', ' i am ((a|an|very|so|such|real|big|true) )*(giver|(generous|loaded|wealthy|rich) (,|and|with|enough|$)) ', NULL),
+      ('about_money', ' i am ((a|an|very|so|such|real|really|big|true|always) )*(giver |(generous|loaded|wealthy|rich) (,|and|with|enough|$))|^ ((very|so|rich|kind|caring|loaded|and|,) )*generous (, )?((and|kind|caring|rich|loaded|here|only) )*($|looking |seeking |searching )', ' with (my|his|her|their) (time|heart|love|advice|laugh|smile) '),
       ('offers_money', ' (i|we)~ pay (, )?((just|only|if|when|as|for|who|whoever|person|so|then|and|wey|go|will) )*(you )?(follow|come|coming|join|accompany) (along )?(with )?(me|us) ', c_own),
       ('offers_money', ' (i|we)~ (pay|paying|paid|cover|covering|refund|reimburse|foot|settle|clear|sponsor|handle)~ (your|for (you|your|whoever|somebody|both|us both|two|everybody|everyone)) ', NULL),
       ('offers_money', ' (i|we)~ (pay|paying|cover|covering|settle|handle)~ for (everything|it all|all) (?!my |our )', c_own || '| ourselves | myself '),
@@ -318,48 +416,75 @@ BEGIN
       ('offers_money', ' (i|we)~ (take|taking) care of (you|your|everything|all|bills?|the bills?|costs?|the costs?) ', NULL),
       ('offers_money', ' (you|whoever)~ (get|be|collect|earn|make|receive|chop) ((well|fully|good|some|small|your|the|like|a) )*(paid|money|cash|gifts?|settled|compensated|rewarded|credited|amt) ', c_door),
       ('offers_money', ' (somebody|whoever|person|you) (to|i can|i fit|i will|we can) (spoil|pamper|sponsor|pay) ', c_own),
-      ('offers_money', ' amt (is|are|na|dey|go be|will be) (yours|your own|waiting|ground|on ground) ', NULL),
+      ('offers_money', ' amt (is|are|na|dey|go be|will be) (yours|your own) ', NULL),
       ('offers_money', ' (get paid (to|for|if|when)|(well|highly|handsomely|good|big|sweet) (paid|pay|paying|payment)|make it worth|worth your while|compensat[a-z]*|remunerat[a-z]*|stipend|honorarium|appreciation fee|token of appreciation) ', NULL),
       ('offers_money', ' (money|cash|budget|price|cost|amount|bills?|payment|fees?|expenses?|transport|tfare) ((is|are|na|dey) )?(no|not|no be|never be|aint|isnt|no go be) ((a|an|my|the|any) )*(problem|issue|wahala|object|matter) ', NULL),
       ('offers_gift', ' (i|we)~ (buy|buying|get|give|giving|send|sending|transfer|drop|provide)~ (you|whoever)~ (gifts?|money|cash|amt|something|phone|iphone|dress|clothes|shoes?|bag|perfume|hair|wig|jewell?e?ry|watch|laptop|airtime|data|tfare|transport|(bus |taxi |transport )?fare|drinks?|food|lunch|dinner|tickets?|anything|whatever) ', NULL),
       ('offers_gift', ' (i|we)~ (buy|buying|get|give|giving|send|sending|transfer|drop|provide)~ somebody~ (money|cash|amt|phone|iphone|airtime|data|tfare|transport|drinks?|food|lunch|dinner) ', NULL),
       ('offers_gift', ' (i|we)~ (buy|buying|get|give|send|provide|handle|sort|arrange|book)~ your~ (transport|transportation|logistics|tfare|fare|uber|bolt|taxi|cab|tickets?|food|drinks?|hair|nails|outfit|clothes|data|airtime|hotel|expenses|bills|rent|fees|phone) ', NULL),
+      ('offers_gift', ' (i|we) ((will|go|can|fit) )+(do|fix|make|sort) ((for|all) )?your (hair|nails|make ?up|outfit|dress|lashes|braids) | your( [^ ]+){0,3} (hair|nails|make ?up|outfit|dress|lashes)( [^ ]+){0,4} (sorted|covered|paid|handled|on (me|us)) ', NULL),
+      ('offers_gift', ' (uber|bolt|taxi|cab) ((dey|is|on|ground|ready|waiting|there|will be|go be) )*for (you|whoever|somebody) | (send|book|order|get|call|arrange)~ (uber|bolt|taxi|cab|driver|car) (to|for|and|wey) (pick|carry|bring|fetch|you|whoever) ', c_own),
       ('offers_gift', ' (something|gifts?|rewards?|package|envelope|token|goodies|phone|iphone|wig|hair|shoes?|dress|perfume|jewell?e?ry) ((small|nice|special|dey|is|there|waiting|waits|in|it|ready|wait) )*for (you|whoever) ', NULL),
       ('offers_gift', ' free (food|drinks?|tickets?|lunch|dinner|hotel|trip|transport|ride)~ (for|if|to) (you|whoever|somebody) ', NULL),
-      ('on_me', ' (everything|all|expenses?|logistics|bills?|costs?|tab|food|drinks?|tickets?|transport|transportation|fare|tfare|hotel|dinner|lunch|evening|night|it|its|outing|fun|flex|enjoyment) ((is|are|na|will be|go be|dey|and [^ |,]+) )*(on|by) (me|us) ', NULL),
+      ('on_me', ' (everything|all|expenses?|logistics|bills?|costs?|tab|food|drinks?|tickets?|transport|transportation|fare|tfare|hotel|dinner|lunch|shopping|evening|night|it|its|outing|fun|flex|enjoyment) ((is|are|na|will be|go be|dey|and [^ ,]+) )*(on|by) (me|us) ', NULL),
       ('on_me', ' ((my|our) treat(?! is )|(i|we)~ (treat|treating) (you|whoever|somebody)) ', NULL),
       ('on_me', ' (?<!my )(?<!our )(everything|expenses?|logistics|bills?|costs?|transport|transportation|feeding|accommodation|fare|tfare|hotel) ((is|are|na|will be|go be|dey|fully|already) )*(covered|sorted|paid|handled|refunded|reimbursed|taken care of) ', c_own),
-      ('about_money', ' your (tickets?|food|drinks?|uber|bolt|taxi|cab|transport|fare|hair|meals?)( [^ |,]+){0,6} (covered|sorted|paid|handled|refunded|reimbursed|taken care of|my (responsibility|problem|headache)) ', ' (sure|check|is|are|has|have|get|before|after|once|if|when|until) your '),
+      ('on_me', ' (bills?|tabs?) (is|are|na) mine | i ((will|go|have) )*(got|get|take|carry|hold|pick up) the (bills?|tab) ', c_own || '| (together|ourselves|later) '),
+      ('on_me', ' (bring|come with|carry) (only )?(yourself|your ((fine|sweet|sexy|beautiful|pretty) )*(self|body))( [^ ]+){0,8} (the rest|everything) | the rest (is|na|go be|will be) (sorted|covered|handled|mine|paid) |(leave|forget) your (wallet|purse|money) ((at|for) (home|house)|behind) ', NULL),
+      ('about_money', ' your (tickets?|food|drinks?|uber|bolt|taxi|cab|transport|fare|hair|meals?)( [^ ,]+){0,6} (covered|sorted|paid|handled|refunded|reimbursed|taken care of|my (responsibility|problem|headache)) ', ' (sure|check|is|are|has|have|get|before|after|once|if|when|until) your '),
       ('on_me', ' tfare ((is|are|na|go|will|be|dey) )*(sent|provided|ready|sure|sorted|covered|available|guaranteed|refunded|paid) ', NULL),
       ('on_me', ' (dont|do not|no|not) (worry|think) (yourself )?(about|for) ((the|your) )?(money|bills?|costs?|payment|expenses?|transport|transportation) ', NULL),
-      ('on_me', ' you ((will|go|would|do) )?(no|not|dont|wont|never) ((go|need|have|to|dey) )*spend ((a|any|one|your) )*(dime|kobo|money|naira|anything|cash) ', NULL),
+      ('on_me', ' you ((will|go|would|do) )?(no|not|dont|wont|never) ((go|need|have|to|dey|even) )*(spend ((a|any|one|your) )*(dime|kobo|money|naira|anything|cash)|(spend|drop|pay|bring) ((a|any|one|single) )*(dime|kobo|shishi)) ', NULL),
       ('on_me', ' (fully (funded|sponsored|catered)|(fully paid|sponsored|paid) (trip|outing|vacation|date|evening|weekend|night|dinner|lunch|package)) ', NULL),
       -- Sponsors.
       ('sponsor', ' (need|want|find|looking for|look for|searching for|seeking|get|be|am|become|offer|offering|as)~ sponsor(s|ship|ing)? ', NULL),
-      ('sponsor', ' sponsor (you|your|my|our|any|whoever|somebody|person|people|ladies|girls?|babes?) ', NULL),
-      ('sponsor', ' (financial|financially) ([^ |,]+ )?(support|assist|assistance|help|benefits?|needs?|favou?r|stable|capable|buoyant) ', NULL),
+      ('sponsor', ' sponsor(ed|ing)? ((your|my|our|any|one|two|three|a) )*(you|whoever|somebody|person|people|ladies|girls?|babes?|lady|guests?) ', NULL),
+      ('sponsor', ' (financial|financially) ([^ ,]+ )?(support|assist|assistance|help|benefits?|needs?|favou?r|stable|capable|buoyant) ', NULL),
       ('sponsor', ' (mutual|mutually) benefi(t|ts|cial) ', NULL),
-      ('sponsor', ' (rich|wealthy|loaded) (man|men|guy|guys|woman|women|lady|ladies|person|people|boys?|girls?|daddy|mummy|madam|oga|alhaji) ', NULL),
-      ('sponsor', ' (generous (man|men|guy|guys|woman|women|lady|person|people|somebody|giver|spender|heart)|(be|very|is|are) generous|big spenders?) ', ' portions? '),
+      ('sponsor', ' (rich|wealthy|loaded) (man|men|guy|guys|woman|women|lady|ladies|whoever|person|people|boys?|girls?|daddy|mummy|madam|oga|alhaji) ', NULL),
+      ('sponsor', ' (generous (man|men|guy|guys|woman|women|lady|whoever|person|people|somebody|giver|spender|heart)|(be|very|is|are) generous|big spenders?) ', ' portions? | with (my|his|her|their) (time|heart|love|advice|laugh|smile) '),
+      -- Names of their own for somebody who pays. "Aristo" is one of them and no everyday word; a place
+      -- may be called so.
+      ('about_money', ' (aristos?|blessers?|sugar (mamas?|moms?|mummy|mummies|mommy|mami|momma|dad|daddy|daddies|papa|boys?|bab(y|e|ies)|girls?|guardian)|glucose (guardian|daddy|mummy|mommy|mama)|((big )?(daddy|daddies)|alhajis?|big boys?) (wanted|needed|only|welcome)|(need|want|looking for) (a |an )?(alhaji|big daddy|big boy)) ', NULL),
       -- French and Kinyarwanda.
       ('other_language', ' (je|on) ((vais|va|peux|peut|veux) )?(te|vous) (paie|paye|paierai|payerai|payer|rembourse|rembourser|sponsorise|sponsoriser) ', NULL),
       ('other_language', ' (je|on) ((vais|va|peux|peut|veux) )?(te|vous) (donne|donner|offre|offrir)~ (argent|francs?|frw|rwf|cadeaux?|amt) ', NULL),
       ('other_language', ' ((paie|paye|payez|sponsorise|sponsorisez) moi|(contre|moyennant)~ (paiement|argent|remuneration|cadeaux?)) ', NULL),
+      ('other_language', ' AMT (pour|par|la|l|a la) ((la|une|un|le|ta|ton|votre|cette|toute) )*(nuit|soiree|heure|compagnie|toi|vous|fille|femme|dame|temps) ', c_fair || '|' || c_else),
       ('other_language', ' combien~ (tu|vous) (prends|prenez|demandes|demandez|veux|voulez|coutes) ', NULL),
       ('about_money', ' ((zan|za a|ka|ki|ta|ya|sai) biya|(fun|san|gba|ni) owo|owo (wa|ni|mi)|ugwo|kudi) ', NULL),
       ('other_language', ' (ndakwishyura|nzakwishyura|unyishyura|unyishyure|uzanyishyura|munyishyure|(nguhe|nzaguha|ndaguha|mpa|umpe|uzampa|ampe)~ (amafaranga|frw|rwf|impano|amt)) ', NULL)
     ) r (key, hit, unless)
-    CROSS JOIN LATERAL regexp_split_to_table(v, '\|') s
-    WHERE s ~ replace(r.hit, '~', '( [^ |,]+){0,3}') AND (r.unless IS NULL OR s !~ r.unless)
+  LOOP
+    CONTINUE WHEN v_rule.key = ANY (v_found);
+    v_hit := '(?n)' || replace(replace(replace(v_rule.hit, '~', '( [^ ,]+){0,3}'), 'amt', '(amt|num)'), 'AMT', 'amt');
+    IF v ~ v_hit AND (v_rule.unless IS NULL OR EXISTS (
+         SELECT 1 FROM regexp_split_to_table(v, '\n') l
+         WHERE l ~ v_hit AND l !~ replace(v_rule.unless, '~', '( [^ ,]+){0,3}'))) THEN
+      v_found := v_found || v_rule.key;
+    END IF;
+  END LOOP;
+
+  -- Then every clause, and every part of it between two commas: a sum for somebody or for their time,
+  -- a rate, a sum that stands alone, and any other talk of money that is about neither the door nor a
+  -- price somewhere.
+  RETURN ARRAY(
+    SELECT k FROM unnest(v_found) k
     UNION
-    -- Any other talk of money that is about neither the door nor a price somewhere.
-    SELECT 'about_money'
-    FROM regexp_split_to_table(v, '\|') s
-    CROSS JOIN LATERAL regexp_split_to_table(s, ',') p
-    WHERE s !~ c_fair AND p !~ replace(c_else, '~', '( [^ |,]+){0,3}')
-      AND (p ~ ' (pay|pays|payer|paying|paid|payments?|prepaid|money|cash|cashout|salary|wages?|allowances?|allowee|stipend|bonus|earns?|earning|earnings|upfront|reimburse[a-z]*|refund[a-z]*|compensat[a-z]*|remunerat[a-z]*|incentives?|giveaway|sponsor[a-z]*|funds?|funded|funding|financ[a-z]*|benefactors?|tfare|envelopes?|argent|paie|paies|paye|payes|paiement|rembours[a-z]*|amafaranga|[a-z]*ishyu[a-z]*) '
-           OR (p ~ ' (you|your|whoever|somebody|me|her|him) '
-               AND p ~ ' (costs?|costing|price|rates?|fees?|charges?|charging|amt|bills?|budget|expenses?|token|appreciation|afford|account|spend|spending) '))
+    SELECT x.key
+    FROM regexp_split_to_table(v, '\n') l
+    CROSS JOIN LATERAL regexp_split_to_table(l, ',') p
+    CROSS JOIN LATERAL (SELECT l ~ c_fair, p ~ v_other) f (fair, other)
+    CROSS JOIN LATERAL (VALUES
+      ('for_money', p ~ c_person AND p !~ c_gate AND l !~ c_several),
+      ('for_money', NOT f.fair AND NOT f.other AND p ~ c_time),
+      ('my_price', NOT f.fair AND NOT f.other AND p ~ c_rate AND p !~ ' the (fee|charge|cost) '),
+      ('about_money', NOT f.fair AND NOT f.other AND p ~ ' amt ' AND p !~ c_thing AND p !~ c_said
+                      AND (l ~ c_wanted OR NOT (l ~ v_other OR l ~ c_thing))),
+      ('about_money', NOT f.fair AND NOT f.other
+                      AND (p ~ c_talk OR (p ~ c_cost AND p ~ ' (you|your|whoever|somebody|me|her|him) ')))
+    ) x (key, hit)
+    WHERE x.hit
     ORDER BY 1);
 END $$;
 
@@ -379,76 +504,85 @@ AS $$
                  '(?<=[0-9])[il|]|[il|](?=[0-9])', '1', 'g') AS digits) t;
 $$;
 
+-- What Meet's own rules are asked about. They would add the numbers of an address up to a phone number,
+-- so the name of a place ('place') is read without them when they are nobody's phone.
+CREATE FUNCTION private.meet_tag_along_as_read(p_text text, p_country char(2), p_surface text)
+RETURNS text
+LANGUAGE sql
+SET search_path = ''
+AS $$
+  SELECT CASE WHEN p_surface = 'place'
+                   AND private.meet_screen_text(p_text, p_country, 'reach_note') -> 'rule_keys'
+                       = '["digit_run"]'::jsonb
+                   AND NOT private.meet_place_has_phone(p_text)
+              THEN regexp_replace(p_text, '[0-9]', ' ', 'g') ELSE p_text END;
+$$;
+
 -- Why a post or a request may not say this, in the words in which every chat of Meet says it
 -- ('contact', 'solicitation', 'scam', 'sexual', 'not_allowed'), or NULL when it may. p_surface is
--- 'bio' for what somebody writes and 'place' for the name of a place; `as_read` is the text Meet's
--- own rules were asked about, for an address without its numbers when they are nobody's phone.
+-- 'bio' for what somebody writes and 'place' for the name of a place.
 -- What makes a bio wait for a person is refused here instead, because a post is about one evening. Two
--- things of a bio's list are not: "sponsor", "generous" and "runs" are everyday words about an
--- outing, and the rules above know when they are not; and words about somebody's age, which the
--- caller has asked about first.
-CREATE FUNCTION private.meet_tag_along_text_refusal(
-  p_text text, p_country char(2), p_surface text, OUT reason text, OUT as_read text)
+-- things of a bio's list are not: "sponsor", "generous" and "runs" are everyday words about an outing,
+-- and the rule above, which also knows "aristo", says when they are not; and words about somebody's
+-- age, which the caller has asked about first.
+CREATE FUNCTION private.meet_tag_along_text_refusal(p_text text, p_country char(2), p_surface text)
+RETURNS text
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 DECLARE
-  c_rules  constant text := CASE p_surface WHEN 'place' THEN 'reach_note' ELSE p_surface END;
   v_screen jsonb;
+  v_reason text;
   v_keys   text[];
 BEGIN
-  as_read := p_text;
   IF p_text IS NULL THEN
-    RETURN;
+    RETURN NULL;
   END IF;
-  v_screen := private.meet_screen_text(p_text, p_country, c_rules);
-  IF p_surface = 'place' AND v_screen -> 'rule_keys' = '["digit_run"]'::jsonb
-     AND NOT private.meet_place_has_phone(p_text) THEN
-    as_read := regexp_replace(p_text, '[0-9]', ' ', 'g');
-    v_screen := private.meet_screen_text(as_read, p_country, c_rules);
-  END IF;
+  v_screen := private.meet_screen_text(private.meet_tag_along_as_read(p_text, p_country, p_surface),
+    p_country, CASE p_surface WHEN 'place' THEN 'reach_note' ELSE p_surface END);
   IF v_screen ->> 'action' = 'block' THEN
-    reason := coalesce(v_screen ->> 'category', 'not_allowed');
+    RETURN coalesce(v_screen ->> 'category', 'not_allowed');
   ELSIF v_screen ->> 'action' = 'hold' THEN
-    SELECT min(r.category) INTO reason FROM public.meet_text_rules r
+    SELECT min(r.category) INTO v_reason FROM public.meet_text_rules r
     WHERE v_screen -> 'rule_keys' ? r.key AND r.key <> 'sponsorship' AND r.category <> 'underage';
-  END IF;
-  IF reason IS NOT NULL THEN
-    RETURN;
+    IF v_reason IS NOT NULL THEN
+      RETURN v_reason;
+    END IF;
   END IF;
   v_keys := private.meet_paid_company(p_text);
   IF p_surface = 'place' THEN
     -- A name and not a sentence: "The Money Museum".
     v_keys := array_remove(v_keys, 'about_money');
   END IF;
-  reason := CASE WHEN cardinality(v_keys) > 0 THEN 'solicitation'
-                 WHEN private.moderate_text(p_text, p_country) ->> 'action' <> 'allow'
-                   THEN 'not_allowed' END;
+  RETURN CASE WHEN cardinality(v_keys) > 0 THEN 'solicitation'
+              WHEN private.moderate_text(p_text, p_country) ->> 'action' <> 'allow'
+                THEN 'not_allowed' END;
 END $$;
 
--- The same when somebody sends it. What Meet refuses in every chat counts against its writer as it
--- does there, which `meet_screen_outgoing` keeps a record of; what only Tag along refuses never does.
--- Nothing may raise after this, or the record is lost with the rest.
+-- The same when somebody sends it: NULL when it may be said, or the `reason`, and `restricted_until`
+-- when it was one too many. What Meet refuses in every chat counts against its writer as it does there,
+-- which `meet_screen_outgoing` keeps a record of; what only Tag along refuses never does. Nothing may
+-- raise after this, or the record is lost with the rest.
 CREATE FUNCTION private.meet_tag_along_screen(
-  p_profile uuid, p_country char(2), p_text text, p_surface text,
-  OUT reason text, OUT restricted_until timestamptz)
+  p_profile uuid, p_country char(2), p_text text, p_surface text)
+RETURNS jsonb
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 DECLARE
-  v_as_read text;
-  v_screen  jsonb;
+  v_reason text := private.meet_tag_along_text_refusal(p_text, p_country, p_surface);
+  v_screen jsonb;
 BEGIN
   IF p_text IS NULL THEN
-    RETURN;
+    RETURN NULL;
   END IF;
-  SELECT f.reason, f.as_read INTO reason, v_as_read
-  FROM private.meet_tag_along_text_refusal(p_text, p_country, p_surface) f;
-  v_screen := private.meet_screen_outgoing(p_profile, NULL, v_as_read, 'reach_note');
+  v_screen := private.meet_screen_outgoing(p_profile, NULL,
+    private.meet_tag_along_as_read(p_text, p_country, p_surface), 'reach_note');
   IF v_screen ->> 'action' <> 'allow' THEN
-    reason := coalesce(v_screen ->> 'category', 'not_allowed');
-    restricted_until := (v_screen ->> 'restricted_until')::timestamptz;
+    v_reason := coalesce(v_screen ->> 'category', 'not_allowed');
   END IF;
+  RETURN CASE WHEN v_reason IS NOT NULL THEN
+           jsonb_build_object('reason', v_reason, 'restricted_until', v_screen -> 'restricted_until') END;
 END $$;
 
 -- Somebody writes that they are under 18. They wait for a person, as when it stands in their profile,
@@ -1055,8 +1189,7 @@ DECLARE
   v_problem text;
   v_young   text[];
   v_also    text;
-  v_reason  text;
-  v_until   timestamptz;
+  v_refused jsonb;
   v_claim   jsonb;
   v_id      uuid;
   v_result  jsonb;
@@ -1141,20 +1274,17 @@ BEGIN
     ORDER BY k.rule_key);
   v_problem := 'place_name';
   IF cardinality(v_young) > 0 THEN
-    v_also := coalesce(
-      (private.meet_tag_along_text_refusal(v_place, v_me.country_code, 'place')).reason,
-      (private.meet_tag_along_text_refusal(v_note, v_me.country_code, 'bio')).reason);
+    v_also := coalesce(private.meet_tag_along_text_refusal(v_place, v_me.country_code, 'place'),
+                       private.meet_tag_along_text_refusal(v_note, v_me.country_code, 'bio'));
   ELSE
-    SELECT s.reason, s.restricted_until INTO v_reason, v_until
-    FROM private.meet_tag_along_screen(v_me.id, v_me.country_code, v_place, 'place') s;
-    IF v_reason IS NULL THEN
+    v_refused := private.meet_tag_along_screen(v_me.id, v_me.country_code, v_place, 'place');
+    IF v_refused IS NULL THEN
       v_problem := 'note';
-      SELECT s.reason, s.restricted_until INTO v_reason, v_until
-      FROM private.meet_tag_along_screen(v_me.id, v_me.country_code, v_note, 'bio') s;
+      v_refused := private.meet_tag_along_screen(v_me.id, v_me.country_code, v_note, 'bio');
     END IF;
   END IF;
 
-  IF v_reason IS NULL THEN
+  IF v_refused IS NULL THEN
     INSERT INTO public.meet_tag_alongs (profile_id, country_code, title, place_name, place_point,
                                         city_code, starts_at, ends_at, note, moderation)
     VALUES (v_me.id, v_me.country_code, p_title, v_place, v_point, v_city.code, p_starts_at,
@@ -1167,9 +1297,9 @@ BEGIN
   END IF;
 
   v_result := jsonb_build_object(
-    'status', CASE WHEN v_reason IS NULL THEN 'posted' ELSE 'blocked' END, 'tag_along_id', v_id,
-    'field', CASE WHEN v_reason IS NOT NULL THEN v_problem END, 'reason', v_reason,
-    'restricted_until', v_until);
+    'status', CASE WHEN v_refused IS NULL THEN 'posted' ELSE 'blocked' END, 'tag_along_id', v_id,
+    'field', CASE WHEN v_refused IS NOT NULL THEN v_problem END, 'reason', v_refused -> 'reason',
+    'restricted_until', v_refused -> 'restricted_until');
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key, v_result);
   RETURN v_result;
 END $$;
@@ -1401,8 +1531,7 @@ DECLARE
   v_post    public.meet_tag_alongs%ROWTYPE;
   v_request uuid;
   v_young   text[] := '{}';
-  v_reason  text;
-  v_until   timestamptz;
+  v_refused jsonb;
   v_result  jsonb;
 BEGIN
   -- As for a new post: one at a time for each person.
@@ -1445,11 +1574,10 @@ BEGIN
         private.meet_cfg_int('meet.tag_along', 'texts_per_day', 30, 1, 1000), interval '1 day');
       v_young := private.meet_says_under_18(v_note, v_me.country_code);
       IF cardinality(v_young) = 0 THEN
-        SELECT s.reason, s.restricted_until INTO v_reason, v_until
-        FROM private.meet_tag_along_screen(v_me.id, v_me.country_code, v_note, 'bio') s;
+        v_refused := private.meet_tag_along_screen(v_me.id, v_me.country_code, v_note, 'bio');
       END IF;
     END IF;
-    IF v_reason IS NULL THEN
+    IF v_refused IS NULL THEN
       SELECT * INTO v_post FROM public.meet_tag_alongs p WHERE p.id = p_tag_along_id FOR UPDATE;
       IF v_post.id IS NULL OR NOT private.meet_tag_along_shown(v_me.id, v_post) THEN
         RAISE EXCEPTION 'ERR_MEET_TAG_ALONG_CLOSED' USING ERRCODE = 'P0001';
@@ -1461,7 +1589,7 @@ BEGIN
       IF cardinality(v_young) > 0 THEN
         PERFORM private.meet_tag_along_says_young(v_uid, v_request, v_young, jsonb_build_object(
           'kind', 'tag_along_request', 'title', v_post.title, 'text', v_note),
-          (private.meet_tag_along_text_refusal(v_note, v_me.country_code, 'bio')).reason);
+          private.meet_tag_along_text_refusal(v_note, v_me.country_code, 'bio'));
       ELSE
         PERFORM private.meet_tag_along_tell(v_post.profile_id, 'request', v_post.id);
       END IF;
@@ -1469,8 +1597,8 @@ BEGIN
   END IF;
 
   v_result := jsonb_build_object(
-    'status', CASE WHEN v_reason IS NULL THEN 'sent' ELSE 'blocked' END,
-    'request_id', v_request, 'reason', v_reason, 'restricted_until', v_until);
+    'status', CASE WHEN v_refused IS NULL THEN 'sent' ELSE 'blocked' END, 'request_id', v_request,
+    'reason', v_refused -> 'reason', 'restricted_until', v_refused -> 'restricted_until');
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key, v_result);
   RETURN v_result;
 END $$;
@@ -1958,8 +2086,10 @@ END $$;
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION
   private.meet_says_under_18(text, char),
+  private.meet_plain_words(text),
   private.meet_paid_company(text),
   private.meet_place_has_phone(text),
+  private.meet_tag_along_as_read(text, char, text),
   private.meet_tag_along_text_refusal(text, char, text),
   private.meet_tag_along_screen(uuid, char, text, text),
   private.meet_tag_along_says_young(uuid, uuid, text[], jsonb, text),

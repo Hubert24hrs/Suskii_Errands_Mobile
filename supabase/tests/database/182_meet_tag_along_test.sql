@@ -144,8 +144,8 @@ SELECT is((SELECT array_agg(p.proname::text ORDER BY p.proname)
 SELECT is((SELECT array_agg(p.oid::regprocedure::text)
            FROM pg_proc p, unnest(ARRAY['anon', 'authenticated', 'service_role']) r (role_name)
            WHERE p.pronamespace = 'private'::regnamespace
-             AND (p.proname LIKE '%tag\_along%' OR p.proname IN ('meet_paid_company', 'meet_says_under_18',
-                                                                 'meet_area_waits'))
+             AND (p.proname LIKE '%tag\_along%' OR p.proname IN ('meet_paid_company', 'meet_plain_words',
+                                                                 'meet_says_under_18', 'meet_area_waits'))
              AND has_function_privilege(r.role_name, p.oid, 'EXECUTE')), NULL,
   'and no helper for anybody');
 
