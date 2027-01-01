@@ -166,6 +166,11 @@ SELECT is(pg_temp.card(:owner) || ', ' || pg_temp.alarm(), '0 -, ok 0 0 - 24', '
 INSERT INTO public.meet_eligibility (user_id, status, birth_date, guidelines_version)
 VALUES (:ama, 'eligible', '1994-04-04', 1);
 INSERT INTO public.meet_profiles (user_id, country_code, first_name, status) VALUES (:ama, 'NG', 'Ama', 'active');
+-- A selfie is compared with a photo, so she has one.
+INSERT INTO public.meet_photos (id, profile_id, position, media_path, thumb_path, sha256, width, height, mime, status)
+SELECT n.id, mp.id, 0, mp.id || '/p/' || n.id || '.jpg', mp.id || '/pt/' || n.id || '.jpg', sha256('ama'), 1080, 1350,
+       'image/jpeg', 'approved'
+FROM public.meet_profiles mp, (SELECT gen_random_uuid() AS id) n WHERE mp.user_id = :ama;
 INSERT INTO public.consents (user_id, kind, granted) VALUES (:ama, 'biometric', true);
 SELECT is(pg_temp.run(:ama, $$SELECT public.meet_verification_pose('key-185-pose-00001') ->> 'status'$$, 'aal1'),
   'issued', 'a member is given a pose');
