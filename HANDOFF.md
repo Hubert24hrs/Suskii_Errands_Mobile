@@ -8242,3 +8242,18 @@ Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.
 - **Try it on a real phone before it goes out**: a fresh install, "Don't allow", then allowed in the phone's settings and
   *Retry*; a call taken by the person who is being rung; sound in both directions. The tests use a stand-in for the room.
 - Meet's last sign-up page says "being checked" only while no photo is through.
+
+## 2027-01-01: an email when an ID was decided (Claude)
+
+Branch `feat/mail-when-an-id-was-decided`. Database, the worker that sends notices, and what Ask Suskii knows. No app, no website. ADR-0079, OD-109.
+
+- **Who gets it.** A provider whose ID was approved or refused and whose phone got no alert, above all people who only use the website. One email for a decision: "approved" goes out with the step that completes the standing, "refused" with the first refusal of what was sent, and again when something was sent after that and refused, also when it was one half of the ID alone.
+- **`private.notify` names the text (`mail`), the worker decides.** Only the worker knows whether an alert went out in the same run. No other notice carries `mail`, so nothing else is ever sent by email, also not to people whose older settings have that channel on.
+- **Silent without a key.** `RESEND_API_KEY` is set nowhere yet. Without it each of these emails is recorded as skipped, and nobody notices anything.
+- **It holds nobody up and leaves nothing behind.** These notices come last in a run, all emails of a run share ten seconds, and one that cannot be sent is given up after seven tries, or at once when the refusal would stay the same. Then the event is closed and `notification_deliveries` says `failed`: the health check warns and does not fail. An ordinary alert that cannot be sent still counts as stuck after eight tries.
+- **An alert that reached one phone has arrived** (`_shared/notifications/fcm.ts`). When the line to a second phone broke, it all went out again every minute, up to eight times.
+- **Two settings:** `mail.id_decisions` switches the emails off, `mail.max_per_day` (30) keeps the free plan's 100 emails a day for the codes of sign-up.
+- **The address is read when the email goes out** (`public.dispatch_mail_address`, for the service role only). It is in no event, no log and no delivery row.
+- **Ask Suskii's facts say that such an email may come**, which is true before the key is set and after it. Nobody has to change them on that day.
+- **Whoever adds an email for another notice** gives it a name where `private.notify` asks for one (today it asks `private.id_decision_mail` alone) and a text in `MAILS` (`_shared/notifications/mail.ts`). A channel switched on in somebody's settings is not enough, on purpose.
+- **For an app version:** somebody who told Android to show no notifications gets neither the alert nor the email, because the app registers the phone all the same.
