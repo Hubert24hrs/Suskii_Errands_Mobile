@@ -45,8 +45,8 @@ channel alone must never send anything.
    about seven minutes, and fewer when calls start runs in between. Then the event is closed and the delivery is
    recorded as failed. The health check warns for an hour and does not fail, so a mail company that is away
    stops no deployment. The person finds the answer on the website.
-8. **Two switches:** `mail.id_decisions` turns the emails off without a deploy; without `RESEND_API_KEY` there
-   is no sender, and the notice is done as before.
+8. **Two switches:** `mail.id_decisions` turns the emails off without a deploy; without `RESEND_API_KEY` none
+   goes out, and the notice is done as before.
 
 ## Consequences
 
@@ -63,9 +63,10 @@ channel alone must never send anything.
 - When our own worker stands still for two hours (`notifications.push_max_age_minutes`), the notice is dropped
   as before, its email included.
 - The privacy page stays true: it names Resend for account emails, with the address and the text.
-- `notification_deliveries` says for each email whether it went out (`channel` email, `provider` resend).
-  Without the key each of these notices has a row there too: skipped, with `no_sender_configured`, or with
-  `push_was_sent` when an alert went out. People with alerts off had no row before.
+- `notification_deliveries` says for each email whether it went out: `sent`, with `provider` resend. Without the
+  key each of these notices has a row there too. In production it says `skipped`, with `no_sender_configured`, or
+  with `push_was_sent` when an alert went out; people with alerts off had no row before. On staging the practice
+  sender writes `sent` with `provider` console, and nothing leaves.
 - Every step on a country's list (`kyc_steps_provider`) counts as the ID. Today that is the number and the
   photo everywhere; with a third one, the words "your ID" and the rule for a second refusal, which compares
   two halves, need another look. A step whose notices have titles of their own gets no email by itself.
