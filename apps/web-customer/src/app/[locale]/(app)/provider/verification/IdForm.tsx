@@ -380,7 +380,7 @@ export function IdForm({
                   {failure}
                 </p>
               ) : null}
-              <p role="status" data-testid="id-trip" className="text-body-medium text-ink-primary empty:hidden dark:text-ink-dark-primary">
+              <p role="status" data-testid="id-trip" className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
                 {trip === null ? '' : trip === 'uploading' ? t.idUploading : t.idSending}
               </p>
               <button type="submit" id={`${uid}-send`} data-testid="id-send" disabled={busy || reading} className={btnPrimary}>
@@ -634,7 +634,7 @@ function IssuingCountryModal({
           </li>
         ))}
       </ul>
-      <p role="status" className="text-body-medium text-ink-secondary empty:hidden dark:text-ink-dark-secondary">
+      <p role="status" className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
         {open && found.length === 0 ? t.idCountryNone : ''}
       </p>
     </Modal>
