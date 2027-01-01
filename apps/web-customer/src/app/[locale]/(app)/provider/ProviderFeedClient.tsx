@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { PLAY_LISTING } from '@/lib/appLinks';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import {
@@ -11,8 +12,17 @@ import {
   providerRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { idActionLabel, idStageBody, idStageLabel } from '@/lib/idWords';
 import { mapPlaceUrl } from '@/lib/mapLinks';
-import { currentOffers, type JobRequest, type Offer, type PlaceRef, type ServiceCategory } from '@/mocks/types';
+import { useIdGlance } from '@/lib/useIdGlance';
+import {
+  currentOffers,
+  type JobRequest,
+  type Offer,
+  type PlaceRef,
+  type ServiceCategory,
+  type VerificationStatus,
+} from '@/mocks/types';
 import { MapLink } from '@/components/MapLink';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
@@ -68,8 +78,6 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
   }
 
   const data = summary.data;
-  const verifying = data && (data.verificationStatus === 'pending' || data.verificationStatus === 'in_review');
-  const unverified = data && !verifying && data.verificationStatus !== 'verified';
   // The server lists errands to an approved provider only; for anybody else this would load for ever.
   const mayLook = !data || data.verificationStatus === 'verified';
 
@@ -89,15 +97,9 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
         />
       ) : data ? (
         <div className="flex flex-col gap-lg">
-          {verifying ? <div className={`${card} text-body-medium`}>{t.feed.verificationPending}</div> : null}
-          {unverified ? (
-            <div className={`${card} flex flex-wrap items-center justify-between gap-md`}>
-              <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{t.feed.verificationNeeded}</p>
-              <Link href={`/${locale}/provider/verification`} className={btnPrimary}>
-                {t.nav.verification}
-              </Link>
-            </div>
-          ) : null}
+          {data.verificationStatus === 'verified' ? null : (
+            <StandingCard status={data.verificationStatus} locale={locale} dict={dict} />
+          )}
           <div className="grid gap-lg sm:grid-cols-2">
             <div className={`${card} flex flex-col gap-md`} data-testid="provider-online-card">
               <div className="flex items-center gap-sm">
@@ -155,7 +157,21 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
           {nearby === undefined ? (
             <StateBlock variant="loading" />
           ) : nearby.length === 0 ? (
-            <StateBlock variant="empty" emptyTitle={t.feed.nearbyEmpty} />
+            <div className="flex flex-col items-center text-center">
+              <StateBlock variant="empty" emptyTitle={t.feed.nearbyEmpty} />
+              {data?.verificationStatus === 'verified' ? (
+                <p data-testid="feed-alerts" className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+                  {t.feed.nearbyAlerts}{' '}
+                  <a
+                    href={PLAY_LISTING}
+                    rel="noopener noreferrer"
+                    className="inline-block py-sm text-brand-primary underline dark:text-brand-secondary"
+                  >
+                    {dict.offers.getApp}
+                  </a>
+                </p>
+              ) : null}
+            </div>
           ) : (
             <ul className="flex flex-col gap-md" data-testid="provider-feed">
               {nearby.map((request) => (
@@ -213,6 +229,45 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
         />
       ) : null}
     </ProviderPage>
+  );
+}
+
+/** What somebody who is not approved yet still has to do. It goes by the ID itself where the country
+ * asks for one: the standing `pending` means that something was sent and something is missing, and
+ * somebody without a photo would read that they are being reviewed. */
+function StandingCard({
+  status,
+  locale,
+  dict,
+}: {
+  status: VerificationStatus;
+  locale: Locale;
+  dict: Dictionary;
+}) {
+  const t = dict.provider;
+  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
+  const id = useIdGlance(bootstrap.data?.countryPack, true);
+  const stage = id?.stage === 'verified' ? undefined : id?.stage;
+  const begun = id !== undefined && stage !== undefined && stage !== 'notStarted';
+  const action = stage !== undefined ? idActionLabel(dict, stage) : status === 'in_review' ? undefined : t.nav.verification;
+  return (
+    <div data-testid="provider-standing" className={`${card} flex flex-wrap items-center justify-between gap-md`}>
+      <div className="flex min-w-0 flex-col gap-xs">
+        {begun ? <p className={sectionTitle}>{idStageLabel(dict, stage)}</p> : null}
+        <p className="whitespace-pre-line text-body-medium text-ink-primary dark:text-ink-dark-primary">
+          {begun
+            ? idStageBody(dict, id)
+            : stage === undefined && status === 'in_review'
+              ? t.feed.verificationPending
+              : t.feed.verificationNeeded}
+        </p>
+      </div>
+      {action !== undefined ? (
+        <Link href={`/${locale}/provider/verification`} className={btnPrimary}>
+          {action}
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
