@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { idTypeLabel } from '@/lib/idTypes';
 import { isAppError, verificationRepository } from '@/lib/repositories';
 import { documentIsCurrent, stepHasTypedDetails } from '@/lib/supabase/verificationMappers';
 import type {
@@ -16,7 +15,6 @@ import type {
 } from '@/mocks/types';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Drawer } from '@/components/Drawer';
-import { PrivatePicture, useFileUrl } from '@/components/PrivatePicture';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -29,52 +27,12 @@ import {
   useAdminSession,
 } from '../_shared';
 import { useCodePrompt } from '../useCodePrompt';
+import { DocumentOnScreen } from './DocumentOnScreen';
 
 const CODE_PURPOSE = 'verification.view_document';
 
 /** Nobody's ID stays on a screen that was left open. */
 const DOCUMENT_ON_SCREEN_MS = 60_000;
-
-/** The document itself: a picture that grows when it is pressed, or a PDF in a tab of its own. */
-function DocumentOnScreen({ file, label }: { file: Blob; label: string }) {
-  const [large, setLarge] = useState(false);
-  const pdf = useFileUrl(file.type === 'application/pdf' ? file : null);
-  // The PDF's own tab goes when the document does: when the minute is over, or with the decision.
-  const pdfTab = useRef<Window | null>(null);
-  useEffect(() => () => pdfTab.current?.close(), []);
-  if (file.type === 'application/pdf') {
-    return pdf ? (
-      <button
-        type="button"
-        onClick={() => {
-          pdfTab.current?.close();
-          pdfTab.current = window.open(pdf, '_blank');
-        }}
-        className="w-fit text-body-medium text-brand-primary underline dark:text-brand-secondary"
-      >
-        {dict.verification.viewer.openPdf}
-      </button>
-    ) : null;
-  }
-  return (
-    <button
-      type="button"
-      data-testid="verification-document"
-      aria-label={dict.verification.viewer.resizeCta}
-      aria-pressed={large}
-      onClick={() => setLarge((v) => !v)}
-      className={`block w-full overflow-auto rounded-md ${
-        large ? 'max-h-[80vh] cursor-zoom-out' : 'cursor-zoom-in'
-      }`}
-    >
-      <PrivatePicture
-        file={file}
-        alt={label}
-        className={large ? 'max-w-none' : 'w-full object-contain'}
-      />
-    </button>
-  );
-}
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
@@ -155,7 +113,10 @@ function BusinessProfileSection({ organizationId }: { organizationId: string }) 
   );
 }
 
-/** One item. The page gives each its own (a `key`), so nothing opened here outlives the panel. */
+/**
+ * One item that is no part of an ID (IdCaseDrawer.tsx shows those). The page gives each its own (a
+ * `key`), so nothing opened here outlives the panel.
+ */
 export function VerificationDrawer({
   itemId,
   onClose,
@@ -187,7 +148,7 @@ export function VerificationDrawer({
   // later "view again" is a fresh intent. A step keeps its id when it is sent again, so what was
   // sent is part of the name.
   const viewKeys = useRef<Record<string, string>>({});
-  // What the person typed, with the submission it was read for: a number they have since replaced
+  // What the person typed, with the submission it was read for: an answer they have since replaced
   // may not show under this item.
   const [details, setDetails] = useState<{
     submittedAt: number;
@@ -235,8 +196,8 @@ export function VerificationDrawer({
     }
   };
 
-  // The ID type and number, an address, a guarantor: read behind the same second factor as a
-  // document, and logged by the server before it answers.
+  // An address, a guarantor, credentials: read behind the same second factor as a document, and
+  // logged by the server before it answers.
   const requestDetails = async (target: VerificationQueueItem) => {
     setDetailsBusy(true);
     setDetailsError(null);
@@ -380,13 +341,7 @@ export function VerificationDrawer({
                             field.key
                           ] ?? field.key
                         }
-                        value={
-                          field.key === 'id_type'
-                            ? idTypeLabel(dict.verification.details.idTypes, field.value)
-                            : field.key === 'issuing_country'
-                              ? countryName(field.value)
-                              : field.value
-                        }
+                        value={field.value}
                       />
                     ))}
                   </div>
@@ -413,14 +368,6 @@ export function VerificationDrawer({
                 </p>
               ) : null}
             </section>
-          ) : null}
-
-          {documents.length === 0 &&
-          item.stepKind === 'government_id' &&
-          item.status === 'in_review' ? (
-            <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-              {dict.verification.viewer.noIdPhoto}
-            </p>
           ) : null}
 
           {documents.length > 0 ? (

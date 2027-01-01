@@ -1,0 +1,179 @@
+'use client';
+
+// What was decided lately, and the way back from an approval. An ID is opened first, because its two
+// halves hang together; any other step is asked about right here.
+
+import { useRef, useState } from 'react';
+import { dict } from '@/lib/i18n';
+import { newIdempotencyKey } from '@/lib/idempotency';
+import { idHalfOf } from '@/lib/idCase';
+import { ID_REASONS, canBeTakenBack, type IdReason } from '@/lib/kycReasons';
+import { isAppError, verificationRepository } from '@/lib/repositories';
+import type { DecidedStep } from '@/mocks/types';
+import { DataTable, type Column } from '@/components/DataTable';
+import { StatusChip } from '@/components/StatusChip';
+import { countryName, formatDateTime } from '../_shared';
+import { secondaryButton } from '../_form';
+import type { Notice } from '../meet-safety/Confirm';
+import { plainButton, quiet } from '../meet-safety/parts';
+import { useStepUp } from '../meet-safety/useStepUp';
+import { ReasonDialog } from './ReasonDialog';
+import { TakeBackEffects } from './TakeBackEffects';
+import { reasonText } from './IdCaseDrawer';
+import { refusalText } from './useIdDesk';
+
+const t = dict.verification.decided;
+const words = dict.verification;
+
+export function stepName(stepKind: string): string {
+  return (words.stepKinds as Record<string, string>)[stepKind] ?? stepKind;
+}
+
+export function DecidedTab({
+  steps,
+  hasMore,
+  loading,
+  onMore,
+  mayReview,
+  onOpenId,
+  onTakenBack,
+}: {
+  steps: DecidedStep[];
+  hasMore: boolean;
+  loading: boolean;
+  onMore: () => void;
+  mayReview: boolean;
+  /** Opens the person's ID, and asks there about taking this approval back. */
+  onOpenId: (step: DecidedStep, takeBack: boolean) => void;
+  onTakenBack: (notice: Notice) => void;
+}) {
+  const { run, codePrompt } = useStepUp('verification.take_back');
+  const [asked, setAsked] = useState<DecidedStep | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const keys = useRef<Record<string, string>>({});
+
+  const name = (step: DecidedStep) => step.personName ?? dict.common.noName;
+
+  const takeBack = async (step: DecidedStep, reason: IdReason) => {
+    const press = `${step.stepId}:${step.reviewedAt}:${reason}`;
+    const key = (keys.current[press] ??= newIdempotencyKey());
+    setBusy(true);
+    setError(undefined);
+    const result = await run(() =>
+      verificationRepository.takeBack(step.stepId, step.reviewedAt, reason, key),
+    );
+    setBusy(false);
+    if (result.ok) {
+      delete keys.current[press];
+      setAsked(null);
+      onTakenBack({ ok: true, text: words.takeBack.done.replace('{name}', () => name(step)) });
+    } else if (isAppError(result.error, 'ERR_DECIDED_AGAIN')) {
+      setAsked(null);
+      onTakenBack({ ok: false, text: `${name(step)}: ${refusalText(result.error)}` });
+    } else {
+      setError(refusalText(result.error));
+    }
+  };
+
+  const columns: Column<DecidedStep>[] = [
+    { key: 'person', label: words.columns.subject, render: name },
+    { key: 'what', label: t.columns.what, render: (step) => stepName(step.stepKind) },
+    { key: 'country', label: words.columns.country, render: (step) => countryName(step.country) },
+    {
+      key: 'decision',
+      label: t.columns.decision,
+      render: (step) => (
+        <span className="flex flex-wrap items-center gap-sm">
+          <StatusChip
+            label={words.statuses[step.decision]}
+            tone={step.decision === 'approved' ? 'success' : 'error'}
+          />
+          {step.decision === 'rejected' ? reasonText(step.reasonKey) : null}
+        </span>
+      ),
+    },
+    { key: 'by', label: t.columns.by, render: (step) => step.reviewerName ?? t.nobody },
+    {
+      key: 'when',
+      label: t.columns.when,
+      render: (step) => formatDateTime(new Date(step.reviewedAt)),
+    },
+    {
+      key: 'actions',
+      label: words.columns.actions,
+      render: (step) => {
+        const ofId = idHalfOf(step.stepKind) !== undefined;
+        const canTakeBack =
+          mayReview && step.decision === 'approved' && canBeTakenBack(step.stepKind);
+        return (
+          <div className="flex flex-wrap gap-sm">
+            {ofId ? (
+              <button
+                type="button"
+                onClick={() => onOpenId(step, false)}
+                className={secondaryButton}
+              >
+                {words.openCta}
+              </button>
+            ) : null}
+            {canTakeBack ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setError(undefined);
+                  if (ofId) onOpenId(step, true);
+                  else setAsked(step);
+                }}
+                className={secondaryButton}
+              >
+                {words.takeBack.cta}
+              </button>
+            ) : null}
+          </div>
+        );
+      },
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-lg">
+      <p className={`max-w-3xl text-body-medium ${quiet}`}>{t.intro}</p>
+      <DataTable
+        columns={columns}
+        rows={steps}
+        keyOf={(step) => step.stepId}
+        emptyTitle={t.empty}
+      />
+      {hasMore ? (
+        <div>
+          <button type="button" disabled={loading} onClick={onMore} className={plainButton}>
+            {dict.common.loadMore}
+          </button>
+        </div>
+      ) : null}
+      <ReasonDialog
+        open={asked !== null}
+        title={words.takeBack.cta}
+        reasons={ID_REASONS}
+        confirmLabel={words.takeBack.confirm}
+        busy={busy}
+        error={error}
+        onConfirm={(reason) => {
+          if (asked) void takeBack(asked, reason);
+        }}
+        onClose={() => setAsked(null)}
+        effects={() =>
+          asked ? (
+            <TakeBackEffects
+              what={stepName(asked.stepKind)}
+              name={name(asked)}
+              standing={words.takeBack.otherStep}
+            />
+          ) : null
+        }
+      />
+      {codePrompt}
+    </div>
+  );
+}

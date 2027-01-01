@@ -22,10 +22,16 @@ export function PrivatePicture({
   file,
   alt,
   className,
+  onShown,
+  onBroken,
 }: {
   file: Blob;
   alt: string;
   className: string;
+  /** The browser has drawn it. */
+  onShown?: () => void;
+  /** The file came, and is no picture a browser can draw. */
+  onBroken?: () => void;
 }) {
   const url = useFileUrl(file);
   if (!url) return null;
@@ -34,6 +40,8 @@ export function PrivatePicture({
       src={url}
       alt={alt}
       draggable={false}
+      onLoad={onShown}
+      onError={onBroken}
       onContextMenu={(event) => event.preventDefault()}
       className={`rounded-md border border-outline dark:border-outline-dark ${className}`}
     />

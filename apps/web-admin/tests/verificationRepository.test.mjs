@@ -77,8 +77,17 @@ test('a second press with the same key gets the answer that was lost', async () 
   await assert.rejects(console_.reject('s2', 'mismatch', 'key-2', rejected), { code: 'ERR_NETWORK' });
   assert.equal((await console_.reject('s2', 'mismatch', 'key-2', rejected)).status, 'rejected');
   assert.deepEqual(calls.map(([, args]) => args.p_idempotency_key), ['key-1', 'key-1', 'key-2', 'key-2']);
-  // Both stay in the list of the officer who decided them.
-  assert.deepEqual((await console_.listQueue()).map((i) => i.status), ['approved', 'rejected']);
+  // What is decided has a list of its own, so it is gone from this one.
+  assert.deepEqual(await console_.listQueue(), []);
+});
+
+test('a decided business stays in its list, because the list of decisions has steps only', async () => {
+  const { officer } = server({ steps: [step('s1')], businesses: [business('b1')] });
+  const console_ = officer();
+  const queue = await console_.listQueue();
+  await console_.approve('s1', 'key-1', queue[0]);
+  await console_.approve('org:b1', 'key-2', queue[1]);
+  assert.deepEqual((await console_.listQueue()).map((i) => [i.id, i.status]), [['org:b1', 'approved']]);
 });
 
 test('a step another officer has decided says so, and the page reads the queue again', async () => {
