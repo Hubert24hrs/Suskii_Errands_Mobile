@@ -1,7 +1,8 @@
 -- Tag along: what ends one from outside (ADR-0071). Whoever made plans with somebody is told when that
 -- person cannot keep them, whatever the reason, and never what the reason was: a suspension, a refusal,
--- another country, a deleted profile or account, or the end of their match. A post whose time has
--- passed ends by itself, and is deleted some weeks later.
+-- a hold, another country, a deleted profile or account, or the end of their match. A pause, a lapsed
+-- plan or a tick that has to be renewed end nothing that was agreed. A post whose time has passed ends
+-- by itself, and is deleted some weeks later.
 --
 -- One thing beside it, because `change_my_country` is restated here anyway: somebody can change their
 -- country three times a day, and the six hours between two areas of Meet go on through a change.
@@ -52,6 +53,34 @@ BEGIN
         AND r.status IN ('pending', 'accepted');
     END IF;
   END LOOP;
+END $$;
+
+-- Two people had agreed to go together, and Meet keeps them apart now without having told either
+-- (`meet_tag_along_agreed`): a hold, a phone it refuses. Their pages say so already; here it is written
+-- down, and both are told that it is off. Written down means for good: what is lifted later opens
+-- their posts again, and they can ask each other anew.
+CREATE FUNCTION private.meet_end_parted_tag_alongs()
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_request uuid;
+  v_n       integer := 0;
+BEGIN
+  FOR v_request IN
+    SELECT r.id FROM public.meet_tag_alongs p
+    JOIN public.meet_tag_along_requests r ON r.tag_along_id = p.id AND r.status = 'accepted'
+    WHERE p.status = 'filled' AND p.ends_at > now()
+      AND NOT private.meet_tag_along_agreed(p, p.profile_id, r.from_profile_id)
+    ORDER BY p.id
+    LIMIT 1000
+    FOR UPDATE OF p SKIP LOCKED
+  LOOP
+    PERFORM private.meet_end_tag_along_request(v_request, NULL);
+    v_n := v_n + 1;
+  END LOOP;
+  RETURN v_n;
 END $$;
 
 -- An open post that has begun without anybody, and every post whose end has passed.
@@ -120,6 +149,7 @@ CREATE TRIGGER meet_profiles_call_off_tag_alongs
 
 REVOKE ALL ON FUNCTION
   private.meet_end_tag_alongs_of(uuid, boolean),
+  private.meet_end_parted_tag_alongs(),
   private.meet_end_past_tag_alongs(),
   private.meet_turned_away_ends_tag_alongs(),
   private.meet_removed_ends_tag_alongs()
@@ -471,7 +501,7 @@ BEGIN
     jsonb_build_object('bucket', 'meet-inbox', 'prefix', p_user::text || '/'));
 END $$;
 
--- From 20261126120600: posts whose time has passed.
+-- From 20261126120600: what two people can no longer keep, and posts whose time has passed.
 CREATE OR REPLACE FUNCTION private.meet_sweeps()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -482,6 +512,7 @@ BEGIN
                             'match_reminders', private.meet_match_reminders(),
                             'expired_statuses', private.meet_expire_statuses(),
                             'expired_rounds', private.meet_expire_rounds(),
+                            'parted_tag_alongs', private.meet_end_parted_tag_alongs(),
                             'ended_tag_alongs', private.meet_end_past_tag_alongs());
 END $$;
 

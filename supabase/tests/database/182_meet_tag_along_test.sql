@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(143);
+SELECT plan(146);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || to_char(n, 'FM00')
@@ -155,8 +155,8 @@ SELECT is((SELECT array_agg(p.oid::regprocedure::text)
 SELECT is((SELECT enabled FROM public.feature_flags WHERE key = 'meet.tag_along' AND country_code IS NULL),
   false, 'it arrives switched off');
 SELECT is((SELECT value FROM public.remote_config WHERE key = 'meet.tag_along' AND country_code IS NULL),
-  '{"per_day": 3, "max_open": 2, "asks_per_day": 10, "min_lead_minutes": 60, "max_ahead_days": 30,
-    "max_stay_hours": 72, "note_max_chars": 300}'::jsonb, 'with its limits');
+  '{"per_day": 3, "max_open": 2, "asks_per_day": 10, "texts_per_day": 30, "min_lead_minutes": 60,
+    "max_ahead_days": 30, "max_stay_hours": 72, "note_max_chars": 300}'::jsonb, 'with its limits');
 SELECT is((SELECT array_agg(t.tier ORDER BY t.tier)
            FROM public.remote_config c, jsonb_each(c.value) t (tier, def)
            WHERE c.key = 'meet.tiers' AND c.country_code IS NULL AND t.def -> 'perks' ? 'tag_along'),
@@ -196,7 +196,8 @@ UPDATE public.feature_flags SET enabled = true WHERE key = 'meet.tag_along' AND 
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.act('ada');
 SET LOCAL ROLE authenticated;
-SELECT matches(pg_temp.create_post('000000000010', pg_temp.evening(3)), '^\{"tag_along_id": "[0-9a-f-]{36}"\}$',
+SELECT matches(pg_temp.create_post('000000000010', pg_temp.evening(3)),
+  '^\{"field": null, "reason": null, "status": "posted", "tag_along_id": "[0-9a-f-]{36}", "restricted_until": null\}$',
   'somebody with the tick and a plan says where they are going');
 RESET ROLE;
 INSERT INTO ids SELECT 'post', p.id FROM public.meet_tag_alongs p WHERE p.profile_id = pg_temp.id('ada');
@@ -356,13 +357,13 @@ SELECT is((SELECT ARRAY[p.place_name, p.city_code, p.status, p.moderation, coale
   'the place is kept as it is called, with the nearest city');
 SELECT pg_temp.act('joy');
 SET LOCAL ROLE authenticated;
-SELECT matches(pg_temp.create_post('000000000132', pg_temp.evening(6)), 'tag_along_id', 'a second open post');
+SELECT matches(pg_temp.create_post('000000000132', pg_temp.evening(6)), '"posted"', 'a second open post');
 SELECT is(pg_temp.create_post('000000000133', pg_temp.evening(7)), 'P0001 ERR_MEET_TAG_ALONG_LIMIT',
   'but not a third at the same time');
 SELECT is(public.meet_cancel_tag_along('c1820000-0000-4000-8000-000000000134',
             (SELECT (val ->> 'tag_along_id')::uuid FROM got WHERE name = 'joy1')) ->> 'status', 'cancelled',
   'one is called off');
-SELECT matches(pg_temp.create_post('000000000135', pg_temp.evening(7)), 'tag_along_id', 'which leaves room for another');
+SELECT matches(pg_temp.create_post('000000000135', pg_temp.evening(7)), '"posted"', 'which leaves room for another');
 SELECT is(public.meet_cancel_tag_along('c1820000-0000-4000-8000-000000000136',
             (public.meet_my_tag_alongs() -> 'mine' -> 0 ->> 'tag_along_id')::uuid) ->> 'status', 'cancelled', 'and again');
 SELECT is(pg_temp.create_post('000000000137', pg_temp.evening(8)), 'P0001 ERR_MEET_DAILY_LIMIT',
@@ -372,7 +373,7 @@ UPDATE public.remote_config SET value = value || '{"max_open": 5, "per_day": 9}'
 WHERE key = 'meet.tag_along' AND country_code IS NULL;
 SELECT pg_temp.act('joy');
 SET LOCAL ROLE authenticated;
-SELECT matches(pg_temp.create_post('000000000138', pg_temp.evening(8)), 'tag_along_id', 'both limits are the setting''s');
+SELECT matches(pg_temp.create_post('000000000138', pg_temp.evening(8)), '"posted"', 'both limits are the setting''s');
 RESET ROLE;
 DELETE FROM public.meet_tag_alongs WHERE profile_id = pg_temp.id('joy');
 
@@ -438,9 +439,9 @@ RESET ROLE;
 -- The order says no more than the cards: by day, by part of the day, then by distance.
 SELECT pg_temp.act('chi');
 SET LOCAL ROLE authenticated;
-SELECT matches(pg_temp.create_post('000000000301', pg_temp.evening(3) + interval '6 hours 30 minutes', p_title => 'party'), 'tag_along_id', 'one in the morning');
-SELECT matches(pg_temp.create_post('000000000302', pg_temp.evening(3) + interval '15 hours', p_title => 'sport'), 'tag_along_id', 'half past nine');
-SELECT matches(pg_temp.create_post('000000000303', pg_temp.evening(3) - interval '1 hour', p_title => 'food', p_lat => 9.06, p_lng => 7.49), 'tag_along_id', 'far away, an hour earlier');
+SELECT matches(pg_temp.create_post('000000000301', pg_temp.evening(3) + interval '6 hours 30 minutes', p_title => 'party'), '"posted"', 'one in the morning');
+SELECT matches(pg_temp.create_post('000000000302', pg_temp.evening(3) + interval '15 hours', p_title => 'sport'), '"posted"', 'half past nine');
+SELECT matches(pg_temp.create_post('000000000303', pg_temp.evening(3) - interval '1 hour', p_title => 'food', p_lat => 9.06, p_lng => 7.49), '"posted"', 'far away, an hour earlier');
 RESET ROLE;
 -- Its id is made the first of all, so that an order or a page that forgets the distance shows every time.
 UPDATE public.meet_tag_alongs SET id = '00000000-0000-4000-8000-182182182182'
@@ -459,9 +460,9 @@ RESET ROLE;
 -- reader may know, and whatever becomes of the last one of a page.
 SELECT pg_temp.act('ike');
 SET LOCAL ROLE authenticated;
-SELECT is(ARRAY[left(pg_temp.create_post('000000000311', pg_temp.evening(4), p_title => 'food'), 15),
-                left(pg_temp.create_post('000000000312', pg_temp.evening(4), p_title => 'food'), 15)],
-  array_fill('{"tag_along_id"'::text, ARRAY[2]), 'two dinners on the same evening');
+SELECT is(ARRAY[pg_temp.create_post('000000000311', pg_temp.evening(4), p_title => 'food')::jsonb ->> 'status',
+                pg_temp.create_post('000000000312', pg_temp.evening(4), p_title => 'food')::jsonb ->> 'status'],
+  ARRAY['posted', 'posted'], 'two dinners on the same evening');
 RESET ROLE;
 CREATE FUNCTION pg_temp.page(p_size integer, p_after jsonb DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $fn$
   SELECT coalesce(jsonb_agg(l ORDER BY n), '[]') FROM public.meet_tag_alongs(p_size, p_after) WITH ORDINALITY t (l, n);
@@ -516,21 +517,31 @@ DELETE FROM public.meet_tag_alongs WHERE profile_id IN (pg_temp.id('chi'), pg_te
 
 -- ---------------------------------------------------------------------------
 -- How many people are looking for company: the one thing that is said to somebody who does not take
--- part. People and not posts, and only those whom a member would meet in the list.
+-- part. People and not posts, and only those whom a member would meet in the list. A member has the
+-- list and is given no number: next to each other the two would say how many people there keep out of
+-- their way.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.act('joy');
 SET LOCAL ROLE authenticated;
-SELECT is(ARRAY[left(pg_temp.create_post('000000000321', pg_temp.evening(3)), 15), left(pg_temp.create_post('000000000322', pg_temp.evening(4)), 15)],
-  array_fill('{"tag_along_id"'::text, ARRAY[2]), 'one person, two posts');
+SELECT is(ARRAY[pg_temp.create_post('000000000321', pg_temp.evening(3))::jsonb ->> 'status', pg_temp.create_post('000000000322', pg_temp.evening(4))::jsonb ->> 'status'],
+  ARRAY['posted', 'posted'], 'one person, two posts');
 RESET ROLE;
 CREATE FUNCTION pg_temp.number_if(p_change text, p_name text DEFAULT 'dayo') RETURNS text LANGUAGE sql AS $fn$
   SELECT pg_temp.if_so(replace(p_change, '$joy', quote_literal(pg_temp.id('joy'))), p_name, 'SELECT public.meet_tag_along_count()');
 $fn$;
-SELECT is((SELECT array_agg(pg_temp.number_if('SELECT 1', n) ORDER BY o) FROM unnest(ARRAY['dayo', 'efe', 'gozi', 'femi', 'bola']) WITH ORDINALITY u (n, o)),
-  array_fill('2'::text, ARRAY[5]),
-  'somebody without a plan, without the tick, without a profile, with a paused one, and a member: all read of two people');
-SELECT is((SELECT array_agg(pg_temp.number_if('SELECT 1', n) ORDER BY o) FROM unnest(ARRAY['ada', 'joy', 'hassan']) WITH ORDINALITY u (n, o)),
-  ARRAY['1', '1', '0'], 'nobody is counted for themselves, and every country has its own number');
+SELECT is((SELECT array_agg(pg_temp.number_if('SELECT 1', n) ORDER BY o) FROM unnest(ARRAY['dayo', 'efe', 'gozi']) WITH ORDINALITY u (n, o)),
+  array_fill('2'::text, ARRAY[3]), 'somebody without a plan, without the tick or without a profile reads of two people');
+SELECT is((SELECT array_agg(pg_temp.number_if(c, n) ORDER BY o) FROM unnest(
+    ARRAY['ada', 'bola', 'joy', 'femi', 'bola', 'bola', 'bola'],
+    ARRAY['SELECT 1', 'SELECT 1', 'SELECT 1', 'SELECT 1',
+          $$UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now() WHERE user_id = $me$$,
+          $$UPDATE public.meet_profiles SET status = 'pending_review' WHERE user_id = $me$$,
+          $$INSERT INTO public.blocks (blocker_id, blocked_id, source) SELECT mp.user_id, $me, 'meet' FROM public.meet_profiles mp WHERE mp.id = $joy$$]) WITH ORDINALITY u (n, c, o)),
+  array_fill('nothing'::text, ARRAY[7]),
+  'whoever has the tick and a plan reads none: with a post or without, paused, held, with an unfinished profile, or blocked by one of them');
+SELECT is(ARRAY[pg_temp.number_if($$UPDATE public.meet_subscriptions SET gives_access = false WHERE user_id = $me$$, 'joy'),
+                pg_temp.number_if($$UPDATE public.meet_profiles SET photo_verified_at = NULL WHERE user_id = $me$$, 'hassan')], ARRAY['1', '0'],
+  'nobody reads of themselves, and every country has its own number');
 SELECT is((SELECT array_agg(pg_temp.number_if(c) ORDER BY o) FROM unnest(ARRAY[
     $$UPDATE public.meet_profiles SET paused_at = now() WHERE id = $joy$$,
     $$UPDATE public.meet_profiles SET photo_verified_at = NULL WHERE id = $joy$$,
@@ -597,7 +608,7 @@ SELECT is((SELECT array_agg(split_part(pg_temp.if_so(format(
                   format($$SELECT public.meet_create_tag_along('c1820000-0000-4000-8000-000000000400', 'food', 'Freedom Park', 6.4487, 3.3963, %L, %L, NULL)$$,
                          pg_temp.evening(5), pg_temp.evening(5) + interval '2 hours')]) WITH ORDINALITY v (sql, n)),
   array_fill('P0001 ERR_MEET_RESTRICTED'::text, ARRAY[3]) || array_fill('{"reason"'::text, ARRAY[3])
-  || array_fill('P0001 ERR_MEET_RESTRICTED'::text, ARRAY[3]) || array_fill('{"tag_along_id"'::text, ARRAY[3]),
+  || array_fill('P0001 ERR_MEET_RESTRICTED'::text, ARRAY[3]) || array_fill('{"field"'::text, ARRAY[3]),
   'whoever may not write to somebody new may not do either here');
 SELECT pg_temp.act('bola');
 SET LOCAL ROLE authenticated;
@@ -715,10 +726,10 @@ SELECT is(public.meet_respond_tag_along_request('c1820000-0000-4000-8000-0000000
   (SELECT val FROM got WHERE name = 'accepted'), 'a second yes gives the same answer');
 SELECT is(public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000523', (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'asked'), false),
   (SELECT val FROM got WHERE name = 'accepted'), 'and a no after it changes nothing');
-SELECT is(ARRAY[pg_temp.answer(format($$SELECT public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000524', %L, true)$$, (SELECT val ->> 'request_id' FROM got WHERE name = 'again_ike'))),
-                public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000525', (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'again_ike'), false) ->> 'status',
-                pg_temp.answer(format($$SELECT public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000526', %L, true)$$, (SELECT val ->> 'request_id' FROM got WHERE name = 'asked_chi')))],
-  ARRAY['P0001 ERR_MEET_TAG_ALONG_CLOSED', 'closed', 'P0001 ERR_MEET_TAG_ALONG_CLOSED'], 'there is one companion, and a no stays a no');
+SELECT is(ARRAY[public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000524', (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'again_ike'), true) - 'request_id',
+                public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000525', (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'again_ike'), false) - 'request_id',
+                public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000526', (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'asked_chi'), true) - 'request_id'],
+  array_fill('{"status": "closed", "conversation_id": null}'::jsonb, ARRAY[3]), 'there is one companion, and a no stays a no');
 INSERT INTO got SELECT 'author3', public.meet_get_tag_along(pg_temp.id('post'));
 RESET ROLE;
 SELECT is((SELECT jsonb_build_array(val -> 'status', val -> 'requests', val #> '{companion,person,first_name}', val #> '{companion,conversation_id}') FROM got WHERE name = 'author3'),
@@ -809,10 +820,18 @@ SELECT is(ARRAY[pg_temp.opens('ada', 'ike'), pg_temp.opens('ike', 'ada')], array
 SELECT pg_temp.plan_of('ike', 'premium', false);
 SELECT pg_temp.act('ada');
 SET LOCAL ROLE authenticated;
-SELECT is(pg_temp.answer(format($$SELECT public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000613', %L, true)$$, (SELECT val ->> 'request_id' FROM got WHERE name = 'ike2'))),
-  'P0001 ERR_MEET_TAG_ALONG_CLOSED', 'somebody whose own plan ran out is not accepted either');
+SELECT is(public.meet_respond_tag_along_request('c1820000-0000-4000-8000-000000000613', (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'ike2'), true) - 'request_id',
+  '{"status": "closed", "conversation_id": null}'::jsonb, 'somebody whose own plan ran out is not accepted either');
 RESET ROLE;
 SELECT pg_temp.plan_of('ike', 'premium', true);
+SELECT pg_temp.act('ike');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT p #>> '{my_request,status}' FROM public.meet_get_tag_along(pg_temp.id('post2')) p), 'closed', 'that request is over');
+SELECT is(public.meet_ask_tag_along('c1820000-0000-4000-8000-000000000614', pg_temp.id('post2'), NULL) ->> 'status', 'sent', 'and with a plan they may ask again');
+RESET ROLE;
+-- Everything in this file happens at one moment, and the newer request is the one that counts.
+UPDATE public.meet_tag_along_requests SET created_at = created_at - interval '1 minute'
+WHERE id = (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'ike2');
 
 -- ---------------------------------------------------------------------------
 -- Not coming after all, and calling it off.
