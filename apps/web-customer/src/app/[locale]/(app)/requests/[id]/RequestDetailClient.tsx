@@ -157,8 +157,11 @@ function ProviderRow({ job, providerId, dict }: { job: JobRequest; providerId: s
     let stop = (): void => undefined;
     stop = offerRepository.watchOffers(job.id, (offers) => {
       if (read) return;
+      const theirs = offers.filter((o) => o.providerId === providerId).pop();
+      // Without a name their card could not be read, and the next reading asks for it again.
+      if (theirs?.providerName === '') return;
+      setOffer(theirs);
       read = true;
-      setOffer(offers.filter((o) => o.providerId === providerId).pop());
       stop();
     });
     // The first answer may come before there is anything to stop.
@@ -177,7 +180,7 @@ function ProviderRow({ job, providerId, dict }: { job: JobRequest; providerId: s
       </span>
       <span data-testid="request-provider" className="flex flex-wrap items-center gap-x-sm gap-y-xs">
         <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-          {offer.providerName || dict.offers.unnamed}
+          {offer.providerName}
         </span>
         {offer.providerVerified ? <VerifiedBadge dict={dict} /> : null}
       </span>

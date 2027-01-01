@@ -71,6 +71,8 @@ test('an offer appears on the open page without a reload, and is accepted', asyn
   // A broadcast on request:{id}:customer, or the refresh timer: no navigation either way.
   await expect(page.getByText('₦9,000.00')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-testid^="offer-distance-"]')).toContainText('0.5 km');
+  // Staff have approved this provider's ID.
+  await expect(page.locator('[data-testid^="offer-provider-"]').getByTestId('verified-badge')).toBeVisible();
   await page.getByRole('button', { name: 'Accept' }).click();
   await expect.poll(status).toBe('agreed');
 });
