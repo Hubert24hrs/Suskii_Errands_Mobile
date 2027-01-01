@@ -72,6 +72,7 @@ test('the country is shown for a passport and a licence, and always sent for the
   // An account without a country yet goes by the pack it reads.
   assert.equal(sent('passport', {}, start(NG, { user: { countryCode: '' } })).issuingCountry, 'NG');
   assert.equal(sent('passport', {}, start(RW)).issuingCountry, 'RW');
+  assert.equal(sent('passport', {}, start(NG, { user: { countryCode: 'RW' } })).issuingCountry, 'RW');
 });
 
 test('a kind whose pack says so goes without a photo, and without a path', () => {

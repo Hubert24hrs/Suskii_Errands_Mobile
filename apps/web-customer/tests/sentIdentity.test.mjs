@@ -288,7 +288,19 @@ test('after a form that was taken the next one is another one', async () => {
   // Refused by staff, for instance. The same answers would otherwise get the old answer back.
   await tap(FIRST);
   assert.equal(server.taken.length, 2);
+  // Also on a page that was loaded again in between.
+  await open(server).tap(FIRST);
+  assert.equal(server.taken.length, 3);
   assertOneForEachKey(server);
+  assert.equal(server.calls.length, 3);
+});
+
+test('a server that calls every key used ends the tap', async () => {
+  const { server, tap } = open();
+  server.next = ['ERR_IDEMPOTENCY_KEY_REUSED', 'ERR_IDEMPOTENCY_KEY_REUSED'];
+  const outcome = await tap(FIRST);
+  assert.deepEqual([outcome.how, outcome.error.code], ['failed', 'ERR_IDEMPOTENCY_KEY_REUSED']);
+  assert.equal(new Set(server.calls.map(({ key }) => key)).size, 2);
 });
 
 test('a page that is loaded again after the failure still knows the key, until the person signs out', async () => {
