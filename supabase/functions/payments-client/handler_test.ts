@@ -222,6 +222,18 @@ Deno.test("verify: a mismatched payment goes to finance, not back to the payer a
   });
 });
 
+Deno.test("verify: money that goes back by itself is a failed attempt, not one under review", async () => {
+  for (const result of ["refunded", "already_refunded"]) {
+    const provider = new ConsolePaymentProvider("development");
+    provider.verifyCharge = () => Promise.resolve({ ok: true, settled: true, amountMinor: 500000, currency: "NGN" });
+    const { handle } = setup({ ...pending, gateway: "console", gateway_reference: "ref" }, {
+      providers: new Map([["console", provider]]),
+      capturePayment: () => Promise.resolve(result),
+    });
+    assertEquals((await call(handle, { action: "verify", payment_id: PAYMENT_ID })).body, { status: "failed" });
+  }
+});
+
 Deno.test("institutions: Rwanda lists MoMo and Airtel first, then banks", async () => {
   const { handle } = setup(null);
   const r = await call(handle, { action: "institutions", country_code: "rw" });

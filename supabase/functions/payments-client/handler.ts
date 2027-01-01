@@ -263,6 +263,8 @@ async function verify(deps: ClientDeps, payment: PaymentRow): Promise<Response> 
     );
     // An exception (a short or wrong-currency payment) is finance's to resolve, not the payer's.
     if (result === "held" || result === "already_held") return ok({ status: "held" });
+    // The errand could not take the money, so all of it goes back by itself: nobody is checking it.
+    if (result === "refunded" || result === "already_refunded") return ok({ status: "failed" });
     return ok({ status: payment.status, under_review: true });
   }
   if (checked.ok && checked.failed) {
