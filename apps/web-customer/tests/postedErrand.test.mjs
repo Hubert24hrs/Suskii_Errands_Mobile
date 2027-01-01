@@ -177,6 +177,7 @@ const parcel = {
   categoryId: 'delivery',
   description: 'Collect a parcel',
   pickup: { label: 'The market', point: { latitude: 1, longitude: 1 } },
+  destination: { label: 'The station', point: { latitude: 3, longitude: 3 } },
   urgency: 'standard',
 };
 const business = {
@@ -189,13 +190,14 @@ const SHOWN = { input: parcel };
 const MOVED = { input: { ...parcel, pickup: { ...parcel.pickup, point: { latitude: 2, longitude: 2 } } } };
 const REWORDED = { input: { ...parcel, description: 'Collect two parcels' } };
 const NOTED = { input: { ...parcel, pickup: { ...parcel.pickup, landmarkNote: 'The blue gate' } } };
+const REROUTED = { input: { ...parcel, destination: { ...parcel.destination, point: { latitude: 4, longitude: 4 } } } };
 const PICTURED = { input: { ...parcel, mediaPaths: ['me/front.jpg', 'me/back.jpg'] } };
 const ANOTHER = { input: { ...parcel, categoryId: 'repairs', description: 'Mend the kitchen tap' } };
 const custom = { ...parcel, categoryId: 'custom', isCustomCategory: true, customCategoryLabel: 'Queueing' };
 const CUSTOM = { input: custom };
 const RENAMED = { input: { ...custom, customCategoryLabel: 'Standing in line' } };
 /** What the screen may show after a tap that failed, other than SHOWN again. */
-const CHANGED = [MOVED, REWORDED, NOTED, PICTURED, ANOTHER];
+const CHANGED = [MOVED, REWORDED, NOTED, REROUTED, PICTURED, ANOTHER];
 /** A text the database cannot hold. */
 const GARBLED = { input: { ...parcel, description: 'Collect a parcel \u0000' } };
 const FOR_BUSINESS = { ...SHOWN, business };
@@ -543,12 +545,14 @@ test('another errand asked for while a tap is on its way changes nothing about t
   assertOnlyThat({ server, shown: SHOWN, id: 'errand-1' });
 });
 
-test('cancelled on another page: the tap says so, and the next one writes it again', async () => {
+test('cancelled on another page or run out: the tap says so, and the next one writes it again', async () => {
   for (const wrong of ['lost', 'unheard']) {
-    const { server, errand, first } = await afterFirst(SHOWN, { publish: wrong });
-    first.status = 'cancelled';
-    await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_ILLEGAL_TRANSITION' });
-    assertOnlyThat({ server, shown: SHOWN, id: await errand.post(SHOWN.input) });
+    for (const status of ['cancelled', 'expired']) {
+      const { server, errand, first } = await afterFirst(SHOWN, { publish: wrong });
+      first.status = status;
+      await assert.rejects(errand.post(SHOWN.input), { code: 'ERR_ILLEGAL_TRANSITION' });
+      assertOnlyThat({ server, shown: SHOWN, id: await errand.post(SHOWN.input) });
+    }
   }
 });
 
@@ -560,12 +564,14 @@ test('cancelled on another page, "Save draft" saves it again and does not open t
   }
 });
 
-test('written with its answer lost and cancelled on another page: the next tap writes it again', async () => {
+test('written with its answer lost, and cancelled on another page or run out: the next tap writes it again', async () => {
   for (const next of [SHOWN, MOVED, REWORDED]) {
     for (const button of ['write', 'post']) {
-      const { server, errand, first } = await afterFirst(SHOWN, { create: 'unheard' }, button);
-      first.status = 'cancelled';
-      assertOnlyThat({ server, shown: next, button, id: await errand[button](next.input) });
+      for (const status of ['cancelled', 'expired']) {
+        const { server, errand, first } = await afterFirst(SHOWN, { create: 'unheard' }, button);
+        first.status = status;
+        assertOnlyThat({ server, shown: next, button, id: await errand[button](next.input) });
+      }
     }
   }
 });

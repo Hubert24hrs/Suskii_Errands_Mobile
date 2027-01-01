@@ -53,22 +53,34 @@ function mayBeWritten(error: unknown): boolean {
   return IN_DOUBT.includes(error.code);
 }
 
-/** Everything a row shows of what it was written from: all but the name of a custom service. The
- * photos come back in any order. */
-function shown(errand: CreateRequestInput | JobRequest): string {
-  const place = (at?: PlaceRef) => at && [at.label, at.landmarkNote, at.point?.latitude, at.point?.longitude];
-  return JSON.stringify([
-    errand.categoryId,
-    errand.isCustomCategory ?? false,
-    errand.description,
-    place(errand.pickup),
-    place(errand.destination),
-    errand.urgency ?? 'standard',
-    errand.scheduledAt,
-    [errand.preferredPrice, errand.itemFloat, errand.declaredValue].map((amount) => amount?.amountMinor),
-    [...(errand.mediaPaths ?? [])].sort(),
-  ]);
-}
+/** Nobody will do it any more. For up to an hour after it ran out its keys still answer with it. */
+const isGone = ({ status }: JobRequest): boolean => status === 'cancelled' || status === 'expired';
+
+const place = (at?: PlaceRef) => at && [at.label, at.landmarkNote, at.point?.latitude, at.point?.longitude];
+
+/** Every field of an errand that its row shows again, which is all but the two left out here. A field
+ * that is new in CreateRequestInput does not compile until it is named here: forgotten, a correction of
+ * it alone could be taken for the errand before it. The photos come back in any order. */
+const SHOWN: {
+  [Field in keyof Required<Omit<CreateRequestInput, 'customCategoryLabel' | 'viaAskSuskii'>>]: (
+    errand: CreateRequestInput | JobRequest,
+  ) => unknown;
+} = {
+  categoryId: (errand) => errand.categoryId,
+  isCustomCategory: (errand) => errand.isCustomCategory ?? false,
+  description: (errand) => errand.description,
+  pickup: (errand) => place(errand.pickup),
+  destination: (errand) => place(errand.destination),
+  urgency: (errand) => errand.urgency ?? 'standard',
+  scheduledAt: (errand) => errand.scheduledAt,
+  preferredPrice: (errand) => errand.preferredPrice?.amountMinor,
+  itemFloat: (errand) => errand.itemFloat?.amountMinor,
+  declaredValue: (errand) => errand.declaredValue?.amountMinor,
+  mediaPaths: (errand) => [...(errand.mediaPaths ?? [])].sort(),
+};
+
+const shown = (errand: CreateRequestInput | JobRequest): string =>
+  JSON.stringify(Object.values(SHOWN).map((of) => of(errand)));
 
 export class PostedErrand {
   /** The errand on the screen, and those before it that are not cancelled yet. */
@@ -121,7 +133,7 @@ export class PostedErrand {
     }
     // Cancelled on another page: the next tap writes a new one. The key of an earlier tap that posted
     // it still answers, with the errand as it is now.
-    if (job === undefined || job.status === 'cancelled') {
+    if (job === undefined || isGone(job)) {
       this.forget(errand);
       throw new AppError('ERR_ILLEGAL_TRANSITION');
     }
@@ -169,7 +181,7 @@ export class PostedErrand {
         continue;
       }
       // An earlier tap wrote it, and it was cancelled on another page since.
-      if (job.status === 'cancelled') continue;
+      if (isGone(job)) continue;
       const errand = this.keep(job.id);
       // For a pin, a note, a photo or the name of a custom service the server does not say that the key
       // belongs to another errand. It answers with that one.
