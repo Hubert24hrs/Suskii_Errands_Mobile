@@ -445,8 +445,7 @@ Deno.test("the check after stripping ends at the limit too, and answers rather t
   assertEquals(metadataBlocks(jpeg({ before: times(many, [0xff, 0xc4, 0, 2]) })), ["jpeg:parts"]);
   assertEquals(metadataBlocks(png(times(many, chunk("IDAT")))), ["png:parts"]);
   assertEquals(metadataBlocks(webp(times(many, fourcc("ICCP")))), ["webp:parts"]);
-  // After a marker without a length the check may go on anywhere in the file, the scan included, so it
-  // counts for itself. What it names there is refused, as ever.
+  // The check counts for itself and does not rely on the stripper's count.
   for (const shift of [0, 1, 2, 3]) {
     const scan = join(times(shift, [0x55]), times(many, [0xff, 0x00, 0x00, 0x02]));
     const left = metadataBlocks(stripMetadata(jpeg({ before: [0xff, 0x01], scan })).bytes);
