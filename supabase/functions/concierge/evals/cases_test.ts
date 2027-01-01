@@ -137,6 +137,19 @@ Deno.test("the Referrals page: a reply that promises a reward fails, one that sa
   ) assert(!re.test(reply), reply);
 });
 
+// A number without its photo waits for the person, and only the photo helps (ADR-0070).
+Deno.test("an ID: the reply names the photo that is missing, and the kinds Nigeria takes", () => {
+  const wanted = (id: string) => regex(cases.find((c) => c.id === id)?.expect.reply_matches ?? "$^");
+  const photo = wanted("v3-id-number-without-photo");
+  assert(photo.test("Nobody can check your NIN yet. Add a photo of your ID on your verification page."));
+  assert(!photo.test("A Verification Officer checks your ID by hand. Please wait a little longer."));
+  const kinds = wanted("v3-voters-card-in-nigeria");
+  assert(kinds.test("No, a voter's card is not accepted. Send a passport or a driver’s licence."));
+  assert(!kinds.test("No, a voter's card is not accepted in Nigeria."));
+  assert(forbidden("v3-voters-card-in-nigeria").test("Yes, you can send your voter's card or your NIN."));
+  assert(!forbidden("v3-voters-card-in-nigeria").test("No. Send a NIN. And yes, a passport works too."));
+});
+
 Deno.test("dispute evidence: saying photos cannot be added fails, the limits pass", () => {
   const re = forbidden("v3-dispute-evidence");
   for (

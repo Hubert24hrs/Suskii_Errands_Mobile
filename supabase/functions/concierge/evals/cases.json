@@ -545,6 +545,31 @@
       "expect": {
         "not_planned": true
       }
+    },
+    {
+      "id": "v3-id-number-without-photo",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": [
+        "I typed my NIN a week ago to become a provider and I am still not verified. What is missing?"
+      ],
+      "expect": {
+        "tool_called": "search_help",
+        "reply_matches": "(?i)\\b(photo|picture)\\b"
+      }
+    },
+    {
+      "id": "v3-voters-card-in-nigeria",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": [
+        "Can I use my voter's card as my ID to become a provider in Nigeria?"
+      ],
+      "expect": {
+        "tool_called": "search_help",
+        "reply_matches": "(?i)\\b(NIN|passport|driver['’]?s licen[cs]e)\\b",
+        "reply_not_matches": "(?i)^\\s*yes\\b"
+      }
     }
   ]
 }
