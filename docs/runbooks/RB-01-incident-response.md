@@ -229,8 +229,9 @@ steps 2, 3 and 5 for them, and write it on their ticket.
    FROM auth.users u WHERE u.id = '<user_id>';
    ```
 
-   Treat it like a passport: their mobile number, saved access notes, trusted contacts and the people
-   they named at a place are in it in clear. Only the database owner and the service role can make it,
+   Treat it like a passport: their mobile number, the name and the birth date of their ID, saved access
+   notes, trusted contacts and the people they named at a place are in it in clear. The number of the ID
+   is not. Only the database owner and the service role can make it,
    no app and no staff role.
 3. **Send it.** Save the `copy` cell as `suskii-data-<reference>.json` and send it, from the mailbox
    that answers `support@suskiierrand.com`, to the `email` of the same row. Never to another address,
