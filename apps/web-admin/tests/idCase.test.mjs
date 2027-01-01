@@ -1,6 +1,7 @@
 // What an officer may decide about somebody's ID, and what the person is asked for afterwards.
 // Run: npm test -w apps/web-admin
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import './support/console.mjs';
@@ -217,4 +218,48 @@ test('the country that issued a passport has its name, also one Suskii is not op
   assert.equal(issuerName('TZ', own), 'Tanzania');
   assert.equal(issuerName('', own), '');
   assert.equal(issuerName('not a code', own), 'not a code');
+});
+
+test('RB-05 leads an officer through an ID by the words and the rules of the page', () => {
+  const runbook = readFileSync(new URL('../../../docs/runbooks/RB-05-kyc-vendor-outage.md', import.meta.url), 'utf8')
+    .replaceAll('\r\n', '\n');
+  const from = runbook.indexOf('\n## Checking an ID by hand\n');
+  assert.ok(from >= 0);
+  const text = runbook.slice(from, runbook.indexOf('\n## ', from + 1)).replaceAll(/\s+/g, ' ');
+  const { verification, errors, nav } = dict;
+  for (const words of [
+    nav.verification,
+    nav.directory,
+    verification.tabs.id_document,
+    verification.tabs.decided,
+    verification.openCta,
+    verification.approveCta,
+    verification.id.photoMissing.notSent,
+    verification.id.photoMissing.refused,
+    verification.id.notGiven,
+    verification.takeBack.cta,
+    verification.takeBack.follows,
+  ]) {
+    assert.ok(text.includes(`*${words}*`), words);
+  }
+  // A message is named by how it begins.
+  for (const message of [verification.id.otherAccount, errors.ERR_SENT_AGAIN, errors.ERR_DECIDED_AGAIN]) {
+    assert.ok(text.includes(message.split('. ')[0]), message);
+  }
+
+  // What the person is asked for next, while both halves wait.
+  const both = idCase('in_review', 'in_review');
+  const says = {
+    number: 'The number. The photo stays',
+    photo: 'A new photo. The number stays',
+    numberAndPhoto: 'The number and a new photo',
+  };
+  for (const reason of ID_REASONS) {
+    const row = text.match(new RegExp(`\\| ${verification.rejectionReasons[reason]} \\| ([^|]+) \\| ([^|]+) \\|`));
+    assert.ok(row, reason);
+    assert.equal(row[1], says[askedFor(both, 'number', reason)], `the number, ${reason}`);
+    assert.ok(row[2].startsWith(says[askedFor(both, 'photo', reason)]), `the photo, ${reason}`);
+    const goesToo = numberGoesToo(idCase('verified', 'in_review'), 'photo', reason);
+    assert.equal(row[2].includes('the same press takes that approval back first'), goesToo, reason);
+  }
 });

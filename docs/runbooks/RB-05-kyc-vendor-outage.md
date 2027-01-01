@@ -1,11 +1,11 @@
-# RB-05 — The identity vendor is down
+# RB-05 — The identity vendor is down, and how an ID is checked by hand
 
 | | |
 |---|---|
 | Owner | Claude Code / ops / Verification |
 | Severity | SEV2. Not SEV1: nobody is in danger and no money is at risk. It is a growth stop, not an outage |
 | Last rehearsed | **2026-10-26, on staging**, the half that exists (rehearsal record below): two of the three things this runbook told on-call to do could not be done. The queue-depth query fails as the database owner, and the verification switch did not exist. Both fixed; **the switch still does nothing on a phone or on the website**, because neither reads this one (RB-13). The vendor half cannot be rehearsed until a contract exists |
-| Related | OD-13 (selfie-check frequency), ADR-0007; PRD SH-06, SH-07, PR-02…PR-08; RB-01, RB-13 |
+| Related | OD-13 (selfie-check frequency), ADR-0007, ADR-0062, ADR-0063, [ADR-0070](../adr/0070-the-id-in-one-form.md) (the ID in one form); PRD SH-06, SH-07, PR-02…PR-08; RB-01, RB-02, RB-13 |
 
 ## Read this first
 
@@ -16,7 +16,8 @@ blind-indexed identity documents, `audit.kyc_access` written *before* any URL is
 document expiry that lapses the standing with it.
 
 So this runbook covers the part that exists — the queue, the rules and the recovery — and marks the
-vendor-specific steps `[VENDOR]`. Those cannot be rehearsed until there is a sandbox.
+vendor-specific steps `[VENDOR]`. Those cannot be rehearsed until there is a sandbox. **What staff do
+with an ID every day is in [*Checking an ID by hand*](#checking-an-id-by-hand).**
 
 **Until a vendor exists, there is no face step at all** (ADR-0062, 2026-12-20). A provider's steps
 are the ID kind and number they type and a photo of the ID, and an officer holds the number
@@ -39,13 +40,108 @@ leave it alone, unless somebody else shows that the number is theirs: then refus
 The dialog says what follows for the person and for errands they have agreed to. That rests on the
 payment repair (`20261230130000`): without it a payment for somebody who may not work any more would
 get stuck. `reopen_kyc_step`, which the button calls, comes later in the order of the migrations, so a
-server that knows it has the repair as well.
+server that knows it has the repair as well. [How it is done](#taking-an-approval-back).
 
 The face step returns only by
 configuration: once a vendor is contracted and its integration is live, add `provider_facial` back
 to `remote_config` `kyc_steps_provider` through a config change. Never add it before then: a step
 nothing can complete stops every provider in the country from being verified, which is what audit
 R.15 found on the new production project.
+
+## Checking an ID by hand
+
+This is what verification is today: a person compares what somebody typed with the photo of their ID
+(ADR-0070). It takes a verification officer or a country admin for the person's country, or a super
+admin, and an authenticator code from the last five minutes. Nobody decides about their own ID, nor about
+an account they opened for somebody.
+
+1. **Console, *Verification*, tab *ID documents*.** One line for each person, the longest wait on top. A
+   line that says *No photo yet* or *Photo refused* waits for the person and not for you. It stands below
+   the others, and the number in the tab leaves it out.
+2. ***Open*.** What the person typed and the photo stand side by side for 60 seconds. Every opening is
+   written into the access log, so open an ID to decide about it and for nothing else. *Not given* means
+   that nobody was asked for it.
+3. **Compare** the kind, the number character by character, the country that issued it, and the name and
+   the birth date where they are given. Read the end date on the photo too: an ID that has run out is
+   refused.
+4. **Decide the number and the photo, each by itself**, in any order. *Approve* stays off until the photo
+   was on your screen, and a number cannot be approved without a photo that waits or is approved. Once
+   both are approved, and nothing else is asked for in that country, the person can work at once.
+5. **A refusal needs a reason.** The person reads it, and it decides what they are asked for next. The
+   dialog says so before you confirm:
+
+   | Reason | When you refuse the number | When you refuse the photo |
+   |---|---|---|
+   | Document unreadable | The number and a new photo | A new photo. The number stays |
+   | Document expired | The number and a new photo | The number and a new photo. If the number is approved already, the same press takes that approval back first |
+   | Details do not match | The number. The photo stays | A new photo. The number stays |
+   | Other | The number. The photo stays | A new photo. The number stays |
+
+   One half stays only while it waits or is approved itself. *Other* tells the person to ask support for
+   details, so tell support why.
+6. *This person has sent something new since you opened it* means just that. Open the ID again.
+
+The kinds of ID are the country's own list (RB-08): in Nigeria the NIN, the passport and the driver's
+licence, in Rwanda the national ID, the passport, the driver's licence and the cards for foreign residents and
+refugees. A BVN or a voter's card that is on file from before is still decided like any other, and an approval
+of one stands. Somebody who reads that they have sent their ID several times today can send it again after
+midnight UTC.
+
+### "This number is also on file for another account, under another country"
+
+Two countries can give out the same number, so the warning alone proves nothing. Look at the country on the
+photo first. Approve only when the number **and** the country are the ones on the photo. When the country that
+was named is another one, refuse the number with *Details do not match*. When you believe that both accounts
+show one and the same ID, approve neither and tell a super admin: the page does not say whose the other
+account is.
+
+### Taking an approval back
+
+1. Tab *Decided* lists what was approved and refused in the last 90 days. *Take back this approval* opens
+   the ID and asks for the reason; for any other paper it asks right in the list. An ID that is open has the
+   button under each half that is approved.
+2. Read *What follows* before you confirm. The person is not verified any more and gets no new work until
+   a new one is approved. An errand that is paid can be finished. One that was agreed and is not paid can no
+   longer be paid for, and a customer who pays on a page that was open gets everything back (RB-02,
+   `provider_unavailable`).
+3. *This was decided again in the meantime, so nothing was taken back* means that the approval you saw is
+   not the one that stands now. The list is read again: look at it once more.
+
+**While a provider is suspended** the approval of their ID number is not taken back (from
+`20261231210100` on). Nobody takes on work during a suspension, so nothing is lost by waiting until it is
+over. The photo can be taken back at any time.
+
+**An approval older than 90 days** is not in the list any more. As long as something else of that ID waits,
+the person is in *ID documents*, and the button is there. With nothing waiting the page has no way to it yet, so
+tell whoever looks after the code. Production opened on 24 December 2026, so this cannot come up there before
+late March 2027. Whoever has to stop working at once can be suspended at any time (*Directory*).
+
+### Their ID has run out, and the new one has another number
+
+A passport or a licence often gets a new number, and nobody can change an approved number by themselves. When a
+photo is refused with *Document expired* on the officer's page, the approval of the number goes with it, and the
+person is simply asked for the whole new ID. What follows is for everybody else, such as a provider who is
+approved and writes before anybody has asked. The form, too, sends people to *Help & support* where it can take
+a photo and no new number.
+
+1. Support asks whether they have the new ID in their hands, and asks for no number and no picture: those
+   belong in the form.
+2. Look whether they have an errand that is agreed and not paid. From the next step on it cannot be paid
+   for, and they get no new work until the new ID is approved.
+3. A verification officer takes back the approval of the **number**, with the reason *Document expired*. The
+   page then asks the person for the whole ID. That one step is enough, and it comes first: with the number
+   still approved they could send a photo and nothing else.
+4. The new ID comes in as any other does. Look for it the same day, because until then this person earns
+   nothing.
+
+An ID that keeps its number, as a NIN does, needs none of this: the person sends the new photo when the
+page asks for one.
+
+### The name and the birth date
+
+The form asks for the first name, the surname and the birth date only while the switch `kyc.id_details` is on
+(RB-13). Until then every ID says *Not given* there, and so will an ID that an installed app sends after that
+day. That is no reason to refuse one: the number and the photo decide.
 
 ## The rule that does not bend
 
@@ -69,8 +165,7 @@ has no bypass and must not be given one.
 
 ## Impact
 
-- **Customers** can browse and draft but **cannot publish a request** — publishing requires
-  `customer_verification = 'verified'` (job machine transition 2).
+- **Customers** are not affected: nobody asks them for an ID (ADR-0021).
 - **Providers** cannot complete onboarding, so supply stops growing.
 - Nobody already verified is affected. Existing jobs, payments and chats are untouched.
 
@@ -107,7 +202,8 @@ That asymmetry is the whole shape of this incident: it hurts tomorrow's business
 - **Never lower the bar per country** to keep a launch date. That is OD-13, and it is the client's
   decision to take in daylight, not on-call's to take at 3 a.m.
 - **Never read a document** outside a review. `audit.kyc_access` records the read *before* the URL
-  exists, and the officer queue is the only legitimate reason.
+  exists, and there are two legitimate reasons: an ID that waits (`kyc_review`), and an approval that may
+  have to be taken back (`kyc_recheck`).
 
 ## Diagnosis
 
