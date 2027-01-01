@@ -126,6 +126,23 @@ void main() {
         ErrorCodes.unknown,
       );
     });
+
+    // Whoever sends it again has to know whether the database can ever take
+    // it (SQLSTATE 22 and 23).
+    test('an unknown failure keeps the code it came with', () {
+      final error = mapSupabaseError(
+        const PostgrestException(
+          message: 'unsupported Unicode escape sequence',
+          code: '22P05',
+        ),
+      );
+      expect(error.code, ErrorCodes.unknown);
+      expect(error.details, '22P05');
+      expect(
+        mapSupabaseError(const PostgrestException(message: 'wat')).details,
+        isNull,
+      );
+    });
   });
 
   group('rpcParams', () {

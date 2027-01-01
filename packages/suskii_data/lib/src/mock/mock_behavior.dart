@@ -23,6 +23,10 @@ class MockBehavior {
   /// Mirrors `customer_verification_required` (remote config, default off):
   /// verification is for service providers only unless a country turns it on.
   bool customerVerificationRequired = false;
+
+  /// While true, what is sent under an idempotency key is done and the answer
+  /// is lost on the way back.
+  bool answersLost = false;
   bool offline;
   int failNextCalls;
   String currentUserId;

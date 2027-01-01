@@ -1,3 +1,8 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase/supabase.dart' show SupabaseClient;
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -114,6 +119,63 @@ void main() {
       expect(personal['p_organization_id'], isNull);
       expect(personal['p_po_reference'], isNull);
       expect(personal['p_invoice_required'], isFalse);
+    });
+
+    // A server before 20261231210000 has no default for the business: a call
+    // that leaves it out finds no function there.
+    test('an errand that is personal again is sent with no business, not '
+        'without a word about it', () async {
+      final sent = <String, Object?>{};
+      final requests = SupabaseRequestRepository(
+        SupabaseGateway(
+          SupabaseClient(
+            'https://project.supabase.co',
+            'publishable',
+            httpClient: MockClient((http.Request request) async {
+              sent[request.url.path] = jsonDecode(request.body);
+              return http.Response('null', 200, request: request);
+            }),
+          ),
+        ),
+      );
+      const path = '/rest/v1/rpc/set_request_business_details';
+      await requests.setRequestBusinessDetails(
+        'request-1',
+        const RequestBusinessDetails(),
+        idempotencyKey: 'key-1',
+      );
+      expect(sent, <String, Object?>{
+        path: <String, Object?>{
+          'p_idempotency_key': 'key-1',
+          'p_request_id': 'request-1',
+          'p_organization_id': null,
+          'p_po_reference': null,
+          'p_cost_center': null,
+          'p_onsite_contact_name': null,
+          'p_onsite_contact_phone': null,
+          'p_invoice_required': false,
+        },
+      });
+
+      await requests.setRequestBusinessDetails(
+        'request-1',
+        const RequestBusinessDetails(
+          organizationId: 'org-1',
+          poReference: ' ',
+          costCenter: 'Stores',
+        ),
+        idempotencyKey: 'key-2',
+      );
+      expect(sent[path], <String, Object?>{
+        'p_idempotency_key': 'key-2',
+        'p_request_id': 'request-1',
+        'p_organization_id': 'org-1',
+        'p_po_reference': null,
+        'p_cost_center': 'Stores',
+        'p_onsite_contact_name': null,
+        'p_onsite_contact_phone': null,
+        'p_invoice_required': false,
+      });
     });
   });
 

@@ -358,6 +358,131 @@ void main() {
       });
     }
 
+    // The form and Ask Suskii's card go one way or another by these answers
+    // (the app's PostedErrand): where the mock refused differently, their
+    // tests said nothing about the real server.
+    group('answers as the server:', () {
+      const input = CreateRequestInput(
+        categoryId: 'shopping',
+        description: 'Buy groceries.',
+        pickup: PlaceRef(label: 'Spar Lekki'),
+      );
+      late MockRequestRepository repo;
+      setUp(() => repo = MockRequestRepository(db, behavior));
+
+      Future<void> refused(Future<Object?> call, String code) => expectLater(
+        call,
+        throwsA(isA<AppError>().having((e) => e.code, 'code', code)),
+      );
+
+      test(
+        'an errand nobody knows, or that is not theirs, is not found',
+        () async {
+          final theirs = db.requests.values
+              .firstWhere((r) => r.customerId != behavior.currentUserId)
+              .id;
+          for (final id in <String>['nobody knows it', theirs]) {
+            await refused(
+              repo.publishRequest(id, idempotencyKey: newIdempotencyKey()),
+              ErrorCodes.requestNotFound,
+            );
+            await refused(
+              repo.cancelRequest(
+                id,
+                'replaced',
+                idempotencyKey: newIdempotencyKey(),
+              ),
+              ErrorCodes.requestNotFound,
+            );
+          }
+        },
+      );
+
+      test('what is no draft cannot be posted, whoever is verified', () async {
+        behavior.customerVerificationRequired = true;
+        final user = db.users[behavior.currentUserId]!;
+        db.users[user.id] = user.copyWith(
+          customerVerification: VerificationStatus.unverified,
+        );
+        await refused(
+          repo.publishRequest('req-1', idempotencyKey: newIdempotencyKey()),
+          ErrorCodes.invalidState,
+        );
+      });
+
+      test(
+        'asked again under its key, it is the errand as it is now',
+        () async {
+          final [created, posted, cancelled] = <String>[
+            for (var i = 0; i < 3; i++) newIdempotencyKey(),
+          ];
+          final id = (await repo.createRequest(
+            input,
+            idempotencyKey: created,
+          )).id;
+          await repo.publishRequest(id, idempotencyKey: posted);
+          await repo.cancelRequest(id, 'replaced', idempotencyKey: cancelled);
+          for (final again in <JobRequest>[
+            await repo.createRequest(input, idempotencyKey: created),
+            await repo.publishRequest(id, idempotencyKey: posted),
+            await repo.cancelRequest(id, 'replaced', idempotencyKey: cancelled),
+          ]) {
+            expect(again.id, id);
+            expect(again.status, JobStatus.cancelled);
+          }
+        },
+      );
+
+      test('a time that has passed or is too far ahead is refused', () async {
+        CreateRequestInput at(Duration ahead) => CreateRequestInput(
+          categoryId: input.categoryId,
+          description: input.description,
+          pickup: input.pickup,
+          scheduledAt: repo.serverNow().add(ahead),
+        );
+        for (final ahead in <Duration>[
+          const Duration(seconds: -1),
+          const Duration(days: 93),
+        ]) {
+          await refused(
+            repo.createRequest(at(ahead), idempotencyKey: newIdempotencyKey()),
+            ErrorCodes.invalidArgument,
+          );
+        }
+        final draft = await repo.createRequest(
+          at(const Duration(days: 91)),
+          idempotencyKey: newIdempotencyKey(),
+        );
+        expect(draft.status, JobStatus.draft);
+      });
+    });
+
+    test('with its answer lost a call is done all the same, once', () async {
+      final repo = MockRequestRepository(db, behavior);
+      final before = db.requests.length;
+      final key = newIdempotencyKey();
+      Future<JobRequest> create() => repo.createRequest(
+        const CreateRequestInput(
+          categoryId: 'shopping',
+          description: 'Buy groceries.',
+          pickup: PlaceRef(label: 'Spar Lekki'),
+        ),
+        idempotencyKey: key,
+      );
+      behavior.answersLost = true;
+      for (var i = 0; i < 2; i++) {
+        await expectLater(
+          create(),
+          throwsA(
+            isA<AppError>().having((e) => e.code, 'code', ErrorCodes.network),
+          ),
+        );
+      }
+      behavior.answersLost = false;
+      expect((await create()).id, db.requests.values.last.id);
+      expect(db.requests, hasLength(before + 1));
+    });
+
     test('history is paginated and terminal-only', () async {
       final repo = MockRequestRepository(db, behavior);
       final history = await repo.getMyRequestHistory();

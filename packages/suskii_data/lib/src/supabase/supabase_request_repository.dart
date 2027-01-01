@@ -225,13 +225,20 @@ class SupabaseRequestRepository implements RequestRepository {
     RequestBusinessDetails details, {
     required String idempotencyKey,
   }) async {
-    await _gateway.rpc('set_request_business_details', <String, Object?>{
-      // The required arguments are named here so the contract check can see them.
-      'p_idempotency_key': idempotencyKey,
-      'p_request_id': jobId,
-      'p_organization_id': details.organizationId,
-      ...requestBusinessDetailsParams(jobId, details, idempotencyKey),
-    });
+    await _gateway.rpc(
+      'set_request_business_details',
+      <String, Object?>{
+        // The required arguments are named here so the contract check can see them.
+        'p_idempotency_key': idempotencyKey,
+        'p_request_id': jobId,
+        'p_organization_id': details.organizationId,
+        ...requestBusinessDetailsParams(jobId, details, idempotencyKey),
+      },
+      // Before 20261231210000 the business has no default: a call that leaves
+      // it out finds no function there, and the errand could not be made
+      // personal again. Its null works before and after.
+      true,
+    );
   }
 
   @override

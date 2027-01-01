@@ -82,7 +82,7 @@ void main() {
           'req-1', // negotiating
           idempotencyKey: newIdempotencyKey(),
         ),
-        throwsA(expectCode(ErrorCodes.permissionDenied)),
+        throwsA(expectCode(ErrorCodes.invalidState)),
       );
     });
   });
