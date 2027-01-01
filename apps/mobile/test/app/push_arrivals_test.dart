@@ -273,6 +273,7 @@ void main() {
   test('the words come from the kind, and from the title for some', () {
     String said(String kind, [String title = '']) =>
         pushNoticeText(l10n, {'kind': kind, 'title_key': title});
+    expect(said('request_matched'), l10n.pushNewErrand);
     expect(said('job_assigned'), l10n.pushJobAssigned);
     expect(said('call_missed'), l10n.pushCallMissed);
     expect(

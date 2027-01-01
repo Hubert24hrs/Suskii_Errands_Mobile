@@ -5,6 +5,41 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2027-01-01 — Claude Code — 1.6.1 is public; three server repairs; two tests that broke on the first days of a month
+
+**Version 1.6.1 (build 40) is public** in Nigeria and Rwanda since 31 December, 12:41 UTC.
+
+**The alert for a new errand says so** (#297, ADR-0078, OD-107): "New errand near you. Open the app to see it.", with no
+name, place or amount. Every other alert keeps the general line. While the app is closed the server's words show, so
+versions from 1.5.0 on have it with the server's update; the app's own copy follows with the next version.
+
+**Ask Suskii knows the day and the time** (#298): every message starts with the customer's local day and time, and a
+planned time carries its offset. Question suite against the real model: safety 18 of 18, the rest 39 of 40
+(`services/ai/README.md`). The function tests read `supabase/migrations` now:
+`deno test --allow-env --allow-read=../migrations`.
+
+**Nobody pays for a provider who may not work any more** (#300). Between "I accept this offer" and "I pay" a provider can
+be suspended, a document can expire, or an approval can be taken back. The payment page still opened then, and the money
+waited half an hour before it went back.
+
+- `get_payment_quote` and `start_payment` answer `ERR_OFFER_NOT_ACTIVE` while the provider who made the offer may not take
+  work (`20261230130000`). Nothing is written, and an errand that is `agreed` can be cancelled at no cost.
+- Money that arrives all the same goes back at once (`20261230130100`): the payment `failed` with `provider_unavailable`,
+  the errand `agreed`, one refund, one notice. `payments-client` answers `failed` then, not "being checked".
+- A message that does not name its charge goes to finance. That case closes by itself when the money is returned, and now
+  also when the errand takes it after all.
+- A tip and a goods top-up still reach a provider whose document has expired. Nothing changed there; it has a test now.
+- `register_device`: an alert address stands on one registration, the last one that named it (`20261230130500`).
+- Still to do in the app and on the website: their own words for `provider_unavailable`. They promise the money only when a
+  refund exists for the payment.
+
+**Two tests broke on the first days of a month.** `137` sets the history of an errand back 50 hours, `170` positions by
+some minutes. On the 1st and 2nd that is last month, and a new database has no partition for it: `pipeline-main` stopped
+on 1 January with "no partition of relation job_events". Both make a default partition first now, as `128` does. **A test
+that sets a row of a monthly table back does the same** (`audit.log`, `job_events`, `location_samples`, `messages`,
+`notifications`, `webhook_events`, `meet_messages`, `meet_safety_events`). Servers were never touched by it: they have last
+month.
+
 ## 2026-12-14 — Claude Code — hand audit of the November–December changes (PR #190)
 
 `docs/audit/AUDIT-2026-12-14.md`. Backend only; no frontend file changed. Three High findings are fixed:
@@ -43,8 +78,8 @@ Faberon test secret key was rotated 2026-12-11.
 
 ## 2026-12-11 — Claude Code — staging moved to Faberon's Flutterwave; end-to-end run, card and Meet
 
-**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (merchant
-100879343, test mode) instead of the old account (100868121). Done on the dashboard, by the owner
+**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (test mode)
+instead of the old account. Done on the dashboard, by the owner
 or with them signed in: Local Cards and Bank Transfer – Nigeria on; "preferred payment methods"
 **disabled** (it overrode `payment_options`, which is why card checkout opened on bank transfer);
 relay IP `35.246.102.218` whitelisted. Test secret key and a new webhook hash set with
@@ -615,7 +650,7 @@ Live backend updated with `20261203130000` (owner ran `update-live-backend-2026-
 
 ## 2026-12-03 (part 55) — Claude Code — Live Meet swipe, match and chat passed (build 31)
 
-On the owner's phone against the live backend: John Sapong (NG, test avatar, DOB 1995-01-01 per owner) and Hubert both onboarded on build 31 (area + location consent now works), both active and visible; John swiped right on Hubert, Hubert swiped right on John, "You matched with John", and Hubert's wave sent in chat. Server: 1 match, 2 likes. Pass (swipe left) was tested on the demo build only, since the live pool has just these two testers. Still to ship: build 32 for the B12 copy, and the 20261203130000 migration on the live backend (`update-live-backend-2026-12-03.ps1`).
+On the owner's phone against the live backend: two test accounts of the owner (NG, test avatar) both onboarded on build 31 (area + location consent now works), both active and visible; John swiped right on Hubert, Hubert swiped right on John, "You matched with John", and Hubert's wave sent in chat. Server: 1 match, 2 likes. Pass (swipe left) was tested on the demo build only, since the live pool has just these two testers. Still to ship: build 32 for the B12 copy, and the 20261203130000 migration on the live backend (`update-live-backend-2026-12-03.ps1`).
 
 ## 2026-12-03 (part 54) — Claude Code — Meet: first activation shows the profile; honest photo copy (#148)
 
@@ -623,11 +658,11 @@ Found on the owner's phone (build 31). B13: a profile that finished onboarding w
 
 ## 2026-12-03 (part 53) — Claude Code — Meet "Your area" records location consent (#146)
 
-Found on the owner's phone (1.5.0 build 30, Meet testers only): onboarding stuck at "Your area". `meet_set_area` raises ERR_CONSENT_REQUIRED without a `location` consent (pgTAP 74 expects the client to call `record_consent('location')` first) and the app never recorded one; the live tester had `meet_terms` and `meet_sensitive_data` only. `MeetProfileRepository.giveLocationConsent` (Supabase: reads the latest `location` consent, records a grant only when needed; mock enforces the server rule) is now called by `updateMeetArea` once the user taps Continue on the disclosure. `check_screen_parity.py` lists it as app-only (OD-39). Needs build 31 on the internal track; then the live swipe and match test (Hubert and John Sapong).
+Found on the owner's phone (1.5.0 build 30, Meet testers only): onboarding stuck at "Your area". `meet_set_area` raises ERR_CONSENT_REQUIRED without a `location` consent (pgTAP 74 expects the client to call `record_consent('location')` first) and the app never recorded one; the live tester had `meet_terms` and `meet_sensitive_data` only. `MeetProfileRepository.giveLocationConsent` (Supabase: reads the latest `location` consent, records a grant only when needed; mock enforces the server rule) is now called by `updateMeetArea` once the user taps Continue on the disclosure. `check_screen_parity.py` lists it as app-only (OD-39). Needs build 31 on the internal track; then the live swipe and match test (two test accounts).
 
 ## 2026-12-03 (part 52) — Claude Code — Live end-to-end results, release and Meet readiness
 
-**1.5.0 (build 30) is live on Google Play production** (2026-12-02, 100%). Website redeployed with #141 to #144. Live tests with the owner's phone (adb) as customer and the website as provider, against the live backend: Nigeria (NGN 2,000) and Rwanda (RWF 3,000, with a counter offer the provider accepted) both ran request, offer, counter, hire, handover PIN, proof photo, completion, direct payment, rating. Test data left on the live backend: requests "Test only: …", "Test only 2: …", "Test only Rwanda: …"; John Sapong moved to RW; `idokojohn24hrs` verified as a test provider with a hand-set `provider_live_location`. Meet: testers only (`meet.v5` `testers_only`, testers Hubert, John Sapong, idokojohn24hrs); swipe and match tested on the demo build only so far. Meet m1 readiness ticked by the owner except `supabase_plan_upgraded`, `backups_running`, `play_listing_meet_copy`. `childsafety@suskiierrand.com` routed (Cloudflare). Play, sent 2026-12-03: location declaration, new IARC questionnaire (users interact, shares location), data safety adds sexual orientation (optional, not shared). Owner to do: Play trader declaration and payments-profile issue; NCSA filing (forms in `C:/Users/HP/suskii-launch/ncsa/`, needs the Rwanda representative).
+**1.5.0 (build 30) is live on Google Play production** (2026-12-02, 100%). Website redeployed with #141 to #144. Live tests with the owner's phone (adb) as customer and the website as provider, against the live backend: Nigeria (NGN 2,000) and Rwanda (RWF 3,000, with a counter offer the provider accepted) both ran request, offer, counter, hire, handover PIN, proof photo, completion, direct payment, rating. Test data left on the live backend: requests "Test only: …", "Test only 2: …", "Test only Rwanda: …"; one test account moved to RW; another verified as a test provider with a hand-set `provider_live_location`. Meet: testers only (`meet.v5` `testers_only`, testers: three test accounts of the owner); swipe and match tested on the demo build only so far. Meet m1 readiness ticked by the owner except `supabase_plan_upgraded`, `backups_running`, `play_listing_meet_copy`. `childsafety@suskiierrand.com` routed (Cloudflare). Play, sent 2026-12-03: location declaration, new IARC questionnaire (users interact, shares location), data safety adds sexual orientation (optional, not shared). Owner to do: Play trader declaration and payments-profile issue; NCSA filing (forms in `C:/Users/HP/suskii-launch/ncsa/`, needs the Rwanda representative).
 
 ## 2026-12-03 (part 51) — Claude Code — ADR-0033: owner accepts counsel risk on OD-37, OD-38, OD-42 (#145)
 
@@ -8188,3 +8223,107 @@ word it differently, and never wave a real key through.**
   tokens: `colors.dart` and `tokens.json`, never a number in a page.
 - **It waits for 1.6.1.** Nothing of 1.7 goes into `main` before build 40 is cut.
 - Google Play needs the new icon and the new banner in the same release (RB-15), and new screenshots after that.
+## 2026-12-30: the three websites on Next.js 16.5.3 (Claude)
+
+**Branch `chore/next-16`, on top of `chore/next-15-5-31` (#291). Nothing is deployed.** The live sites follow with the
+next `web-deploy`, before 31 January 2027, when the security releases of Next.js 15 end. ADR-0076 has the decision and
+the figures, and R-38 is closed. A visitor sees no difference: the same pages, the same CSS, the same security headers.
+This also closes the request of October to upgrade (part 15). Its hint about the adapter is out of date: 1.20.10 does
+build a 16.5 site, and then every address answers 500.
+
+What to know when working on the websites:
+
+- **Run `npm ci` after the merge** in every folder that builds them. The code and its settings now belong to Next.js 16
+  and React 19.3.1.
+- **Webpack stays**, with `--webpack` in every `dev` and `build` script. `next build` without it is a Turbopack build.
+- **Two settings look odd and are needed.** `process.env.BROWSERSLIST_ENV = 'css'` in each `next.config.ts` keeps the CSS
+  tools away from the list of browsers that is meant for the scripts. `experimental.optimisticRouting: false` keeps the
+  title of a page from being empty for a moment after a click, which made a screen reader name the page that was left.
+- **Each site has a small file `src/instrumentation-client.ts`** that Next.js runs before anything else. It repairs Back in
+  a tab that was open while the site moved to version 16 (this part can go in the spring of 2027), and on the public site
+  it lets Safari up to 14.0 read the pages. `tests/web-smoke/smoke.spec.ts` checks both.
+- **`next-env.d.ts` is no longer in git.** `next dev` and `next build` write it, each with a text of its own. A type
+  check before the first build works without it.
+- **A new version of `next`** needs the steps in `README.md` (*The web apps*), because npm leaves `next` out of the lock file
+  when it resolves it together with the `postcss` override. The Cloudflare adapter in `web-deploy.yaml` has to know the
+  version too; `infra/web/README.md` says how to start a site as a Worker before it goes out.
+- **The invitation page is opened twice in one test again.** The two tests had been split because of React error #418,
+  which version 16 no longer has: 0 of 9,856 repeated openings, against 351 of 4,000 with version 15.
+- **A first visit loads about 32 KB more of scripts, and a page asks the server more often for the pages behind its
+  links**: the home page of the customer website on a phone 19 times instead of 9. Both come with version 16.
+- **The Worker hands out the finished pages** instead of making each again for every request (ADR-0076, decision 7), so
+  one visit costs it less than with version 15. The build puts them among the static files (`web-deploy.yaml`, *Finished
+  pages*). A page changes only with the next deployment, so send each site out once in January for the year in the
+  footer. Nothing that belongs to one person may ever be written into a page on the server: it would be in the copy.
+- **`npm run dev` from a phone:** the page comes but does not react until the address of the computer stands in
+  `allowedDevOrigins`. `README.md` (*The web apps*) has the details. `localhost` and `127.0.0.1` work as before.
+- Not done, on purpose: Turbopack, and a linter (`next lint` is gone, and none of the sites had one).
+## 2026-12-30: Meet selfies on the staff dashboard (Claude)
+
+Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.
+
+- **A selfie for the blue tick is now among what waits for staff** (`20261230200000`, pgTAP 185).
+  `private.staff_queue_items()` has the queue `meet_selfies`, `admin_overview` says how many wait and how many hours the
+  oldest has, and `health?scope=queues` has the check `meet_selfies` with the hours of the other queues. Which ones
+  count: RB-17 section 1.
+- **The dashboard has a card, and the menu shows the number beside the page**, for super admins, verification officers
+  and Meet moderators. A moderator with no other role has no dashboard, so no number either: they start on the page.
+- **The page lists more than the card counts**: a selfie whose owner is suspended or was turned away from Meet is on
+  no card and in no alarm. RB-01's daily look opens the page also when the card shows 0, and the console's
+  `runbooks.test.mjs` holds that step.
+- **A new queue for staff belongs in all of these places**: `staff_queue_items`, `may_work_queue`, the list in
+  `get_queue_alarm`, a column of `admin_overview`, `QUEUES` in `waitingCounts.ts` with its mock and its mapper, and the
+  table in RB-01, which a test compares with the cards. `IN_MENU` in `waitingCounts.ts` puts a number in the menu.
+- **Whoever changes one of these four functions next starts from `20261230200000`**: `staff_queue_items`,
+  `may_work_queue`, `admin_overview` and `get_queue_alarm`.
+- **The database goes before the console.** Until then the card shows a dash and says that the number could not be read.
+- The text of the alarm's email is in `alarms.tf` and changes only with an `infra-deploy`.
+## 2026-12-31: a call asks for the microphone before it rings anybody (Claude)
+
+- **`CallRoom` has a new step, `openMicrophone()`, and it comes before `call-token`.** The server rings the other person as
+  soon as it is asked, so whatever can keep the caller waiting belongs before that. `setMicrophoneEnabled` sends the
+  waiting microphone the first time; muting works as before.
+- **Whoever adds a step to `startCall` before the call exists gives the room back when it fails** (`_leave`). The room does
+  not know of a microphone that it has not sent yet, so `disconnect()` stops that one itself.
+- **Try it on a real phone before it goes out**: a fresh install, "Don't allow", then allowed in the phone's settings and
+  *Retry*; a call taken by the person who is being rung; sound in both directions. The tests use a stand-in for the room.
+- Meet's last sign-up page says "being checked" only while no photo is through.
+
+## 2027-01-01: on the website one form or card posts one errand (Claude)
+
+Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no ADR.
+
+- **`PostedErrand`** (`apps/web-customer/src/lib/postedErrand.ts`) is the errand behind the request form or behind one
+  conversation with Ask Suskii, until it is posted. Tried again it stays the same errand. Corrected, a new one is written,
+  the old one is cancelled with `replaced`, and the new one is posted. With a planned time the old one goes first, because
+  each of them would post itself. It is `RequestDraft` of the app, with the business it is for.
+- **It never cancels an errand a provider answered to.** The next card of a conversation may ask for something else.
+- **A correction goes out with the key of the try that got no answer.** The server writes one errand for one key, so
+  nothing is written only to be cancelled.
+- **A page creates an errand in no other way.** A unit test reads the pages for it.
+- **It belongs to the conversation, not to the card.** Every answer of Ask Suskii brings a new card, and an errand held
+  by the card would leave its draft behind.
+- **One tap at a time.** While one is on its way the map, the fields and the buttons rest (`inert`), so what is posted is
+  what the screen shows. The buttons of the form stand outside the form element, with `form="new-request"`.
+- **A new field of `CreateRequestInput` has to be named in `postedErrand.ts`** before it compiles: the class compares the
+  row it gets back with what it sent.
+- **An errand that is personal again is told to the server.** `setRequestBusinessDetails` sends its null: the function
+  has no default for the business.
+- **What counts as refused.** Every `ERR_` code but four, and an error of the database about a value (SQLSTATE 22 and 23):
+  for that, `ERR_UNKNOWN` now keeps in `details` the code it came with.
+- **The stand-in server of the browser tests** answers a second posting with `ERR_ILLEGAL_TRANSITION`, as the real one does.
+- **`check_screen_parity.py` follows a class in `src/lib`** once a page hands it a repository.
+- **Two browser tests play it** (`tests/web-smoke/smoke.spec.ts`): the answer lost on the form, one word changed and Enter;
+  the answer lost in Ask Suskii, a new card, the pin moved, and the next errand after going back.
+- The memory lives as long as the page.
+
+## 2027-01-01: the alarm for an SOS says that it also stands for a report about a child (Claude)
+
+- **One alert, two reasons.** *SOS or child-safety report waiting* (it was *SOS unacknowledged*) names both, with the page to open and the step to take for each, and comes again every hour until somebody has it.
+- The Terraform name `sos_unacknowledged` stays, so nothing is made anew. **It changes in an environment only with its next `infra-deploy`.**
+
+## 2027-01-01: two small things in the worker that checks Meet photos (Claude)
+
+- **How many parts a file may have.** `_shared/media/strip_metadata.ts` takes up to 1,024 parts in a JPEG or a WebP and 8,192 in a PNG; a file with more is `corrupt`, which the worker, the database and the apps know already. The numbers come from what encoders write into 8 MB and are explained beside them. The app's copy of the walk (`image_metadata.dart`) has no such limit and needs none: the picker writes every picture anew.
+- **The light of a large photo is not measured** (over 2 MB with its small copy, or of unknown size). It is checked like every other, and its blur is asked about when that is switched on. The app's own photos have a tenth of that size.
+

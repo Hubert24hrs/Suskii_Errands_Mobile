@@ -313,7 +313,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step), and only the one that was given at the time p_reviewed_at names.",
+      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A selfie cannot be approved when the member's main photo is not among the photos that were shown (admin_meet_decide_verification with p_photo_ids). A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step), and only the one that was given at the time p_reviewed_at names.",
       "client_action": "Reload the job or record; its state changed."
     },
     {
@@ -390,8 +390,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The offer was accepted, declined, withdrawn or superseded meanwhile.",
-      "client_action": "Reload offers, for example: another provider was just selected."
+      "description": "The offer was accepted, declined, withdrawn or superseded meanwhile. From `get_payment_quote` and `start_payment`: the provider whose offer was accepted may not take work at the moment, so the errand cannot be paid for.",
+      "client_action": "Reload offers, for example: another provider was just selected. On the payment page: offer to cancel the errand, which costs nothing, and to post a new one. While a payment attempt is open, `cancel_request` still answers `ERR_JOB_NOT_CANCELLABLE`; it works once the attempt has ended, which is a few minutes after its `expires_at` at the latest."
     },
     {
       "code": "ERR_PICK_ACTIVE",
@@ -821,6 +821,17 @@
       "retryable": true,
       "description": "Marking arrival from outside the pickup geofence without a reason code.",
       "client_action": "Send the current position, or ask for a reason and send it with the call."
+    },
+    {
+      "code": "ERR_PLACE_OUTSIDE_COUNTRY",
+      "status": "implemented",
+      "category": "marketplace",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "`publish_request` did not post the errand, because its pickup or its drop-off is not in the errand's country: it is further than `requests.place_max_km` from every stored city there (20261231110000, ADR-0074). DETAIL says which one, `pickup` or `destination`. A draft may hold any pin: `create_request` raises it only with `p_created_via` = `concierge`, for Ask Suskii's card, which posts the errand with the same tap, and then nothing is written. An errand that posts itself at its time keeps the code in `requests.schedule_failed_reason`.",
+      "client_action": "Say that errands are done in the account's country and that the place on the map is outside it, and open the map for the place that DETAIL names. After `publish_request` the draft stays and nothing changes its pin: write a new draft with a new key, and cancel the old one with the reason `replaced`, or a scheduled one is tried again at its time and its customer is told that it could not go out."
     },
     {
       "code": "ERR_PROOF_REQUIRED",
@@ -1669,7 +1680,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "`set_initial_country` was asked for a different country than the one the profile already has. The country is chosen once.",
+      "description": "`set_initial_country` or `set_first_country` was asked for a different country than the one the profile already has. The first country is set once; `change_my_country` changes it.",
       "client_action": "Do not offer the country step again; refresh the profile."
     },
     {
@@ -1856,7 +1867,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7. It resets at the caller's local midnight. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
+      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7; asking for a person to look at a photo or a photo status, both together (`p_ask_person`, meet.photos.ask_person_per_day). It resets at the caller's local midnight, asking for a person at midnight UTC. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
       "client_action": "Show the limit and when it resets."
     },
     {
@@ -1900,8 +1911,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No photo with that id belongs to the caller.",
-      "client_action": "Refresh meet_get_my_profile."
+      "description": "No photo with that id belongs to the caller. For staff (admin_meet_decide_verification with approve): a photo named in p_photo_ids is not this member's, or there is no photo left the selfie could be compared with.",
+      "client_action": "Refresh meet_get_my_profile. The console loads the selfies again."
     },
     {
       "code": "ERR_MEET_CONTACT_NOT_ALLOWED",

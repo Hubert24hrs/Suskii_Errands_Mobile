@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(139);
+SELECT plan(140);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1870000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -436,7 +436,15 @@ SELECT is((SELECT array_agg(r.status::text) FROM public.requests r JOIN errand e
 CREATE TEMP TABLE unpaid (provider integer PRIMARY KEY, id uuid);
 INSERT INTO unpaid VALUES (1, pg_temp.agreed_errand(1, 'one00002')), (6, pg_temp.agreed_errand(6, 'six00002'));
 SELECT is((SELECT array_agg(r.status::text) FROM public.requests r JOIN unpaid u ON u.id = r.id),
-  ARRAY['agreed', 'agreed'], 'and one that is agreed and not paid yet');
+  ARRAY['agreed', 'agreed'], 'one that is agreed and not paid yet');
+CREATE TEMP TABLE opened (provider integer PRIMARY KEY, id uuid);
+INSERT INTO opened VALUES (1, pg_temp.agreed_errand(1, 'one00003')), (6, pg_temp.agreed_errand(6, 'six00003'));
+SELECT pg_temp.call(5, format($$SELECT public.start_payment(%L, %L, 'card')::text$$,
+  'key-187-open-000' || o.provider, o.id)) FROM opened o;
+SELECT private.record_gateway_checkout(p.id, 'flutterwave', 'suskii-187-open-' || o.provider, NULL)
+FROM opened o JOIN public.payments p ON p.request_id = o.id;
+SELECT is((SELECT array_agg(r.status::text) FROM public.requests r JOIN opened o ON o.id = r.id),
+  ARRAY['payment_pending', 'payment_pending'], 'and one whose payment page is open');
 
 -- Everything a provider is asked for their standing at: going online, sending an offer, the live
 -- position and the list of errands.
@@ -517,53 +525,44 @@ END $fn$;
 SELECT is(pg_temp.finish_errand(1), 'confirmed', 'the errand person 1 had started is finished');
 SELECT is(pg_temp.finish_errand(6), 'confirmed', 'just as that of person 6 is');
 
--- The errand that was not paid yet. The customer pays now: what they are told, what the server
--- answers to the bank's message, and how the errand stands then, with what was paid back.
+-- The errand that was not paid yet: nobody can pay for it any more.
+SELECT is(ARRAY(
+  SELECT concat_ws(', ', pg_temp.call(5, format(
+      $$SELECT public.start_payment(%L, %L, 'card')::text$$, 'key-187-late-000' || u.provider, u.id)),
+    (SELECT r.status FROM public.requests r WHERE r.id = u.id),
+    (SELECT count(*) FROM public.payments p WHERE p.request_id = u.id))
+  FROM unpaid u ORDER BY u.provider),
+  ARRAY['ERR_OFFER_NOT_ACTIVE, agreed, 0', 'ERR_OFFER_NOT_ACTIVE, agreed, 0'],
+  'an errand that was agreed and not paid cannot be paid any more, for both');
+
+-- The one whose payment page was open: what the server answers to the bank's message, and how the
+-- errand stands then, with what was paid back.
 CREATE FUNCTION pg_temp.bank_says(p_provider integer) RETURNS text LANGUAGE plpgsql AS $fn$
 DECLARE
   v_payment public.payments%ROWTYPE;
   v_answer  text;
 BEGIN
-  SELECT p.* INTO v_payment FROM public.payments p JOIN unpaid u ON u.id = p.request_id
-  WHERE u.provider = p_provider;
-  BEGIN
-    v_answer := private.capture_payment('flutterwave', v_payment.gateway_reference,
-      v_payment.amount_minor, 'NGN', private.apply_bps(v_payment.amount_minor, 140),
-      'ch-187-late-' || p_provider);
-  EXCEPTION WHEN OTHERS THEN
-    v_answer := SQLERRM;
-  END;
-  RETURN v_answer || ', ' || (
-    SELECT concat_ws(' ', r.status, p.status, p.failed_reason_key, f.amount_minor)
-    FROM public.requests r
-    JOIN unpaid u ON u.id = r.id
-    LEFT JOIN public.payments p ON p.request_id = r.id
-    LEFT JOIN public.refunds f ON f.request_id = r.id
-    WHERE u.provider = p_provider);
+  SELECT p.* INTO v_payment FROM public.payments p JOIN opened o ON o.id = p.request_id
+  WHERE o.provider = p_provider;
+  v_answer := private.capture_payment('flutterwave', v_payment.gateway_reference,
+    v_payment.amount_minor, 'NGN', private.apply_bps(v_payment.amount_minor, 140),
+    'ch-187-open-' || p_provider);
+  RETURN v_answer || ': ' || (
+    SELECT concat_ws(', ', r.status, p.status, p.failed_reason_key,
+                     count(f.id) || ' refund', bool_and(f.amount_minor = p.amount_minor))
+    FROM opened o
+    JOIN public.requests r ON r.id = o.id
+    JOIN public.payments p ON p.request_id = o.id
+    LEFT JOIN public.refunds f ON f.payment_id = p.id
+    WHERE o.provider = p_provider
+    GROUP BY r.status, p.status, p.failed_reason_key);
 END $fn$;
-CREATE FUNCTION pg_temp.pay_late(p_provider integer) RETURNS text LANGUAGE plpgsql AS $fn$
-DECLARE
-  v_told text;
-BEGIN
-  v_told := pg_temp.call(5, format(
-    $$SELECT concat_ws(' ', p.status, p.amount_minor) FROM public.start_payment(%L, %L, 'card') p$$,
-    'key-187-pay-late-' || p_provider, (SELECT u.id FROM unpaid u WHERE u.provider = p_provider)));
-  PERFORM private.record_gateway_checkout(p.id, 'flutterwave', 'suskii-187-late-' || p_provider, NULL)
-  FROM public.payments p JOIN unpaid u ON u.id = p.request_id WHERE u.provider = p_provider;
-  RETURN v_told || ', ' || pg_temp.bank_says(p_provider);
-END $fn$;
-SELECT is(pg_temp.pay_late(1), pg_temp.pay_late(6),
-  'an errand that was agreed and not paid goes the same way for both');
-UPDATE public.payments p SET expires_at = now() - interval '1 minute'
-FROM unpaid u WHERE p.request_id = u.id AND p.status = 'pending';
-SELECT private.expire_payments();
-SELECT is(pg_temp.bank_says(1), pg_temp.bank_says(6), 'also when the bank''s message comes late');
-SELECT is((SELECT array_agg(r.status || ', ' || (f.amount_minor = p.amount_minor))
-           FROM unpaid u
-           JOIN public.requests r ON r.id = u.id
-           JOIN public.payments p ON p.request_id = u.id
-           JOIN public.refunds f ON f.payment_id = p.id), ARRAY['agreed, true', 'agreed, true'],
-  'and what the customer paid goes back to them whole');
+SELECT is(ARRAY[pg_temp.bank_says(1), pg_temp.bank_says(6)],
+  array_fill('refunded: agreed, failed, provider_unavailable, 1 refund, t'::text, ARRAY[2]),
+  'what a customer paid on a page that was open goes back to them whole, for both');
+SELECT is(ARRAY[pg_temp.bank_says(1), pg_temp.bank_says(6)],
+  array_fill('already_refunded: agreed, failed, provider_unavailable, 1 refund, t'::text, ARRAY[2]),
+  'and once, however often the bank says so');
 
 -- ---------------------------------------------------------------------------
 -- Afterwards.

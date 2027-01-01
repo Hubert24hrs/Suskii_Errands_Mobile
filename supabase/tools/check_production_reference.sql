@@ -163,6 +163,11 @@ BEGIN
       WHERE key = 'meet.retention' AND country_code IS NULL) IS DISTINCT FROM '30'::jsonb THEN
     RAISE EXCEPTION 'the wait before an under-18 refusal may be tried again is not 30 days';
   END IF;
+  -- A selfie nobody answers is closed and erased after 30 days (20261230230100).
+  IF (SELECT value -> 'verification_undecided_days' FROM public.remote_config
+      WHERE key = 'meet.retention' AND country_code IS NULL) IS DISTINCT FROM '30'::jsonb THEN
+    RAISE EXCEPTION 'the wait before an unanswered Meet selfie is closed is not 30 days';
+  END IF;
   -- The Meet guidelines and the CSAE standards page are published for Nigeria and Rwanda
   -- (20261202120100, M1-PR13) and the wave-1 countries (20261210130000); the Cowrie terms and the daily reward rules are M2's and must not
   -- appear before their pages do.
@@ -247,6 +252,22 @@ BEGIN
        IS DISTINCT FROM ARRAY['government_id', 'id_document_capture']::public.kyc_step_kind[] THEN
     RAISE EXCEPTION 'a provider is not asked for exactly the ID number and its photo: NG %, RW %',
       private.required_kyc_steps('NG', 'provider'), private.required_kyc_steps('RW', 'provider');
+  END IF;
+
+  -- An errand's places lie in its country (20261231110000, ADR-0074): the measured distances ship
+  -- with the migrations. A card is ticked first for nobody until the owner says so
+  -- (20261231110400).
+  IF (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+      WHERE key = 'requests.place_max_km')
+       IS DISTINCT FROM '{"all": 2500, "NG": 350, "RW": 100}'::jsonb THEN
+    RAISE EXCEPTION 'the distances for an errand''s places are not the measured ones: %',
+      (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+       WHERE key = 'requests.place_max_km');
+  END IF;
+  IF (SELECT jsonb_object_agg(coalesce(country_code, 'all'), value) FROM public.remote_config
+      WHERE key = 'payments.card_first_abroad')
+       IS DISTINCT FROM '{"all": false}'::jsonb THEN
+    RAISE EXCEPTION 'payments.card_first_abroad must ship false, for every country';
   END IF;
 
   -- Dev-only rows must not reach production.

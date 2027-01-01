@@ -3,16 +3,22 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
 import { landingPage } from '@/lib/access';
 import { dict } from '@/lib/i18n';
-import { PERMISSIONS, metricsRepository } from '@/lib/repositories';
-import { waitingCards } from '@/lib/waitingCounts';
+import { PERMISSIONS } from '@/lib/repositories';
+import { cardHint, waitingCards } from '@/lib/waitingCounts';
 import type { AdminRole, CountryMetrics } from '@/mocks/types';
 import { KpiCard } from '@/components/KpiCard';
 import { StateBlock } from '@/components/StateBlock';
 import { formatMoney } from '@/components/MoneyText';
-import { adminRoles, countryName, errorText, isSessionError, useAdminSession } from './_shared';
+import {
+  adminRoles,
+  countryName,
+  errorText,
+  isSessionError,
+  useAdminSession,
+  useOverview,
+} from './_shared';
 
 /** How often the overview is read again, so something new shows on a page left open. */
 const OVERVIEW_REFRESH_MS = 60_000;
@@ -33,18 +39,13 @@ function WaitingForStaff({
         {dict.dashboard.waiting.title}
       </h2>
       <div className="grid gap-lg sm:grid-cols-2 xl:grid-cols-3">
-        {cards.map(({ queue, count, href }) => {
+        {cards.map((waiting) => {
+          const { queue, count, href } = waiting;
           const card = (
             <KpiCard
               label={dict.dashboard.waiting[queue]}
               value={count === null ? '—' : count.toLocaleString('en-GB')}
-              hint={
-                count === null
-                  ? dict.dashboard.waiting.notReadHint
-                  : href
-                    ? undefined
-                    : dict.dashboard.waiting.exportsHint
-              }
+              hint={cardHint(waiting, dict.dashboard)}
               tone={count === 0 ? 'neutral' : 'warning'}
             />
           );
@@ -124,12 +125,7 @@ export function DashboardClient() {
   const roles = adminRoles(useAdminSession().data) ?? [];
   // Signing in leads here, and a role without the overview would only be refused.
   const start = landingPage(roles, PERMISSIONS);
-  const query = useQuery({
-    queryKey: ['metrics', 'overview'],
-    queryFn: () => metricsRepository.getOverview(),
-    refetchInterval: OVERVIEW_REFRESH_MS,
-    enabled: start === '/',
-  });
+  const query = useOverview(start === '/', OVERVIEW_REFRESH_MS);
 
   useEffect(() => {
     if (start !== '/') router.replace(start);

@@ -52,12 +52,22 @@ abstract class Payment with _$Payment {
 /// (`private.expire_payments`).
 const String paymentTtlExpiredKey = 'payment_ttl_expired';
 
+/// [Payment.failureReasonKey] of a payment whose money arrived when whoever was
+/// to do the errand may not work any more (`private.capture_payment`).
+const String providerUnavailableKey = 'provider_unavailable';
+
 extension PaymentCharge on Payment {
   /// The window closed before the money arrived. Not a refusal: a transfer
   /// may still be on its way.
   bool get ranOutOfTime =>
       status == PaymentStatus.failed &&
       failureReasonKey == paymentTtlExpiredKey;
+
+  /// The money arrived and the server sends it back whole, because the
+  /// provider may not work any more. Nothing was declined.
+  bool get goesBack =>
+      status == PaymentStatus.failed &&
+      failureReasonKey == providerUnavailableKey;
 
   /// The lines this payment was charged as, for showing beside a pending or
   /// failed attempt. Null when the snapshot is missing.

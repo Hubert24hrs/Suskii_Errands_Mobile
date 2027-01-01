@@ -192,6 +192,8 @@ const en = {
     scope: {
       allCountries: 'All countries',
     },
+    // Read out after a page's name, where the screen shows only the number.
+    waiting: '{n} waiting',
   },
   services: {
     title: 'Services',
@@ -336,6 +338,7 @@ const en = {
       title: 'Waiting for staff',
       reports: 'Reports about people and content',
       meetReports: 'Meet reports',
+      meetSelfies: 'Meet selfies to check',
       tickets: 'Support tickets',
       idChecks: 'ID and document checks',
       withdrawals: 'Withdrawals to approve',
@@ -343,6 +346,12 @@ const en = {
       exports: 'Copies of personal data to send',
       exportsHint: 'There is no page for this. Follow the weekly step in the runbooks.',
       notReadHint: 'This count could not be read. Something may be waiting, so look at the list itself.',
+    },
+    oldest: {
+      underHour: 'The oldest has waited less than an hour.',
+      oneHour: 'The oldest has waited 1 hour.',
+      hours: 'The oldest has waited {n} hours.',
+      days: 'The oldest has waited {n} days.',
     },
     countries: {
       all: 'All countries',

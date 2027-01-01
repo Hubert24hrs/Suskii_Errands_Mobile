@@ -291,6 +291,7 @@ String pushNoticeText(AppLocalizations l10n, Map<String, String> data) {
       return l10n.pushPayoutDelayed;
   }
   return switch (data['kind']) {
+    'request_matched' => l10n.pushNewErrand,
     'offer_received' => l10n.pushOfferReceived,
     'offer_countered' => l10n.pushOfferCountered,
     'offer_accepted' => l10n.pushOfferAccepted,

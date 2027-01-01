@@ -64,8 +64,13 @@ class MockBehavior {
   /// confirming.
   bool expireNextPayment = false;
 
+  /// When true, no agreed errand can be paid, and money that arrives from an
+  /// open payment goes back: the provider may not work any more.
+  bool providerMayNotWork = false;
+
   /// How the next simulated payment fails, or null when it goes through.
   String? takePaymentFailure() {
+    if (providerMayNotWork) return providerUnavailableKey;
     if (expireNextPayment) {
       expireNextPayment = false;
       return paymentTtlExpiredKey;
