@@ -63,6 +63,9 @@
 // change the way to pay on the checkout, with when not to pay again (ADR-0068). Trip sharing is on in
 // production since 2026-12-24 (OD-93), with links that last 4 hours. Fold these into the source too;
 // help_test.ts guards the list, the payment and the sharing, nothing guards the status names.
+// 2027-01-01: one email, about an ID that was approved or refused (ADR-0079). It goes out only once its
+// key is set, so two new facts and the two about notifications say that it may come, which is true before
+// that day and after it. Fold these into the source too; help_test.ts fails if the old wording returns.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -363,7 +366,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "Settings has switches for push notifications and for Offers & marketing, plus quiet hours. Today notifications reach you only as push notifications on Android phones: nothing is sent by SMS or email yet, and no marketing messages are sent.",
+      "Settings has switches for push notifications and for Offers & marketing, plus quiet hours. Notifications reach you as push notifications on Android phones. Only one may come by email: that your ID was approved or refused, when no push notification reached a phone. Nothing is sent by SMS, and no marketing messages are sent.",
     "w": "everyone",
     "l": false,
   },
@@ -697,7 +700,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s": "Not available yet: Notifications by SMS, email or WhatsApp, and push notifications on iPhone.",
+    "s": "Not available yet: Notifications by SMS or WhatsApp, and push notifications on iPhone.",
     "w": "everyone",
     "l": false,
   },
@@ -1487,6 +1490,14 @@ export const FACTS: Fact[] = [
     "t": "provider_start",
     "s":
       "Once every required step is done you submit for review; a Verification Officer checks your documents by hand (the face check's result comes from the automated check itself), and a rejected step comes back with a reason so you can fix it and send it again.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "When your ID has been approved or refused, a push notification on your Android phone tells you to look. If none reaches a phone, for example because you only use the website, Suskii may send you one short email instead. Your verification page, in the app and on the website, always shows the answer, and the reason if your ID was refused.",
     "w": "provider",
     "l": false,
   },
@@ -3697,6 +3708,14 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Pay only in the app. Never pay a provider in cash or into their own account, and report any provider who asks you to.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "safety",
+    "t": "safety",
+    "s":
+      "Suskii never asks for your password or your ID number by email. The only email about your ID that Suskii may send says that it was approved, or that you should send it again on the website or in the app. If you are not sure that an email is real and not a scam, leave its link alone: open Suskii yourself and look at your verification page.",
     "w": "everyone",
     "l": false,
   },
