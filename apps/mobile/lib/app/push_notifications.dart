@@ -462,6 +462,11 @@ class _PushTaps {
       await _ref.read(providerStandingProvider).refresh();
       if (!_ref.mounted || !_verified) return;
     }
+    if (data['title_key'] == kycRejectedTitleKey) {
+      // It comes as well when an approval is taken back, and Profile went on
+      // saying "Verified". What the notice says does not depend on it.
+      unawaited(_ref.read(providerStandingProvider).refresh());
+    }
     final link = data['deep_link'];
     final open = routeForPushLink(
       link,
@@ -516,11 +521,13 @@ class _PushTaps {
       VerificationStatus.verified;
 
   /// Already on screen: opening it again would only throw away what is typed
-  /// there.
+  /// there. What a page was opened with (`?firstRun=1`) makes it no other page.
   bool _isOpen(String route) {
     final router = _ref.read(routerProvider);
     final at = router.routerDelegate.currentConfiguration;
-    return at.isNotEmpty && !at.isError && '${router.state.uri}' == route;
+    return at.isNotEmpty &&
+        !at.isError &&
+        router.state.uri.path == Uri.parse(route).path;
   }
 
   void _sayFailed(Object error, UserMode side) {

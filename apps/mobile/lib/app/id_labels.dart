@@ -36,11 +36,17 @@ String idStageBody(AppLocalizations l10n, IdState id) => switch (id.stage) {
 
 /// Why staff refused it. Two halves refused for two reasons get both.
 String idRefusal(AppLocalizations l10n, IdState id) => <String>{
-  if (id.stage != IdStage.photoRefused)
-    kycRejectionReasonLabel(l10n, id.numberReasonKey),
-  if (id.stage != IdStage.numberRefused)
-    kycRejectionReasonLabel(l10n, id.photoReasonKey),
+  if (id.stage != IdStage.photoRefused) _idReason(l10n, id.numberReasonKey),
+  if (id.stage != IdStage.numberRefused) _idReason(l10n, id.photoReasonKey),
 }.join('\n');
+
+String _idReason(AppLocalizations l10n, String? key) => switch (key) {
+  'kycRejectDocUnreadable' ||
+  'kycRejectDocExpired' ||
+  'kycRejectMismatch' => kycRejectionReasonLabel(l10n, key),
+  // The word for any other speaks of a step, and nobody was shown one here.
+  _ => l10n.idNotApproved,
+};
 
 /// The button that goes on from this stage, or null while nothing is left to
 /// send.
@@ -156,6 +162,10 @@ class IdKindWords {
 /// The title of the notice that comes with every approval of a KYC step.
 const String kycApprovedTitleKey = 'notifKycApprovedTitle';
 
+/// And of the one that comes when a step is refused, or its approval is taken
+/// back.
+const String kycRejectedTitleKey = 'notifKycRejectedTitle';
+
 /// What to say about a notice the server names by its two keys, or null for
 /// one this version has no words for. Read inside the app only: an alert on a
 /// locked phone says nothing about an ID (ADR-0059).
@@ -167,7 +177,7 @@ const String kycApprovedTitleKey = 'notifKycApprovedTitle';
     title: l10n.notifKycApprovedTitle,
     body: l10n.notifKycApprovedBody,
   ),
-  'notifKycRejectedTitle' => (
+  kycRejectedTitleKey => (
     title: l10n.notifKycRejectedTitle,
     body: l10n.notifKycRejectedBody,
   ),

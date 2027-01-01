@@ -223,15 +223,53 @@ void main() {
       await app.dispose(tester);
     });
 
-    testWidgets('nothing is said on the page of the ID', (tester) async {
+    testWidgets('an approval taken back: said, and Profile does not go on '
+        'saying "Verified"', (tester) async {
       final app = await open(tester);
-      await go(tester, app, AppRoutes.providerKyc);
+      await go(tester, app, AppRoutes.customerProfile);
+      expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
+      await standing(tester, app, VerificationStatus.rejected);
       await answer(tester, app, good: false);
-      await answer(tester, app, good: true);
-      expect(find.text(rejected), findsNothing);
-      expect(find.text(approved), findsNothing);
+      expect(find.text(rejected), findsOneWidget);
+      expect(find.text(l10n.modeSwitchToProvider), findsNothing);
+      expect(find.text(l10n.modeProviderLocked), findsOneWidget);
       await app.dispose(tester);
     });
+
+    testWidgets('said at once, also where nobody can be asked', (tester) async {
+      final app = await open(tester);
+      app.behavior.latency = const Duration(minutes: 1);
+      app.container.read(_arrive)(const <String, String>{
+        'kind': 'system',
+        'title_key': 'notifKycRejectedTitle',
+        'deep_link': '/verify',
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(rejected), findsOneWidget);
+      app.behavior.latency = Duration.zero;
+      await tester.pump(const Duration(minutes: 1));
+      await settle(tester);
+      await app.dispose(tester);
+    });
+
+    for (final String page in <String>[
+      AppRoutes.providerKyc,
+      // The sign up path, where a form may be open over it.
+      '${AppRoutes.providerKyc}?firstRun=1',
+    ]) {
+      testWidgets('nothing is said on the page of the ID ($page)', (
+        tester,
+      ) async {
+        final app = await open(tester);
+        await go(tester, app, page);
+        await answer(tester, app, good: false);
+        await answer(tester, app, good: true);
+        expect(find.text(rejected), findsNothing);
+        expect(find.text(approved), findsNothing);
+        await app.dispose(tester);
+      });
+    }
   });
 
   test('the words come from the kind, and from the title for some', () {

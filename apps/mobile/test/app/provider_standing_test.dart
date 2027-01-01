@@ -124,20 +124,37 @@ void main() {
     await app.dispose(tester);
   });
 
-  for (final (String who, VerificationStatus status)
-      in <(String, VerificationStatus)>[
-        ('a verified provider', VerificationStatus.verified),
-        ('somebody who only orders', VerificationStatus.unverified),
-      ]) {
-    testWidgets('$who is not asked about', (tester) async {
-      final app = await onProfile(tester, status);
-      final before = bootstrap.calls;
-      await comeBack(tester);
-      await notice(tester, app);
-      expect(bootstrap.calls, before);
-      await app.dispose(tester);
-    });
-  }
+  testWidgets('somebody who only orders is not asked about', (tester) async {
+    final app = await onProfile(tester, VerificationStatus.unverified);
+    final before = bootstrap.calls;
+    await comeBack(tester);
+    await notice(tester, app);
+    expect(bootstrap.calls, before);
+    await app.dispose(tester);
+  });
+
+  // Staff can take an approval back, and Profile went on saying "Verified".
+  testWidgets('a verified provider is asked about when they come back, and '
+      'not each time', (tester) async {
+    final app = await onProfile(tester, VerificationStatus.verified);
+    expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
+    final before = bootstrap.calls;
+    await notice(tester, app);
+    expect(bootstrap.calls, before);
+    await comeBack(tester);
+    expect(bootstrap.calls, before + 1);
+    standing(app, VerificationStatus.rejected);
+    await comeBack(tester);
+    expect(bootstrap.calls, before + 1);
+    expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 5));
+    await comeBack(tester);
+    expect(find.text(l10n.modeProviderLocked), findsOneWidget);
+    expect(find.text(l10n.modeSwitchToProvider), findsNothing);
+    expect(app.container.read(sessionUserIdProvider), 'user-ada');
+    await app.dispose(tester);
+  });
 
   testWidgets('coming back with no network leaves the person where they were', (
     tester,
