@@ -1,6 +1,11 @@
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+/// What became of a tap: the errand, and whether it is posted. One that is
+/// saved as a draft again may have been posted by a tap whose answer got lost,
+/// or by its time, and the page says so.
+typedef SentErrand = ({String id, bool posted});
+
 /// The errand behind the request form, or behind one conversation with Ask
 /// Suskii, until it is posted.
 ///
@@ -29,35 +34,42 @@ class PostedErrand {
   /// writes one at most.
   List<CreateRequestInput> _unanswered = <CreateRequestInput>[];
   String _createKey = newIdempotencyKey();
-  Future<String>? _tap;
+  Future<SentErrand>? _tap;
 
   /// Whether exactly this is written and only has to be posted.
   bool has(CreateRequestInput input) => _find(input) != null;
 
-  /// Writes it as a draft, for [business] or as a personal one, and answers
-  /// its id.
-  Future<String> write(
+  /// Writes it as a draft, for [business] or as a personal one.
+  Future<SentErrand> write(
     CreateRequestInput input, [
     RequestBusinessDetails? business,
   ]) => _oneTap(() async {
     // Written by an earlier tap, it may have been cancelled on another page.
     final earlier = _find(input);
-    if (earlier != null && await _active(earlier.id) == null) _forget(earlier);
-    return (await _ready(input, business)).id;
+    if (earlier != null) {
+      final job = await _active(earlier.id);
+      if (job == null) {
+        _forget(earlier);
+      } else {
+        earlier.posted = _isPosted(job);
+      }
+    }
+    final errand = await _ready(input, business);
+    return (id: errand.id, posted: errand.posted);
   });
 
-  /// Posts it, for [business] or as a personal one, and answers its id.
-  Future<String> post(
+  /// Posts it, for [business] or as a personal one.
+  Future<SentErrand> post(
     CreateRequestInput input, [
     RequestBusinessDetails? business,
   ]) => _oneTap(() => _posted(input, business));
 
   /// Pressed again before its button is off, a tap is the one that is on its
   /// way.
-  Future<String> _oneTap(Future<String> Function() run) =>
+  Future<SentErrand> _oneTap(Future<SentErrand> Function() run) =>
       _tap ??= run().whenComplete(() => _tap = null);
 
-  Future<String> _posted(
+  Future<SentErrand> _posted(
     CreateRequestInput input,
     RequestBusinessDetails? business,
   ) async {
@@ -78,7 +90,7 @@ class PostedErrand {
       throw const AppError(ErrorCodes.invalidState);
     }
     _written = <_WrittenErrand>[];
-    return errand.id;
+    return (id: errand.id, posted: true);
   }
 
   /// The draft that says exactly this, for exactly this business, the only one
@@ -123,7 +135,7 @@ class PostedErrand {
       }
       // An earlier tap wrote it, and it was cancelled on another page since.
       if (_isGone(job)) continue;
-      final errand = _keep(job.id);
+      final errand = _keep(job);
       // For a pin, a note, a photo or the name of a custom service the server
       // does not say that the key belongs to another errand. It answers with
       // that one.
@@ -146,7 +158,7 @@ class PostedErrand {
     while (_unanswered.isNotEmpty) {
       final [latest, ...others] = _unanswered;
       try {
-        _keep((await _send(latest, others)).id);
+        _keep(await _send(latest, others));
       } on Object catch (error) {
         if (_mayBeWritten(error)) rethrow;
         // Refused, so it never was.
@@ -214,8 +226,8 @@ class PostedErrand {
   _WrittenErrand? _find(CreateRequestInput input) =>
       _written.where((errand) => errand.says == input).firstOrNull;
 
-  _WrittenErrand _keep(String id) {
-    final errand = _WrittenErrand(id);
+  _WrittenErrand _keep(JobRequest job) {
+    final errand = _WrittenErrand(job.id, posted: _isPosted(job));
     _written.add(errand);
     return errand;
   }
@@ -226,9 +238,12 @@ class PostedErrand {
 /// An errand the server has. Every step has its own key: tried again, it is
 /// done once.
 class _WrittenErrand {
-  _WrittenErrand(this.id);
+  _WrittenErrand(this.id, {required this.posted});
 
   final String id;
+
+  /// As the server last said it.
+  bool posted;
 
   /// What it was written from. Null once it is not to be posted from here any
   /// more.
@@ -285,6 +300,8 @@ bool _mayBeWritten(Object error) =>
       ErrorCodes.unknown => !RegExp('^2[23]').hasMatch('${error.details}'),
       _ => false,
     };
+
+bool _isPosted(JobRequest job) => job.status != JobStatus.draft;
 
 /// Nobody will do it any more. For up to an hour after it ran out its keys
 /// still answer with it.

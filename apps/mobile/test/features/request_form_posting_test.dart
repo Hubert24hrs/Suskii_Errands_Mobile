@@ -271,17 +271,28 @@ void main() {
   testWidgets('one button and then the other: still one errand', (
     tester,
   ) async {
-    for (final (first, next, status) in <(Finder, Finder, JobStatus)>[
-      (_save, _post, JobStatus.published),
-      (_post, _save, JobStatus.draft),
-    ]) {
+    for (final (first, lost, next, status)
+        in <(Finder, String, Finder, JobStatus)>[
+          (_save, 'create', _post, JobStatus.published),
+          (_post, 'create', _save, JobStatus.draft),
+          // It was posted, so it is no draft any more and must not be called
+          // one.
+          (_post, 'publish', _save, JobStatus.published),
+        ]) {
       final (app, line) = await openForm(tester);
-      app.behavior.answersLost = true;
+      line.loseAnswer = lost;
       await press(tester, first);
-      app.behavior.answersLost = false;
       await press(tester, next);
       expect(line.written, hasLength(1));
       expect(line.open, <Object>[(status, 'Two candles')]);
+      expect(
+        find.text(
+          status == JobStatus.draft
+              ? l10n.createDraftSavedToast
+              : l10n.createPublishedToast,
+        ),
+        findsOneWidget,
+      );
       expectPageOf(tester, app, line.written.single);
       await app.dispose(tester);
     }
@@ -315,10 +326,19 @@ void main() {
       (_save, _post),
     ]) {
       final (app, line) = await openForm(tester);
+      final router = app.container.read(routerProvider);
+      var opened = 0;
+      void count() {
+        if (router.state.pathParameters['id'] != null) opened++;
+      }
+
+      router.routerDelegate.addListener(count);
       // No frame in between, so the button is still on.
       await tester.tap(first);
       await tester.tap(second);
       await settle(tester);
+      router.routerDelegate.removeListener(count);
+      expect(opened, 1);
       expect(line.takeCalls(), <String>[
         'create',
         if (first == _post) 'publish',

@@ -195,7 +195,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     try {
       final id = input == null
           ? await _postWritten(written!)
-          : await _errand.post(input);
+          : (await _errand.post(input)).id;
       _postedIds[message.id] = id;
       if (mounted) {
         showSToast(context, l10n.conciergePosted);

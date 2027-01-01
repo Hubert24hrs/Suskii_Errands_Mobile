@@ -354,14 +354,26 @@ final _Screen _otherPhone = _errand(
 /// for one errand.
 final Map<String, Future<String> Function(PostedErrand, _Screen, String)>
 _pages = <String, Future<String> Function(PostedErrand, _Screen, String)>{
-  'the card': (errand, screen, _) => errand.post(screen.input),
+  'the card': (errand, screen, _) => _post(errand, screen.input),
   'the form': _press,
 };
 
 Future<String> _press(PostedErrand errand, _Screen screen, String button) =>
     button == 'write'
-    ? errand.write(screen.input, screen.business)
-    : errand.post(screen.input, screen.business);
+    ? _write(errand, screen.input, screen.business)
+    : _post(errand, screen.input, screen.business);
+
+Future<String> _write(
+  PostedErrand errand,
+  CreateRequestInput input, [
+  RequestBusinessDetails? business,
+]) async => (await errand.write(input, business)).id;
+
+Future<String> _post(
+  PostedErrand errand,
+  CreateRequestInput input, [
+  RequestBusinessDetails? business,
+]) async => (await errand.post(input, business)).id;
 
 CreateRequestInput _with(CreateRequestInput input, DateTime? scheduledAt) =>
     CreateRequestInput(
@@ -748,8 +760,8 @@ void main() {
 
     final server = _Server();
     final errand = PostedErrand(server);
-    final id = await errand.write(_shown.input);
-    expect(await errand.post(_shown.input), id);
+    final id = await _write(errand, _shown.input);
+    expect(await _post(errand, _shown.input), id);
     _onlyThat(server, _shown, id);
   });
 
@@ -791,7 +803,7 @@ void main() {
       await expectLater(_press(errand, next, 'post'), throwsA(anything));
       expect(server.live, <_Errand>[first]);
       server.limit = server.errands.length;
-      _onlyThat(server, _shown, await errand.post(_shown.input));
+      _onlyThat(server, _shown, await _post(errand, _shown.input));
       expect(first.status, JobStatus.published);
     }
   });
@@ -803,16 +815,51 @@ void main() {
         'create': 'lost',
       });
       server.limit = 1;
-      _onlyThat(server, next, await errand.post(next.input));
+      _onlyThat(server, next, await _post(errand, next.input));
     }
+  });
+
+  // The page says "Draft saved" or that it is posted.
+  test('saved as a draft, it says when it is posted already', () async {
+    Future<bool> saved(
+      String when,
+      Map<Object, String> wrong, [
+      String button = 'post',
+    ]) async {
+      final server = _Server()..wrong = Map<Object, String>.of(wrong);
+      final errand = PostedErrand(server);
+      final shown = _at(when, _shown);
+      await expectLater(_press(errand, shown, button), throwsA(anything));
+      if (when == 'soon') server.sweep();
+      return (await errand.write(shown.input)).posted;
+    }
+
+    const lost = <Object, String>{'publish': 'lost'};
+    expect(await saved('at once', lost), isFalse);
+    expect(
+      await saved('at once', <Object, String>{'publish': 'unheard'}),
+      isTrue,
+    );
+    expect(
+      await saved('at once', <Object, String>{'create': 'unheard'}, 'write'),
+      isFalse,
+    );
+    expect(
+      await saved('soon', <Object, String>{'create': 'unheard'}, 'write'),
+      isTrue,
+    );
+    expect(await saved('soon', lost), isTrue);
+    final server = _Server();
+    expect((await PostedErrand(server).write(_shown.input)).posted, isFalse);
+    expect((await PostedErrand(server).post(_shown.input)).posted, isTrue);
   });
 
   test('posted, it is over: the next errand in the conversation is another '
       'one', () async {
     final server = _Server();
     final errand = PostedErrand(server);
-    await errand.post(_shown.input);
-    await errand.post(_reworded.input);
+    await _post(errand, _shown.input);
+    await _post(errand, _reworded.input);
     expect(server.open.map((errand) => (errand.status, errand.input)), <Object>[
       (JobStatus.published, _shown.input),
       (JobStatus.published, _reworded.input),
@@ -868,10 +915,10 @@ void main() {
     final first = server.errands.single..status = JobStatus.offersReceived;
     server.wrong = <Object, String>{'publish': ErrorCodes.contentNotAllowed};
     await expectLater(
-      errand.post(_reworded.input),
+      _post(errand, _reworded.input),
       throwsA(_code(ErrorCodes.contentNotAllowed)),
     );
-    expect(await errand.post(_shown.input), first.id);
+    expect(await _post(errand, _shown.input), first.id);
     expect(server.open, <_Errand>[first]);
   });
 
@@ -888,7 +935,7 @@ void main() {
       server.afterRead = () {
         if (meanwhile != null) server.errands.first.status = meanwhile;
       };
-      await errand.post(_moved.input);
+      await _post(errand, _moved.input);
       expect(server.errands.map((e) => (e.status, e.reason)), <Object>[
         if (meanwhile == null)
           (JobStatus.cancelled, 'replaced')
@@ -943,9 +990,9 @@ void main() {
     final server = _Server();
     final errand = PostedErrand(server);
     final ids = await Future.wait(<Future<String>>[
-      errand.post(_shown.input),
-      errand.post(_moved.input),
-      errand.write(_reworded.input),
+      _post(errand, _shown.input),
+      _post(errand, _moved.input),
+      _write(errand, _reworded.input),
     ]);
     expect(ids, <String>['errand-1', 'errand-1', 'errand-1']);
     _onlyThat(server, _shown, 'errand-1');
@@ -963,10 +1010,10 @@ void main() {
         });
         server.errands.single.status = status;
         await expectLater(
-          errand.post(_shown.input),
+          _post(errand, _shown.input),
           throwsA(_code(ErrorCodes.invalidState)),
         );
-        _onlyThat(server, _shown, await errand.post(_shown.input));
+        _onlyThat(server, _shown, await _post(errand, _shown.input));
       }
     }
   });
@@ -978,7 +1025,7 @@ void main() {
         'publish': wrong,
       });
       server.errands.single.status = JobStatus.cancelled;
-      final id = await errand.write(_shown.input);
+      final id = await _write(errand, _shown.input);
       _onlyThat(server, _shown, id, button: 'write');
     }
   });
@@ -1008,7 +1055,7 @@ void main() {
       'publish': 'unheard',
     });
     final first = server.errands.single..status = JobStatus.closed;
-    expect(await errand.post(_shown.input), first.id);
+    expect(await _post(errand, _shown.input), first.id);
     expect(server.errands, hasLength(1));
   });
 
@@ -1024,7 +1071,7 @@ void main() {
       Map<Object, String> wrong,
     ) async {
       server.wrong = Map<Object, String>.of(wrong);
-      await expectLater(errand.post(input), throwsA(anything));
+      await expectLater(_post(errand, input), throwsA(anything));
       return (errand.has(shown), errand.has(moved));
     }
 
@@ -1053,7 +1100,7 @@ void main() {
     Future<void> failing(_Screen screen, String kind) async {
       server.wrong = <Object, String>{kind: 'lost'};
       await expectLater(
-        errand.post(screen.input, _business),
+        _post(errand, screen.input, _business),
         throwsA(_code(ErrorCodes.network)),
       );
     }
@@ -1068,7 +1115,7 @@ void main() {
         await failing(_reworded, kind);
       }
     }
-    await errand.post(_reworded.input, _business);
+    await _post(errand, _reworded.input, _business);
 
     expect(server.errands.map((errand) => errand.status), <JobStatus>[
       JobStatus.cancelled,
@@ -1183,10 +1230,10 @@ void main() {
           ? const GeoPoint(latitude: -1.9, longitude: 30.000000000000004)
           : somewhere();
       await expectLater(
-        errand.post(custom(somewhere(), destination)),
+        _post(errand, custom(somewhere(), destination)),
         throwsA(_code(ErrorCodes.network)),
       );
-      await errand.post(custom(somewhere(), destination));
+      await _post(errand, custom(somewhere(), destination));
       expect(gateway.sent, <String>[
         'create_request',
         'create_request',
@@ -1248,9 +1295,9 @@ void main() {
         ..comparesNothing = true
         ..wrong = <Object, String>{'create': 'unheard'};
       final posted = PostedErrand(server);
-      await expectLater(posted.post(errand()), throwsA(anything));
+      await expectLater(_post(posted, errand()), throwsA(anything));
       final shown = (input: input, business: null);
-      _onlyThat(server, shown, await posted.post(input), reason: field);
+      _onlyThat(server, shown, await _post(posted, input), reason: field);
     }
 
     // A new field of an errand belongs into this table, into `_shows` and into
@@ -1296,11 +1343,11 @@ void main() {
     });
     server.closed = true;
     await expectLater(
-      errand.post(_shown.input),
+      _post(errand, _shown.input),
       throwsA(_code(ErrorCodes.featureUnavailable)),
     );
     server.closed = false;
-    expect(await errand.post(_reworded.input), 'errand-2');
+    expect(await _post(errand, _reworded.input), 'errand-2');
   });
 
   // The widget tests post to the mock. Where it refuses in another way than
@@ -1317,7 +1364,7 @@ void main() {
     Future<void> answerLost(_Screen screen) async {
       behavior.answersLost = true;
       await expectLater(
-        errand.post(screen.input),
+        _post(errand, screen.input),
         throwsA(_code(ErrorCodes.network)),
       );
       behavior.answersLost = false;
@@ -1325,26 +1372,26 @@ void main() {
 
     await answerLost(_shown);
     await answerLost(_moved);
-    final corrected = await errand.post(_reworded.input);
+    final corrected = await _post(errand, _reworded.input);
 
     // Posted on its own page meanwhile, and then one that is cancelled there.
-    final posted = await errand.write(_shown.input);
+    final posted = await _write(errand, _shown.input);
     await requests.publishRequest(posted, idempotencyKey: 'its own page');
-    expect(await errand.post(_shown.input), posted);
+    expect(await _post(errand, _shown.input), posted);
 
-    final cancelled = await errand.write(_shown.input);
+    final cancelled = await _write(errand, _shown.input);
     await requests.cancelRequest(
       cancelled,
       'changedMind',
       idempotencyKey: 'its own page, 2',
     );
     await expectLater(
-      errand.post(_shown.input),
+      _post(errand, _shown.input),
       throwsA(_code(ErrorCodes.invalidState)),
     );
 
     // Posted, the answer lost, and cancelled then.
-    final unheard = await errand.write(_shown.input);
+    final unheard = await _write(errand, _shown.input);
     await answerLost(_shown);
     await requests.cancelRequest(
       unheard,
@@ -1352,11 +1399,11 @@ void main() {
       idempotencyKey: 'its own page, 3',
     );
     await expectLater(
-      errand.post(_shown.input),
+      _post(errand, _shown.input),
       throwsA(_code(ErrorCodes.invalidState)),
     );
 
-    final again = await errand.post(_shown.input);
+    final again = await _post(errand, _shown.input);
     expect(
       <(String, JobStatus)>{
         for (final job in await requests.getMyActiveJobs())

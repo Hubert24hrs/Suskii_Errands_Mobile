@@ -387,8 +387,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   /// One tap on a button: [send] writes or posts the errand as the form says
   /// it, and its page takes the place of the form.
   Future<void> _tap(
-    Future<String> Function(CreateRequestInput, RequestBusinessDetails?) send,
-    String done,
+    Future<SentErrand> Function(CreateRequestInput, RequestBusinessDetails?)
+    send,
   ) async {
     // Pressed twice in one moment, before the button is off.
     if (_busy) return;
@@ -396,13 +396,17 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     try {
       if (await _photosReady() && !_refusePastSchedule(_scheduledAt)) {
         setState(() => _sending = true);
-        final id = await send(_input(), _business);
+        final sent = await send(_input(), _business);
         if (!mounted) return;
-        showSToast(context, done);
+        final l10n = AppLocalizations.of(context);
+        showSToast(
+          context,
+          sent.posted ? l10n.createPublishedToast : l10n.createDraftSavedToast,
+        );
         // Replace, not push: the form's job is done, and Back should not land
         // on a filled-in copy of an errand that already exists. Until then its
         // buttons stay off: pressed again, they would make another.
-        context.pushReplacement(AppRoutes.customerRequestDetailPath(id));
+        context.pushReplacement(AppRoutes.customerRequestDetailPath(sent.id));
         return;
       }
     } on Object catch (error) {
@@ -533,17 +537,13 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
               SButton(
                 label: l10n.createPublish,
                 onPressed: _valid && !_busy
-                    ? () => unawaited(
-                        _tap(_errand.post, l10n.createPublishedToast),
-                      )
+                    ? () => unawaited(_tap(_errand.post))
                     : null,
                 loading: _busy,
               ),
               TextButton(
                 onPressed: _valid && !_busy
-                    ? () => unawaited(
-                        _tap(_errand.write, l10n.createDraftSavedToast),
-                      )
+                    ? () => unawaited(_tap(_errand.write))
                     : null,
                 child: Text(l10n.createSaveDraft),
               ),
