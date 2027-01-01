@@ -102,6 +102,9 @@ out, nothing led back to a new one.
    - The ID that follows one that has run out may have another number, and an approved number cannot be
      changed. So when a photo is refused as expired, the staff page takes back the approval of the
      number first and refuses the photo then. The person is asked for the whole ID.
+   - From `20261231210100` on, the approval of a number is not taken back while its provider is
+     suspended. Nobody takes on work during a suspension, so nothing is lost by waiting. The photo can
+     be taken back at any time.
 9. **The photo lies in private storage that gives nothing back** (`kyc-docs`): no app and no website can
    read it, not even for the person who sent it. Staff open it through a link that works for 60 seconds
    and is made only after the opening stands in the log. The page gets the picture and never the link,
@@ -143,6 +146,8 @@ out, nothing led back to a new one.
   other. Change them together.
 - The order of a deploy: the database, the functions, then the staff console and the website, then the app.
   The app sends people to Help & support for something staff can do only on the new page.
+- The copy of their data that somebody can ask for has, from `20261231210100` on, the kind and the country of
+  the ID, and the name and the birth date where they were given. The number is not in it.
 - Rwanda's old ID cards give way to a new ID with a new number in 2027. What that needs is R-39 in the risk
   register.
 
