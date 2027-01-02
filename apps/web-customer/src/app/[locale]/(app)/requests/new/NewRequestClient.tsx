@@ -86,7 +86,10 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const router = useRouter();
   const queryClient = useQueryClient();
   const visitor = useIsVisitor();
-  const signedIn = useSession().status === 'signed_in';
+  const { status } = useSession();
+  const signedIn = status === 'signed_in';
+  // The server tells somebody's home and the usual prices only to whoever is signed in.
+  const mayAsk = status !== 'unknown' && !visitor;
 
   // Ordering for a business (2026-12-10): the request is created as today,
   // then set_request_business_details names the business before publishing.
@@ -157,7 +160,11 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   // One that somebody typed before signing in is theirs, and gets no pin but
   // the one they set.
   const [keptPickup, setKeptPickup] = useState(false);
-  const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
+  const homeQuery = useQuery({
+    queryKey: ['homePlace'],
+    queryFn: () => placesRepository.getHomePlace(),
+    enabled: mayAsk,
+  });
   useEffect(() => {
     const home = homeQuery.data;
     if (!home || pickupPoint !== undefined || keptPickup) return;
@@ -318,7 +325,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const priceBandQuery = useQuery({
     queryKey: ['catalog', 'priceBand', categoryId],
     queryFn: () => catalogRepository.getPriceBand({ categoryId }),
-    enabled: categoryId !== '',
+    enabled: mayAsk && categoryId !== '',
   });
 
   // One for both buttons: what one of them wrote, the other goes on with.

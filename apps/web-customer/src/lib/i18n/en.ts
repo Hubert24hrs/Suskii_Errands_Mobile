@@ -248,6 +248,9 @@ const en = {
     ERR_INSUFFICIENT_BALANCE: 'Insufficient balance.',
     ERR_WITHDRAWAL_BELOW_MINIMUM: 'Amount is below the minimum withdrawal.',
     ERR_PAYOUT_ACCOUNT_NOT_FOUND: 'Add a payout account before withdrawing.',
+    ERR_PAYOUT_ACCOUNT_ON_HOLD:
+      'This account is new. To keep your money safe, it can receive money a little later. Try again later, or use an older account.',
+    ERR_REAUTH_REQUIRED: 'To keep your money safe, please sign out, sign in again and then try once more.',
     // Never that no money left: a transfer sent near the end can still arrive (C12).
     ERR_PAYMENT_FAILED: 'The payment did not go through. You can try again.',
     ERR_PAYMENT_TTL_EXPIRED:

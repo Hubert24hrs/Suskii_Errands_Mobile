@@ -98,6 +98,10 @@ refugees. A BVN or a voter's card that is on file from before is still decided l
 of one stands. Somebody who reads that they have sent their ID several times today can send it again after
 midnight UTC.
 
+**What the person hears** is an alert on their phone, or, when none reached a phone, one short email with
+no name, number or reason in it (ADR-0079). No such email goes out before the project has the key for it:
+the owner runs `python supabase/tools/set_resend_key.py`. `mail.id_decisions` switches the emails off.
+
 ### "This number is also on file for another account, under another country"
 
 Two countries can give out the same number, so the warning alone proves nothing. Look at the country on the
