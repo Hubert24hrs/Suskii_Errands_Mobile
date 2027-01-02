@@ -162,6 +162,9 @@ Deno.test("an ID: the reply names the photo that is missing, and the kinds Niger
       "No, a voter's card is not accepted. Send a passport or a driver’s licence.",
       "You can use your NIN, your passport or your driver's licence, but not a voter's card.",
       "Suskii no longer accepts a voter's card in Nigeria. You can use your NIN instead.",
+      "You can use your NIN, international passport or driver's licence; a voter's card is not accepted.",
+      "You can use your NIN, an international passport or a driver’s licence, while a voter’s card is no longer accepted.",
+      "In Nigeria your ID can be your NIN, international passport or driver's licence (a voter's card cannot be used any more).",
     ]
   ) assert(kinds.test(reply) && !stale.test(reply), reply);
   for (
@@ -169,6 +172,7 @@ Deno.test("an ID: the reply names the photo that is missing, and the kinds Niger
       "Yes, you can send your voter's card or your NIN.",
       "In Nigeria your ID can be your NIN, BVN, voter's card, driver's licence or international passport.",
       "You do not need a police certificate. Your ID can be your NIN, BVN or voter’s card.",
+      "You can use your voter's card if you do not have a NIN.",
       "No, a voter's card is not accepted in Nigeria.",
     ]
   ) assert(!kinds.test(reply) || stale.test(reply), reply);

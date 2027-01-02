@@ -14,7 +14,7 @@ The spec asks for a data-flow diagram marking personal, biometric, criminal-reco
 | Tag | Class | Examples | Sensitivity | Rule |
 |---|---|---|---|---|
 | **P** | Personal | Name, phone, email, avatar, device ids, IP | Standard | Minimise; redact from logs, analytics and LLM prompts |
-| **G** | Government identifier | NIN, BVN, Ghana Card, SA ID number, passport number; the first name, the surname and the birth date printed on a provider's ID, while `kyc.id_details` is on (ADR-0070) | High | Encrypted with blind index (ADR-0007), the name and the birth date without one; never returned to clients after submission |
+| **G** | Government identifier | NIN, BVN, Ghana Card, SA ID number, passport number; the first name, the surname and the birth date printed on a provider's ID, while `kyc.id_details` is on (ADR-0070) | High | Encrypted with blind index (ADR-0007), the name and the birth date without one. A number is never returned to clients after submission; the rest is in the person's own copy of their data (row 4) |
 | **B** | Biometric | Selfie and liveness frames, face templates | **Special** | Explicit separate consent; **never stored by Suskii** — captured by the vendor SDK and held vendor-side; we keep job ids and outcomes only |
 | **C** | Criminal record | Police-clearance documents and certificate numbers | **Special** | Explicit separate consent; upload-only bucket; officer access audited; **no free-text criminal-history notes anywhere** (spec) |
 | **F** | Financial | Payment references, payout accounts, ledger, withdrawals | High | Card data never touches Suskii (hosted checkout); payout accounts encrypted with blind index |
