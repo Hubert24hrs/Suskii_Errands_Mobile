@@ -37,6 +37,10 @@ abstract final class ErrorCodes {
   static const String selfDealingBlocked = 'ERR_SELF_DEALING_BLOCKED';
   static const String jobNotCancellable = 'ERR_JOB_NOT_CANCELLABLE';
 
+  /// An errand is done in the country of the account. Its pickup or its
+  /// drop-off is not there, so it was not posted.
+  static const String placeOutsideCountry = 'ERR_PLACE_OUTSIDE_COUNTRY';
+
   /// Wire value is `ERR_ILLEGAL_TRANSITION`: the server raises that for every
   /// "not in a state where this is allowed" case, and two names for one rule is drift.
   static const String invalidState = 'ERR_ILLEGAL_TRANSITION';

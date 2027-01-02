@@ -258,6 +258,61 @@ void main() {
     await app.dispose(tester);
   });
 
+  // What is picked there is not on the form yet. The tap goes on once it is.
+  testWidgets('posting waits for what is open over the form as well', (
+    tester,
+  ) async {
+    final (app, uploads) = await openForm(tester);
+    await reveal(tester, add);
+    await pick(tester);
+    await publish(tester);
+    await tapOn(
+      tester,
+      find.byKey(const ValueKey<String>('create.when.schedule')),
+    );
+    final words = MaterialLocalizations.of(
+      tester.element(find.byType(DatePickerDialog)),
+    );
+    uploads.arrive(0);
+    await beat(tester);
+    // The day, and then the hour.
+    for (final picker in <Type>[DatePickerDialog, TimePickerDialog]) {
+      expect(find.byType(picker), findsOneWidget);
+      expect(posted(app), isEmpty);
+      if (picker == DatePickerDialog) {
+        await tester.tap(find.byTooltip(words.nextMonthTooltip));
+        await beat(tester);
+        await tester.tap(find.text('15'));
+        await beat(tester);
+      }
+      await tester.tap(find.text(words.okButtonLabel));
+      await beat(tester);
+    }
+    await settle(tester);
+    expect(posted(app).single.scheduledAt?.day, 15);
+    expect(posted(app).single.mediaPaths, <String>['user-ada/photo0.jpg']);
+    await app.dispose(tester);
+  });
+
+  testWidgets('a photo looked at while it is on its way is no reason not to '
+      'post', (tester) async {
+    final (app, uploads) = await openForm(tester);
+    await reveal(tester, add);
+    await pick(tester);
+    await publish(tester);
+    await tester.tap(photo(1));
+    await beat(tester);
+    final viewer = find.byType(InteractiveViewer);
+    expect(viewer, findsOneWidget);
+    uploads.arrive(0);
+    await beat(tester);
+    Navigator.of(tester.element(viewer)).pop();
+    await settle(tester);
+    expect(posted(app).single.status, JobStatus.published);
+    expect(posted(app).single.mediaPaths, <String>['user-ada/photo0.jpg']);
+    await app.dispose(tester);
+  });
+
   testWidgets('a photo that takes too long can be taken off while posting', (
     tester,
   ) async {

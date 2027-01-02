@@ -51,9 +51,9 @@ class SupabaseGateway {
   /// Calls an RPC with named arguments, omitting null-valued ones.
   ///
   /// [keepNulls] sends them instead, for functions whose arguments have no
-  /// default and take NULL to mean "leave this alone" (`meet_save_profile`):
-  /// omitting a required argument makes PostgREST look for a function with
-  /// fewer parameters, and find none.
+  /// default and take NULL to mean "leave this alone" (`meet_save_profile`) or
+  /// "none" (`set_request_business_details`): omitting a required argument
+  /// makes PostgREST look for a function with fewer parameters, and find none.
   Future<dynamic> rpc(
     String function, [
     Map<String, Object?> args = const <String, Object?>{},

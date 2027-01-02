@@ -13,7 +13,9 @@ import 'package:suskii_core/suskii_core.dart';
 /// P0001, is in [PostgrestException.code]). The wire code is therefore
 /// recovered from the message text. [AppError.details] carries PostgREST's
 /// `details`, which some codes use for a machine-readable payload (e.g.
-/// ERR_CONTENT_NOT_ALLOWED's rule key, ERR_PROOF_REQUIRED's missing list).
+/// ERR_CONTENT_NOT_ALLOWED's rule key, ERR_PROOF_REQUIRED's missing list). On
+/// ERR_UNKNOWN from PostgREST it is the code the failure came with, such as
+/// the database's own (SQLSTATE).
 AppError mapSupabaseError(Object error) {
   if (error is AppError) return error;
   if (error is PostgrestException) return _mapPostgrest(error);
@@ -45,7 +47,7 @@ AppError _mapPostgrest(PostgrestException e) {
     // in front of PostgREST answering for it (postgrest-dart puts the HTTP
     // status in `code` when the body is not JSON). Same as no answer at all.
     '57014' || '502' || '503' || '504' => const AppError(ErrorCodes.network),
-    _ => const AppError(ErrorCodes.unknown),
+    _ => AppError(ErrorCodes.unknown, details: e.code),
   };
 }
 

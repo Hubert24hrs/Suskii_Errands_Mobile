@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart' show Clock, withClock;
 import 'package:suskii_core/suskii_core.dart';
 import 'package:test/test.dart';
 
@@ -68,6 +69,92 @@ void main() {
       expect(second.difference(first).inMilliseconds, greaterThanOrEqualTo(10));
       // And it still tracks the synced server time, not raw device time.
       expect(second.difference(DateTime.now()).inSeconds, closeTo(90, 2));
+    });
+
+    group('set again from a later answer', () {
+      // The device runs five minutes behind the server.
+      const ahead = Duration(minutes: 5);
+      final start = DateTime(2027, 1, 2, 10);
+      late DateTime device;
+      late ServerClock server;
+
+      /// Two hours after the start, in which a Stopwatch did not move, the
+      /// device asks. The answer is written [out] later, and [back] after that
+      /// it is here. [moved] is what somebody did to the device's clock.
+      void asksAfterASleep({
+        Duration late = Duration.zero,
+        Duration out = Duration.zero,
+        Duration back = Duration.zero,
+        Duration moved = Duration.zero,
+      }) {
+        device = start;
+        withClock(Clock(() => device), () {
+          server = ServerClock()..sync(start.add(ahead).subtract(late).toUtc());
+          device = device.add(const Duration(hours: 2)).add(moved);
+          expect(
+            server.now().difference(start.add(ahead).subtract(late)),
+            lessThan(const Duration(seconds: 2)),
+          );
+          final asked = device;
+          device = device.add(out);
+          final written = device.subtract(moved).add(ahead).toUtc();
+          device = device.add(back);
+          server.resync(written, asked: asked);
+        });
+      }
+
+      /// By how many seconds it is behind the server now.
+      double behind({Duration moved = Duration.zero}) =>
+          device
+              .subtract(moved)
+              .add(ahead)
+              .difference(server.now())
+              .inMilliseconds /
+          1000;
+
+      test('it shows the time of the server, and its offset stays', () {
+        for (final (out, back) in <(Duration, Duration)>[
+          (Duration.zero, Duration.zero),
+          (const Duration(seconds: 1), const Duration(seconds: 12)),
+          (const Duration(seconds: 12), Duration.zero),
+        ]) {
+          asksAfterASleep(out: out, back: back);
+          expect(server.offset, ahead, reason: '$out, $back');
+          expect(behind(), closeTo(0, 0.5), reason: '$out, $back');
+          expect(server.now().isUtc, isTrue);
+          expect(server.syncedAt, device);
+        }
+      });
+
+      test('a device clock that was set meanwhile is measured again', () {
+        for (final moved in const <Duration>[
+          Duration(hours: 1),
+          Duration(hours: -1),
+          Duration(seconds: 20),
+          Duration(seconds: -20),
+        ]) {
+          const back = Duration(seconds: 2);
+          asksAfterASleep(moved: moved, back: back);
+          // As exact as the start, which does not know the way back either.
+          expect(server.offset, ahead - moved - back, reason: '$moved');
+          expect(behind(moved: moved), closeTo(2, 0.5), reason: '$moved');
+        }
+      });
+
+      test('an answer that is earlier here than the first one is more '
+          'exact', () {
+        asksAfterASleep(
+          late: const Duration(seconds: 9),
+          back: const Duration(seconds: 1),
+        );
+        expect(behind(), closeTo(1, 0.5));
+      });
+
+      test('never set before, it is set by it', () {
+        final clock = ServerClock()
+          ..resync(DateTime.utc(2027), asked: DateTime.now());
+        expect(clock.now().difference(DateTime.utc(2027)).inSeconds, 0);
+      });
     });
   });
 

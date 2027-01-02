@@ -56,6 +56,17 @@ abstract class _MockRepo {
     Future<T> Function() run, {
     String argsHash = '',
   }) async {
+    final answer = await _once(operation, key, run, argsHash);
+    if (behavior.answersLost) throw const AppError(ErrorCodes.network);
+    return answer;
+  }
+
+  Future<T> _once<T extends Object>(
+    String operation,
+    String key,
+    Future<T> Function() run,
+    String argsHash,
+  ) async {
     final storageKey = '${behavior.currentUserId}:$key';
     final cached = db.idempotentResults[storageKey];
     if (cached != null) {
@@ -544,10 +555,19 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
     required String idempotencyKey,
   }) async {
     await gate();
-    return idempotent(
+    // Asked again under its key nothing is done, but the errand is read back
+    // as it is now.
+    final written = await idempotent(
       'createRequest',
       idempotencyKey,
       () async {
+        // As the server: a time that has passed, or is over 92 days ahead, is
+        // refused.
+        final ahead = input.scheduledAt?.difference(serverNow());
+        if (ahead != null &&
+            (ahead <= Duration.zero || ahead > const Duration(days: 92))) {
+          throw const AppError(ErrorCodes.invalidArgument);
+        }
         final user = currentUser;
         // Drafts are free: unverified customers may create them (and use the
         // concierge). Verification gates publishRequest, not create.
@@ -571,7 +591,7 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
         );
         db.requests[id] = request;
         db.jobEvents.add(request);
-        return request;
+        return id;
       },
       argsHash:
           '${input.categoryId}|${input.isCustomCategory}'
@@ -586,6 +606,7 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
           '|${input.declaredValue?.minorUnits} '
           '${input.declaredValue?.currencyCode}',
     );
+    return db.requests[written]!;
   }
 
   @override
@@ -594,15 +615,18 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
     required String idempotencyKey,
   }) async {
     await gate();
-    return idempotent('publishRequest:$jobId', idempotencyKey, () async {
+    await idempotent('publishRequest:$jobId', idempotencyKey, () async {
       final user = currentUser;
+      final request = db.requests[jobId];
+      if (request == null || request.customerId != user.id) {
+        throw const AppError(ErrorCodes.requestNotFound);
+      }
+      if (request.status != JobStatus.draft) {
+        throw const AppError(ErrorCodes.invalidState);
+      }
       if (behavior.customerVerificationRequired &&
           user.customerVerification != VerificationStatus.verified) {
         throw const AppError(ErrorCodes.verificationRequired);
-      }
-      final request = db.requests[jobId];
-      if (request == null || request.status != JobStatus.draft) {
-        throw const AppError(ErrorCodes.permissionDenied);
       }
       final updated = request.copyWith(
         status: JobStatus.published,
@@ -610,8 +634,9 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
       );
       db.requests[jobId] = updated;
       db.jobEvents.add(updated);
-      return updated;
+      return jobId;
     });
+    return db.requests[jobId]!;
   }
 
   @override
@@ -684,16 +709,21 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
     required String idempotencyKey,
   }) async {
     await gate();
-    return idempotent('cancelRequest:$jobId', idempotencyKey, () async {
+    await idempotent('cancelRequest:$jobId', idempotencyKey, () async {
       final request = db.requests[jobId];
-      if (request == null) throw const AppError(ErrorCodes.unknown);
-      // As `cancel_request`: not while a payment is open.
-      const cancellable = <JobStatus>{
+      if (request == null || request.customerId != currentUser.id) {
+        throw const AppError(ErrorCodes.requestNotFound);
+      }
+      // As `cancel_request`: not while a payment is open, and one that is only
+      // replaced not once a provider has answered to it.
+      final cancellable = <JobStatus>{
         JobStatus.draft,
         JobStatus.published,
-        JobStatus.offersReceived,
-        JobStatus.negotiating,
-        JobStatus.agreed,
+        if (reasonKey != 'replaced') ...<JobStatus>[
+          JobStatus.offersReceived,
+          JobStatus.negotiating,
+          JobStatus.agreed,
+        ],
       };
       if (!cancellable.contains(request.status)) {
         throw const AppError(ErrorCodes.jobNotCancellable);
@@ -701,8 +731,9 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
       final updated = request.copyWith(status: JobStatus.cancelled);
       db.requests[jobId] = updated;
       db.jobEvents.add(updated);
-      return updated;
+      return jobId;
     }, argsHash: reasonKey);
+    return db.requests[jobId]!;
   }
 }
 

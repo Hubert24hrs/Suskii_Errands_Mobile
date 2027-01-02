@@ -8383,6 +8383,23 @@ ADR-0071 (written with the papers), branch `feat/meet-tag-along`, migrations `20
 - For the apps: four new codes (`ERR_MEET_TAG_ALONG_NOT_FOUND`, `_CLOSED`, `_LIMIT`, `_TIME_INVALID`), a new notice kind `meet_request` and four notices that need words. `apps/mobile/test/app/meet_l10n_test.dart` asks for the words of the codes.
 - Not yet: the domain and data packages, the app, the console and the papers. The switch goes on after them, and after the tick that follows the main photo is on the server.
 
+## 2027-01-02: in the app, too, one form or one conversation posts one errand (Claude)
+
+Branch `fix/app-posts-one-errand`: the app and its packages, three new texts, and one rule on the server (`20261231211000`, pgTAP 200).
+
+- **`PostedErrand`** (`apps/mobile/lib/features/customer/posted_errand.dart`) takes the place of `RequestDraft`. It is the website's class of that name (`apps/web-customer/src/lib/postedErrand.ts`), rule by rule: a rule that changes in one changes in the other. Tried again it stays the same errand; corrected, a new one is written, the old one is cancelled with `replaced`, and the new one is posted. With a planned time the old one goes first.
+- **It never cancels an errand a provider answered to, and the server holds it to that.** With the reason `replaced`, `cancel_request` answers `ERR_JOB_NOT_CANCELLABLE` for an errand that is neither a draft nor only posted. It decides while it holds the errand's row, as `create_offer` does, so no offer can come in between. Every other cancel works as before, and the released apps and the website take this answer for "leave it".
+- **An errand that was opened from the conversation and is live stays.** Every way from there to an errand's page goes through `_openErrand`, which tells `PostedErrand.opened`. The website needs no such rule: there the errand's page ends the conversation.
+- **It belongs to the form's page and to the page of the conversation, never to a card.** Every answer of Ask Suskii brings a new card.
+- **Nothing else in the app writes an errand.** A test reads all sources for `createRequest` and `setRequestBusinessDetails`.
+- **`write` and `post` say whether the errand is posted**, so that "Draft saved" is never said of one that is live.
+- **While a tap is on its way, what it sends rests**: `RestWhile` (`apps/mobile/lib/features/shared/rest_while.dart`) keeps touch, keyboard and screen reader away, as `inert` does on the website. The tap waits for photos on their way and for what is open over the form (the calendar, the services, a photo).
+- **Times go by the server's clock, and that clock is set again when the app comes back to the front** (`server_clock_scope.dart`, at most once a minute): what it counts with stands still while a phone sleeps. An offset that agrees with the answer stays, so no countdown jumps.
+- **Every refusal has words.** `error_words_test.dart` reads the codes from `contracts/v1/error-codes/codes.json`: one that is new needs a text in `error_l10n.dart` or a line in the test's list of exceptions, with the reason.
+- **`ERR_UNKNOWN` keeps in `details` the code it came with** (SQLSTATE 22 and 23: the database cannot take a value).
+- **The mock refuses an errand's steps as the server does**, and `MockBehavior.answersLost` loses its answers.
+- **A new field of `CreateRequestInput`** has to be named in `_shows` of `posted_errand.dart`, in the comparison of the class itself and in the table of `posted_errand_test.dart`; that test fails until it is.
+- The memory lives as long as the page.
 ## 2027-01-02: the provider's ID in one form: app, customer website, staff page, papers (Claude)
 
 ADR-0070, branch `feat/id-one-form`. The server's half is `20261230210000` to `20261230210600` and, for suspended providers, `20261231210100`.

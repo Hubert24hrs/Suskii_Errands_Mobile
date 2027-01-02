@@ -175,6 +175,24 @@ Future<void> settle(
   }
 }
 
+/// The app goes to the background, the phone sleeps for [length], and the app
+/// comes back to the front. The phone's clock goes on meanwhile. A Stopwatch,
+/// with which the app counts the server's time, stands still, here as there.
+Future<void> sleep(WidgetTester tester, Duration length) async {
+  const <AppLifecycleState>[
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+  ].forEach(tester.binding.handleAppLifecycleStateChanged);
+  await tester.pump(length);
+  const <AppLifecycleState>[
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ].forEach(tester.binding.handleAppLifecycleStateChanged);
+  await settle(tester);
+}
+
 /// Signs in through the real auth screen, as a person would: email and
 /// password (the app has no sign in with a phone number).
 Future<void> signInThroughUi(WidgetTester tester) async {

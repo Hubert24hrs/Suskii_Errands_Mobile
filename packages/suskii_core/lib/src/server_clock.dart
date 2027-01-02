@@ -18,10 +18,30 @@ class ServerClock {
   Duration? get offset =>
       isSynced ? _serverAtSync!.difference(_deviceAtSync!) : null;
 
+  /// The device's time at the last [sync] or [resync].
+  DateTime? get syncedAt => _deviceAtSync;
+
   /// Capture the offset from a bootstrap `serverTime` (UTC).
-  void sync(DateTime serverTime) {
-    _serverAtSync = serverTime;
-    _deviceAtSync = clock.now();
+  void sync(DateTime serverTime) => _set(serverTime, clock.now());
+
+  /// Sets the clock again from a later answer, which the device asked for at
+  /// [asked]: [now] stands still while a phone sleeps.
+  ///
+  /// The server wrote its time somewhere between [asked] and now. An [offset]
+  /// that agrees with this stays, so a slow answer moves no countdown.
+  void resync(DateTime serverTime, {required DateTime asked}) {
+    final device = clock.now();
+    final before = offset;
+    final agrees =
+        before != null &&
+        !serverTime.isBefore(asked.add(before)) &&
+        !serverTime.isAfter(device.add(before));
+    _set(agrees ? device.add(before).toUtc() : serverTime, device);
+  }
+
+  void _set(DateTime server, DateTime device) {
+    _serverAtSync = server;
+    _deviceAtSync = device;
     _sinceSync
       ..stop()
       ..reset()
