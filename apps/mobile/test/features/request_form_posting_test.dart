@@ -56,6 +56,7 @@ void main() {
     WidgetTester tester, {
     String description = 'Two candles',
     DateTime? scheduledAt,
+    HomePlace home = _home,
   }) async {
     final app = await TestApp.pump(
       tester,
@@ -63,7 +64,7 @@ void main() {
       overrides: <Override>[
         errandLineOverride,
         deviceLocationProvider.overrideWithValue(const _Phone()),
-        homePlaceProvider.overrideWith((ref) async => _home),
+        homePlaceProvider.overrideWith((ref) async => home),
       ],
     );
     await signInThroughUi(tester);
@@ -160,6 +161,30 @@ void main() {
     await enterInto(tester, l10n.createDescriptionLabel, 'Two candles');
     await press(tester, _post);
     expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+    expectPageOf(tester, app, line.written.last);
+    await app.dispose(tester);
+  });
+
+  testWidgets('refused for a place in another country, it says so, and with '
+      'the pin moved the errand is posted once', (tester) async {
+    final (app, line) = await openForm(
+      tester,
+      home: const HomePlace(
+        id: 'abroad',
+        label: 'Dubai Marina',
+        point: GeoPoint(latitude: 25.08, longitude: 55.14),
+      ),
+    );
+    await press(tester, _post);
+    expect(find.text(l10n.errPlaceOutsideCountry), findsWidgets);
+    expect(find.byType(CreateRequestPage), findsOneWidget);
+    expect(line.open.single.$1, JobStatus.draft);
+
+    await tapOn(tester, _key('map.useMyLocation'));
+    await settle(tester);
+    await press(tester, _post);
+    expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+    expect(line.written.last.pickup.point, _Phone.point);
     expectPageOf(tester, app, line.written.last);
     await app.dispose(tester);
   });
