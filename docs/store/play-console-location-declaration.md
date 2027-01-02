@@ -7,7 +7,7 @@
 | For | `com.suskiierrands.app`, every release from 1.5.0 (version code 35) |
 | Deadline | **27 January 2027**, the effective date in Google's policy preview and deadlines table `[V]`. The owner saw 28 January in a notice, probably a time-zone difference: submit before the 27th |
 | Related | [play-data-safety.md](play-data-safety.md); [play-console-meet-declarations.md](play-console-meet-declarations.md); `AndroidManifest.xml`; `lib/app/device_location.dart`; OD-27 |
-| Status | **Draft answers, form not yet open.** On 2026-12-18 the organisation account's Play Console had no declaration to fill in for this app: App content showed nothing needing attention, and Policy status showed no issues at app or account level. Fill it in when it appears under App content. The account holder is responsible for what Play Console says (RB-15). The console's question wording has not been seen yet: answer each question by the facts below, not by matching words |
+| Status | **Draft answers, form not yet open.** On 2026-12-18 the organisation account's Play Console had no declaration to fill in for this app: App content showed nothing needing attention, and Policy status showed no issues at app or account level. Fill it in when it appears under App content. The account holder is responsible for what Play Console says (RB-15). The console's question wording has not been seen yet: answer each question by the facts below, not by matching words. On 2 January 2027 there was still nothing to fill in under App content. Google's preview names apps that target Android 17 (API 37), and Suskii targets API 36, so the form may only appear when the target is raised. Look again when build 41 is uploaded, and once more before 27 January |
 
 ## What Google now asks
 

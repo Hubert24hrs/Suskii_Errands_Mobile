@@ -1,0 +1,7 @@
+What's new
+- A new logo and fresh blue colours
+- Providers: one form for your ID. Choose the kind, type the number, add the photo
+- Pressed twice, or the connection dropped? Your errand is posted once
+- Clear words when a place on the map is outside the errand's country
+
+Coming from version 1.5? Suskii has moved: please create your account again. Old activity does not carry over
