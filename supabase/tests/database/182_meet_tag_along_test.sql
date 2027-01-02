@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(146);
+SELECT plan(148);
 
 INSERT INTO auth.users (id, phone)
 SELECT ('c82' || to_char(n, 'FM00000') || '-0000-4000-8000-182182182182')::uuid, '23480001820' || to_char(n, 'FM00')
@@ -542,6 +542,34 @@ SELECT is((SELECT array_agg(pg_temp.number_if(c, n) ORDER BY o) FROM unnest(
 SELECT is(ARRAY[pg_temp.number_if($$UPDATE public.meet_subscriptions SET gives_access = false WHERE user_id = $me$$, 'joy'),
                 pg_temp.number_if($$UPDATE public.meet_profiles SET photo_verified_at = NULL WHERE user_id = $me$$, 'hassan')], ARRAY['1', '0'],
   'nobody reads of themselves, and every country has its own number');
+-- The tick follows the main photo. Ada's selfie was compared with the first photo and not with the second.
+INSERT INTO ids SELECT 'ada first photo', ph.id FROM public.meet_photos ph WHERE ph.profile_id = pg_temp.id('ada');
+INSERT INTO ids VALUES ('ada second photo', gen_random_uuid()), ('ada selfie', gen_random_uuid());
+INSERT INTO public.meet_photos (id, profile_id, position, media_path, thumb_path, sha256, width, height, mime, status)
+SELECT i.id, pg_temp.id('ada'), 1, pg_temp.id('ada') || '/p/' || i.id || '.jpg', pg_temp.id('ada') || '/pt/' || i.id || '.jpg',
+       sha256('ada second'), 1080, 1350, 'image/jpeg', 'approved'
+FROM ids i WHERE i.name = 'ada second photo';
+INSERT INTO public.meet_verifications (id, user_id, pose_key, pose_expires_at, status, submitted_at, decided_at, compared_photo_ids)
+VALUES (pg_temp.id('ada selfie'), pg_temp.uid('ada'), 'thumb_up', now(), 'approved', now(), now(), ARRAY[pg_temp.id('ada first photo')]);
+UPDATE public.meet_profiles SET photo_verification_id = pg_temp.id('ada selfie') WHERE id = pg_temp.id('ada');
+CREATE FUNCTION pg_temp.with_first(p_first text, p_second text) RETURNS text[] LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_temp.act('ada');
+  PERFORM public.meet_reorder_photos('c1820000-order-' || replace(p_first, ' ', '-'), ARRAY[pg_temp.id(p_first), pg_temp.id(p_second)]);
+  RETURN ARRAY[(SELECT CASE WHEN mp.photo_verified_at IS NULL THEN 'no tick' ELSE 'tick' END FROM public.meet_profiles mp WHERE mp.id = pg_temp.id('ada')),
+               pg_temp.answer('SELECT (count(*) > 0)::text FROM public.meet_tag_alongs()'),
+               pg_temp.answer('SELECT public.meet_tag_along_count()')];
+END $fn$;
+SELECT is(ARRAY[pg_temp.with_first('ada second photo', 'ada first photo'), pg_temp.with_first('ada first photo', 'ada second photo')],
+  ARRAY[ARRAY['no tick', 'P0001 ERR_MEET_VERIFICATION_REQUIRED', 'nothing'], ARRAY['tick', 'true', 'nothing']],
+  'a member with a plan and an approved selfie reads none either while another main photo keeps the tick away');
+SELECT is(ARRAY[pg_temp.number_if($$UPDATE public.meet_profiles SET photo_verified_at = NULL, photo_verification_id = NULL WHERE user_id = $me$$, 'ada'),
+                pg_temp.number_if($$UPDATE public.meet_subscriptions SET gives_access = false WHERE user_id = $me$$, 'ada')], ARRAY['1', '1'],
+  'without the approval or without the plan they do not take part, and read how many others do');
+UPDATE public.meet_profiles SET photo_verification_id = NULL WHERE id = pg_temp.id('ada');
+DELETE FROM public.meet_photos WHERE id = pg_temp.id('ada second photo');
+DELETE FROM public.meet_verifications WHERE id = pg_temp.id('ada selfie');
+DELETE FROM public.notifications WHERE user_id = pg_temp.uid('ada') AND title_key = 'notification.meet.verification.title';
 SELECT is((SELECT array_agg(pg_temp.number_if(c) ORDER BY o) FROM unnest(ARRAY[
     $$UPDATE public.meet_profiles SET paused_at = now() WHERE id = $joy$$,
     $$UPDATE public.meet_profiles SET photo_verified_at = NULL WHERE id = $joy$$,

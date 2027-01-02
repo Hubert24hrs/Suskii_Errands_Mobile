@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(98);
+SELECT plan(103);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'RW') AND status = 'disabled';
 UPDATE public.countries SET status = 'disabled' WHERE code = 'KE';
@@ -145,6 +145,16 @@ SELECT is(public.set_request_business_details('key-ab-office-000002', pg_temp.er
   pg_temp.errand('business'), 'PO-8', NULL, 'Tunde', '+2348013336666'), pg_temp.errand('business'),
   'and back');
 SELECT is(pg_temp.contact('office'), 'business|Tunde|+2348013336666|PO-8', 'a business errand again');
+-- The published apps leave an empty value out of a call.
+SELECT is(public.set_request_business_details(p_idempotency_key => 'key-ab-office-000003',
+  p_request_id => pg_temp.errand('office'), p_onsite_contact_name => 'Tunde'), NULL::uuid,
+  'a call that names no business makes it a personal one too');
+SELECT is((SELECT r.organization_id FROM public.requests r WHERE r.id = pg_temp.errand('office')), NULL::uuid,
+  'and the errand is its customer''s alone');
+SELECT is(public.set_request_business_details('key-ab-office-000004', pg_temp.errand('office'),
+  pg_temp.errand('business'), 'PO-8', NULL, 'Tunde', '+2348013336666'), pg_temp.errand('business'),
+  'for the business once more');
+SELECT is(pg_temp.contact('office'), 'business|Tunde|+2348013336666|PO-8', 'as it was');
 RESET ROLE;
 
 -- A call for a business errand that was answered before this change, and whose answer got lost.
@@ -265,6 +275,9 @@ SELECT pg_temp.past('cancelled-91', 'cancelled', 1, NULL, 91);
 SELECT pg_temp.past('cancelled-89', 'cancelled', 1, NULL, 89);
 SELECT pg_temp.past('settled-91', 'settled', 1, 91, NULL, true);
 SELECT pg_temp.past('settled-89', 'settled', 1, 89, NULL, true);
+-- Confirmed long ago, and its provider has not been paid out.
+SELECT pg_temp.past('payout-91', 'settlement_pending', 1, 91);
+SELECT pg_temp.past('payout-89', 'settlement_pending', 1, 89);
 SELECT pg_temp.past('refunded-91', 'refunded', 1, 91);
 -- Expiring leaves no step: the last one is from a price that was agreed and fell through.
 SELECT pg_temp.past('expired-91', 'expired', 91, 95);
@@ -283,14 +296,15 @@ SELECT is((SELECT rc.value::text || ' ' || rc.client_visible::text FROM public.r
 UPDATE public.remote_config SET value = '99999' WHERE key = 'requests.onsite_contact_retention_days';
 SELECT is(private.purge_onsite_contacts(), 1, 'for a year at the most, whatever the setting says');
 UPDATE public.remote_config SET value = '"soon"' WHERE key = 'requests.onsite_contact_retention_days';
-SELECT is(private.purge_onsite_contacts(), 4,
+SELECT is(private.purge_onsite_contacts(), 5,
   'and for ninety days after the end of the errand when it holds no number');
 SELECT is(pg_temp.still_named(),
-  'cancelled-89 dispute-over disputed expired-89 settled-89 today under-way unposted', 'no day sooner');
+  'cancelled-89 dispute-over disputed expired-89 payout-89 settled-89 today under-way unposted', 'no day sooner');
 SELECT is(pg_temp.contact('cancelled-91'), NULL, 'nothing is left of it on a personal errand');
+SELECT is(pg_temp.contact('payout-91'), NULL, 'nor when its provider still waits to be paid out');
 SELECT is(pg_temp.contact('settled-91'), 'business|-|-|PO-9', 'a business errand keeps its purchase order');
 UPDATE public.remote_config SET value = '0' WHERE key = 'requests.onsite_contact_retention_days';
-SELECT is(private.purge_onsite_contacts(), 4, 'a shorter setting is followed');
+SELECT is(private.purge_onsite_contacts(), 5, 'a shorter setting is followed');
 SELECT is(pg_temp.still_named(), 'disputed today under-way unposted',
   'for a day at the least, and never during a dispute, on an errand under way or on a draft');
 SELECT is((SELECT string_agg(x, ',') FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) x

@@ -137,6 +137,7 @@ SHARED_RULES = (
     "private.check_kyc_files(",
     "private.count_id_submission(",
     "private.store_id_number(",
+    "private.do_publish_request(",
 )
 
 
