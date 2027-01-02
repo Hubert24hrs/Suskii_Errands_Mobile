@@ -23,8 +23,8 @@ export function SiteHeader({ locale, dict }: { locale: Locale; dict: Dictionary 
           className="flex items-center gap-sm text-title-large text-ink-primary dark:text-ink-dark-primary"
         >
           <span className="relative inline-flex">
-            <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
-            <HolidayHat logoWidth={28} logoHeight={32} />
+            <Image src="/brand/suskii_logo.webp" alt="" width={32} height={32} priority />
+            <HolidayHat logoWidth={32} logoHeight={32} />
           </span>
           Suskii
         </Link>

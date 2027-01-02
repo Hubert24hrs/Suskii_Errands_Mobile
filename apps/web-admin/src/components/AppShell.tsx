@@ -62,7 +62,7 @@ export function AppShell({
     <div className="flex min-h-screen">
       <aside className="flex w-60 shrink-0 flex-col border-r border-outline bg-surface-raised dark:border-outline-dark dark:bg-surface-dark-raised">
         <div className="flex h-16 items-center gap-sm border-b border-outline px-lg dark:border-outline-dark">
-          <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
+          <Image src="/brand/suskii_logo.webp" alt="" width={32} height={32} priority />
           <span className="text-title-large text-ink-primary dark:text-ink-dark-primary">
             {appName}
           </span>

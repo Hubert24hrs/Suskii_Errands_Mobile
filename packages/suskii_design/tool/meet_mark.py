@@ -1,7 +1,7 @@
-"""Suskii Meet mark: a heart outline holding two people, in the Suskii gradient.
+"""Suskii Meet mark: a heart outline holding two people, in the red of the logo's Meet half.
 
 Transparent background; drawn at 4x and downsampled for clean edges.
-Usage: python meet_icon.py OUT.png [size]
+Usage: python meet_mark.py OUT.png [size]
 """
 import math
 import sys
@@ -66,7 +66,7 @@ people = ImageChops.multiply(people, base)
 
 shape = ImageChops.lighter(outline, people)
 
-# The signature gradient (SColors.gradient): amber at the top to red at the point.
+# Bright at the top, deeper at the point; 3:1 at least on the light paper and on the navy.
 def gradient3(w, h, stops):
     g = Image.new("RGBA", (w, h))
     d = ImageDraw.Draw(g)
@@ -79,7 +79,7 @@ def gradient3(w, h, stops):
     return g
 
 
-fill = gradient3(S, S, [(0xFF, 0xB5, 0x24), (0xFF, 0x7F, 0x1F), (0xFF, 0x4D, 0x2E)])
+fill = gradient3(S, S, [(0xEE, 0x36, 0x36), (0xDD, 0x1B, 0x20), (0xC4, 0x14, 0x1A)])
 mark = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 mark.paste(fill, (0, 0), shape)
 

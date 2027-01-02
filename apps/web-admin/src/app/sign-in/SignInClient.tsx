@@ -101,7 +101,7 @@ export function SignInClient() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-lg py-xxxl">
       <div className="flex items-center gap-sm">
-        <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
+        <Image src="/brand/suskii_logo.webp" alt="" width={32} height={32} priority />
         <span className="text-title-large text-ink-primary dark:text-ink-dark-primary">
           {dict.meta.title}
         </span>

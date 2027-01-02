@@ -59,6 +59,7 @@ class JobCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    const SizedBox(width: SSpacing.sm),
                     SStatusChip(
                       status: job.status,
                       label: customerView
@@ -117,11 +118,13 @@ class JobCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (price != null)
+                    if (price != null) ...<Widget>[
+                      const SizedBox(width: SSpacing.md),
                       Text(
                         price.format(locale: locale),
                         style: theme.textTheme.titleLarge,
                       ),
+                    ],
                   ],
                 ),
               ],

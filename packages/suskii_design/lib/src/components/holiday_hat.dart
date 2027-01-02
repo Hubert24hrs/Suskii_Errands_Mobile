@@ -253,7 +253,7 @@ class SSantaHatLogo extends StatefulWidget {
     this.delay = const Duration(milliseconds: 200),
     this.interactive = true,
     this.glint = true,
-    this.cornerRadius = 0.16,
+    this.cornerRadius = 0.22,
     this.onLand,
   });
 
