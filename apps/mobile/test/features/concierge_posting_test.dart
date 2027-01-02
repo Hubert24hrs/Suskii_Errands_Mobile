@@ -13,6 +13,7 @@ import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/features/customer/concierge_page.dart';
 import 'package:suskii_mobile/features/customer/create_request_page.dart';
 import 'package:suskii_mobile/features/customer/request_detail_page.dart';
+import 'package:suskii_mobile/features/verification/customer_verification_page.dart';
 
 import '../support/drive.dart';
 import '../support/errand_line.dart';
@@ -470,6 +471,43 @@ void main() {
     await press(tester);
     expect(find.text(l10n.errOtpRateLimited), findsOneWidget);
     expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+    await app.dispose(tester);
+  });
+
+  // By this the server knows that its pin cannot be moved any more, and looks
+  // at the place before the errand is written (20261231110000).
+  testWidgets('every try goes out as an errand of Ask Suskii', (tester) async {
+    final (app, suskii, line, _) = await openConversation(tester, _errand());
+    line.loseAnswer = 'create';
+    await press(tester);
+    await press(tester);
+    await answer(tester, suskii, _errand(description: 'Four candles'));
+    app.container.read(routerProvider).go(AppRoutes.customerConcierge);
+    await settle(tester);
+    await press(tester);
+    expect(line.asked, hasLength(3));
+    expect(line.asked.map((input) => input.viaAskSuskii), everyElement(isTrue));
+    await app.dispose(tester);
+  });
+
+  testWidgets('the identity check comes first: the card opens it, and after it '
+      'the same errand is posted', (tester) async {
+    final (app, _, line, _) = await openConversation(tester, _errand());
+    final me = app.database.users[app.behavior.currentUserId]!;
+    app.behavior.customerVerificationRequired = true;
+    app.database.users[me.id] = me.copyWith(
+      customerVerification: VerificationStatus.unverified,
+    );
+    await press(tester);
+    expect(find.byType(CustomerVerificationPage), findsOneWidget);
+    app.database.users[me.id] = me;
+    app.container.read(routerProvider).pop();
+    await settle(tester);
+
+    await press(tester);
+    expect(line.written, hasLength(1));
+    expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+    await expectPageOf(tester, app, line.written.single);
     await app.dispose(tester);
   });
 

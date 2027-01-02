@@ -19,6 +19,9 @@ class ErrandLine extends MockRequestRepository {
   /// What the app sent, in order, each with its key.
   final List<(String, String)> sent = <(String, String)>[];
 
+  /// The errands it asked for, in order.
+  final List<CreateRequestInput> asked = <CreateRequestInput>[];
+
   /// The next call of this name reaches nobody.
   String? lose;
 
@@ -70,6 +73,7 @@ class ErrandLine extends MockRequestRepository {
     CreateRequestInput input, {
     required String idempotencyKey,
   }) => _call('create', idempotencyKey, () {
+    asked.add(input);
     if (full) throw const AppError(ErrorCodes.rateLimited);
     return super.createRequest(input, idempotencyKey: idempotencyKey);
   });

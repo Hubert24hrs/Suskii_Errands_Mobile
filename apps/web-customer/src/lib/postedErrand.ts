@@ -4,8 +4,8 @@
 // while the customer asks for the same errand, and when they correct something another one is written
 // and the old one cancelled. The old one may not stay: a draft with a time posts itself, and one
 // whose answer got lost may be posted already. Once a provider answered to that one it does stay,
-// because the next errand in a conversation may be another one altogether. It is RequestDraft of the
-// app (apps/mobile/lib/features/customer/request_draft.dart), with the business it is for.
+// because the next errand in a conversation may be another one altogether. The app has the same class
+// (apps/mobile/lib/features/customer/posted_errand.dart).
 
 import type { requestRepository } from '@/lib/repositories';
 import { AppError, isAppError, type ErrorCode } from '@/mocks/errors';
