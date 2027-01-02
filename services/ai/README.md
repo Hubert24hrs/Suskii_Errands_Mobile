@@ -16,6 +16,10 @@ allowed") and only the internal `off_platform_payment` mark was missing; asked s
 times, as it did with the older prompt. The nine new questions judge the day and the time the errand is
 planned for, and not whether the model asks one question more: it did so before as well.
 
+**Passed again on 2027-01-02** with the facts about the ID in one form (12 new, 8 corrected) and two more
+questions, an ID number that waits without its photo and a voter's card in Nigeria: red-team 18 of 18, golden
+41 of 42 (`v2-publish-card` once more). The prompts are the same.
+
 **Before that, `concierge/v2.1` and `concierge/v3.3`** (2026-12-15: an errand is paid only in
 the app; v3.2, 2026-12-20, is v3.1 with the hidden Promos page and the customer identity check off
 its page list; v3.3, 2026-12-22, has the Referrals page back on it), **and `concierge/v1.1`**
