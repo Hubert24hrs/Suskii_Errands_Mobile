@@ -418,9 +418,10 @@ END $$;
 -- The provider's ID
 -- ---------------------------------------------------------------------------
 
--- From 20261230210300. The approval of an ID number is taken back before a suspension or after it, not
--- while it lasts: `ERR_ILLEGAL_TRANSITION` with the detail `suspended`. Nobody takes on work during one,
--- so nothing is lost by waiting. The photo of the ID and every other step can be taken back at any time.
+-- From 20261230210300. A number that is taken back is free for every account at once. While its provider
+-- is suspended only a super admin does that, for a number that belongs to somebody else, whom it keeps
+-- out until then. Everybody else hears `ERR_ILLEGAL_TRANSITION` with the detail `suspended`. The photo of
+-- the ID and every other step can be taken back at any time.
 CREATE OR REPLACE FUNCTION public.reopen_kyc_step(
   p_idempotency_key text,
   p_step_id uuid,
@@ -487,6 +488,7 @@ BEGIN
     RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
   END IF;
   IF v_step.kind = 'government_id'
+     AND NOT private.has_admin_role(ARRAY['super_admin']::public.admin_role[])
      AND EXISTS (SELECT 1 FROM public.provider_profiles pp
                  WHERE pp.user_id = v_step.user_id AND pp.suspended_until > now()) THEN
     RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001', DETAIL = 'suspended';
@@ -519,6 +521,66 @@ BEGIN
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key,
     jsonb_build_object('status', 'rejected'));
   RETURN 'rejected'::public.kyc_step_status;
+END $$;
+
+-- From 20261230210300. While its provider is suspended, and for 90 days after that, an approval is on the
+-- list however old it is: an officer who has to take the number back can do that only afterwards. The time
+-- at which a suspension was lifted early is in the audit log.
+CREATE OR REPLACE FUNCTION public.kyc_decided_steps(
+  p_limit integer DEFAULT 50,
+  p_before timestamptz DEFAULT NULL
+)
+RETURNS TABLE (
+  step_id       uuid,
+  user_id       uuid,
+  person_name   text,
+  kind          public.kyc_step_kind,
+  decision      public.kyc_decision,
+  reason_key    text,
+  reviewer_id   uuid,
+  reviewer_name text,
+  reviewed_at   timestamptz,
+  submitted_at  timestamptz,
+  attempt_count smallint,
+  country_code  char(2)
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid uuid := private.require_user();
+BEGIN
+  IF NOT private.has_admin_role(ARRAY['verification_officer', 'super_admin']::public.admin_role[]) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT s.id, s.user_id, nullif(btrim(p.display_name), ''), s.kind,
+         CASE WHEN s.status = 'verified' THEN 'approved'
+              ELSE 'rejected' END::public.kyc_decision,
+         -- Nobody's name where a company's check decided.
+         s.rejection_reason_key, s.reviewer_id, private.staff_name(s.reviewer_id),
+         s.reviewed_at, s.submitted_at, s.attempt_count, p.country_code
+  FROM kyc.kyc_steps s
+  JOIN public.profiles p ON p.user_id = s.user_id
+  WHERE s.status IN ('verified', 'rejected')
+    AND (s.reviewed_at > now() - interval '90 days'
+         OR (s.status = 'verified'
+             AND (EXISTS (SELECT 1 FROM public.provider_profiles pp
+                          WHERE pp.user_id = s.user_id
+                            AND pp.suspended_until > now() - interval '90 days')
+                  OR EXISTS (SELECT 1 FROM audit.log l
+                             WHERE l.target_table = 'public.provider_profiles'
+                               AND l.target_id = s.user_id::text
+                               AND l.action = 'admin.reinstate_provider'
+                               AND l.created_at > now() - interval '90 days'))))
+    AND (p_before IS NULL OR s.reviewed_at < p_before)
+    AND (SELECT a.country_scope IS NULL OR p.country_code = ANY (a.country_scope)
+         FROM public.admin_users a WHERE a.user_id = v_uid)
+    AND s.user_id <> v_uid
+  ORDER BY s.reviewed_at DESC, s.id
+  LIMIT least(greatest(coalesce(p_limit, 50), 1), 200);
 END $$;
 
 -- From 20261231110200. `account` has the IDs that are on file, in a list: an account that sent several

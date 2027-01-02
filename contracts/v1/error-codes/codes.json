@@ -313,8 +313,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A selfie cannot be approved when the member's main photo is not among the photos that were shown (admin_meet_decide_verification with p_photo_ids). A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step), and only the one that was given at the time p_reviewed_at names; the approval of an ID number not while its provider is suspended (detail `suspended`).",
-      "client_action": "Reload the job or record; its state changed. With the detail `suspended` nothing has changed: it can be done once the suspension is over."
+      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it. A selfie cannot be approved when the member's main photo is not among the photos that were shown (admin_meet_decide_verification with p_photo_ids). A KYC step is decided only while it waits (decide_kyc_step), and only an approved one can be taken back (reopen_kyc_step), and only the one that was given at the time p_reviewed_at names; while its provider is suspended, the approval of an ID number only by a super admin (detail `suspended` for everybody else).",
+      "client_action": "Reload the job or record; its state changed. With the detail `suspended` nothing has changed: a super admin can do it now, everybody else once the suspension is over."
     },
     {
       "code": "ERR_INSUFFICIENT_BALANCE",

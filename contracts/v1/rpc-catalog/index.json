@@ -9461,7 +9461,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261230210300_approval_taken_back.sql"
+      "defined_in": "20261231210100_parts_together.sql"
     },
     {
       "name": "kyc_review_queue",

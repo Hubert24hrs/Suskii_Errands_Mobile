@@ -1,13 +1,13 @@
 -- The officer's side of the provider's ID (migrations 20261230210200 to 20261230210600, ADR-0070):
 -- a person's own profile says which ID is on file, the officer sees the whole ID on one page even
 -- when one half is decided, an approval can be taken back, and what was decided is listed for 90
--- days. What an approval taken back does to somebody at work is held against what a document that
+-- days, for a suspended provider longer. What an approval taken back does to somebody at work is held against what a document that
 -- ran out does, because it is meant to be the same. At the end, the kinds of ID Nigeria and Rwanda
 -- take.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(149);
+SELECT plan(161);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1870000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -131,7 +131,8 @@ INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   (pg_temp.uid(23), ARRAY['support_agent', 'finance_officer', 'dispute_officer']::public.admin_role[],
    NULL),
   (pg_temp.uid(24), ARRAY['super_admin']::public.admin_role[], NULL),
-  (pg_temp.uid(25), ARRAY['country_admin']::public.admin_role[], ARRAY['RW']::char(2)[]);
+  (pg_temp.uid(25), ARRAY['country_admin']::public.admin_role[], ARRAY['RW']::char(2)[]),
+  (pg_temp.uid(26), ARRAY['country_admin']::public.admin_role[], ARRAY['NG']::char(2)[]);
 INSERT INTO storage.objects (bucket_id, name)
 SELECT 'kyc-docs', pg_temp.uid(n) || '/' || f
 FROM generate_series(1, 20) n, unnest(ARRAY['front.jpg', 'second.jpg']) f;
@@ -692,7 +693,7 @@ SELECT is(pg_temp.take_back_listed(21, '18-now', pg_temp.step(18, 'government_id
   'ERR_IDEMPOTENCY_KEY_REUSED', 'and the same key for another approval is another call');
 
 -- ---------------------------------------------------------------------------
--- A suspended provider. The approval of the number is taken back before the suspension or after it.
+-- A suspended provider. Meanwhile only a super admin takes back the approval of the number.
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION pg_temp.approved_whole(p_user integer, p_key text, p_number text) RETURNS text
 LANGUAGE sql AS $fn$
@@ -709,9 +710,9 @@ SELECT is(pg_temp.approved_whole(19, 'nineteen', '18700000019'), 'in_review / in
   'person 19 is approved');
 SELECT ok(pg_temp.suspend(19, 'nineteen1'), 'and suspended for a month');
 SELECT is((SELECT array_agg(pg_temp.take_back(n, '19-during' || n, pg_temp.step(19, 'government_id')))
-           FROM unnest(ARRAY[20, 24]) n),
+           FROM unnest(ARRAY[20, 26]) n),
   array_fill('ERR_ILLEGAL_TRANSITION (suspended)'::text, ARRAY[2]),
-  'meanwhile neither an officer nor a super admin takes back the approval of the number');
+  'meanwhile neither an officer nor the country''s own administrator takes back the approval of the number');
 SELECT is(pg_temp.take_back_listed(20, '19-old-list', pg_temp.step(19, 'government_id'),
                                    (now() - interval '1 hour')::text), 'ERR_ILLEGAL_TRANSITION',
   'and from an old list they hear what they always did');
@@ -720,7 +721,7 @@ SELECT is(pg_temp.own_profile(19) || ', ' || (SELECT count(*) FROM kyc.identity_
           || ', ' || pg_temp.form(3, 'three-19', 'nin', '18700000019', 'front.jpg', 'Sade', 'Bello',
                                   '1987-07-07'),
   'verified, nin / verified, 1, ERR_IDENTITY_ALREADY_REGISTERED', 'the number stays where it is');
-SELECT is(pg_temp.take_back(20, '19-photo', pg_temp.step(19, 'id_document_capture')), 'rejected',
+SELECT is(pg_temp.take_back(26, '19-photo', pg_temp.step(19, 'id_document_capture')), 'rejected',
   'the approval of the photo can be taken back at any time');
 UPDATE public.provider_profiles SET suspended_until = now() - interval '1 minute'
 WHERE user_id = pg_temp.uid(19);
@@ -728,14 +729,83 @@ SELECT is(pg_temp.take_back(20, '19-during20', pg_temp.step(19, 'government_id')
   'when the month is over, the same call takes back the number');
 SELECT is(pg_temp.approved_whole(19, 'nineteen2', '18700000019') || ', '
           || pg_temp.suspend(19, 'nineteen2') || ', '
-          || pg_temp.take_back(20, '19-second', pg_temp.step(19, 'government_id')),
+          || pg_temp.take_back(26, '19-second', pg_temp.step(19, 'government_id')),
   'in_review / in_review, verified verified, true, ERR_ILLEGAL_TRANSITION (suspended)',
   'the same number is approved again, and its provider suspended again');
 SELECT is(pg_temp.staff(24, format(
             $$SELECT public.reinstate_provider('key-187-reinstate-001', %L, 'appeal_accepted')::text$$,
             pg_temp.uid(19))) || ', '
-          || pg_temp.take_back(20, '19-second', pg_temp.step(19, 'government_id')), 'true, rejected',
+          || pg_temp.take_back(26, '19-second', pg_temp.step(19, 'government_id')), 'true, rejected',
   'and when the suspension is lifted it can be taken back as well');
+
+-- The number is person 3's own, and was approved for person 19 by mistake.
+SELECT is(pg_temp.form(19, 'nineteen3', 'nin', '18700000019', NULL, 'Sade', 'Bello', '1987-07-07') || ', '
+          || pg_temp.decide(20, '19-third', 19, 'government_id', 'approved') || ', '
+          || pg_temp.suspend(19, 'nineteen3') || ', '
+          || pg_temp.form(3, 'three-own', 'nin', '18700000019', 'front.jpg', 'Sade', 'Bello', '1987-07-07'),
+  'in_review / verified, verified, true, ERR_IDENTITY_ALREADY_REGISTERED',
+  'a number that is approved for somebody suspended keeps out the person it belongs to');
+SELECT is(pg_temp.take_back(24, '19-super', pg_temp.step(19, 'government_id')) || ', '
+          || pg_temp.form(3, 'three-own', 'nin', '18700000019', 'front.jpg', 'Sade', 'Bello', '1987-07-07'),
+  'rejected, in_review / in_review', 'a super admin takes the approval back, and they can send it');
+SELECT is(pg_temp.standing(19) || ', ' || pg_temp.own_profile(19) || ', '
+          || (SELECT pp.suspended_until = now() + interval '30 days' FROM public.provider_profiles pp
+              WHERE pp.user_id = pg_temp.uid(19)),
+  'rejected / suspended, rejected / verified, true',
+  'the suspended account is asked for another ID, and stays suspended for as long as before');
+SELECT is(pg_temp.form(19, 'nineteen-own', 'passport', 'B1870019', NULL, 'Ngozi', 'Eze', '1990-09-09')
+          || ', ' || pg_temp.decide(20, '19-own', 19, 'government_id', 'approved') || ', '
+          || pg_temp.standing(19),
+  'in_review / verified, verified, verified / suspended', 'also when that one is approved');
+
+-- The list. Person 8 was approved a hundred days ago, and an address of theirs was refused.
+SELECT is(pg_temp.decide(20, '8-number', 8, 'government_id', 'approved') || ' '
+          || pg_temp.decide(20, '8-photo', 8, 'id_document_capture', 'approved'),
+  'verified verified', 'person 8 is approved');
+INSERT INTO kyc.kyc_steps (user_id, kind, status) VALUES (pg_temp.uid(8), 'address', 'rejected');
+UPDATE kyc.kyc_steps s SET reviewed_at = now() - v.ago
+FROM (VALUES ('government_id', interval '100 days'), ('id_document_capture', interval '101 days'),
+             ('address', interval '102 days')) AS v(kind, ago)
+WHERE s.id = pg_temp.step(8, v.kind);
+-- The page that follows the last 90 days.
+CREATE FUNCTION pg_temp.long_ago(p_officer integer) RETURNS text LANGUAGE sql AS $fn$
+  SELECT coalesce(pg_temp.decided(p_officer, 'NULL, now() - interval ''90 days'''), 'nothing');
+$fn$;
+CREATE FUNCTION pg_temp.ended_ago(p_ago interval) RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  UPDATE public.provider_profiles SET suspended_until = now() - p_ago WHERE user_id = pg_temp.uid(8);
+  RETURN pg_temp.long_ago(21);
+END $fn$;
+CREATE TEMP TABLE both_halves AS
+SELECT '8 government_id approved, 8 id_document_capture approved'::text AS listed;
+SELECT is(pg_temp.long_ago(21), 'nothing', 'after a hundred days that is not on the list');
+SELECT is(pg_temp.suspend(8, 'eight1') || ', ' || pg_temp.long_ago(21),
+  'true, ' || (SELECT b.listed FROM both_halves b),
+  'while person 8 is suspended both approvals are, on the page after the last 90 days, and the refusal is not');
+SELECT is(pg_temp.long_ago(26) || ' | ' || pg_temp.long_ago(22) || ' | ' || pg_temp.long_ago(23),
+  (SELECT b.listed FROM both_halves b) || ' | nothing | ERR_PERMISSION_DENIED',
+  'for whoever sees that country''s decisions, and nobody else');
+SELECT is(pg_temp.ended_ago(interval '89 days') || ' | ' || pg_temp.ended_ago(interval '91 days'),
+  (SELECT b.listed FROM both_halves b) || ' | nothing', 'and for 90 days after the suspension');
+SELECT is(pg_temp.suspend(8, 'eight2') || ', ' || pg_temp.staff(24, format(
+            $$SELECT public.reinstate_provider('key-187-reinstate-002', %L, 'appeal_accepted')::text$$,
+            pg_temp.uid(8))) || ', ' || pg_temp.long_ago(21),
+  'true, true, ' || (SELECT b.listed FROM both_halves b), 'also when it was lifted early');
+-- A month that has no partition of its own goes into this one.
+CREATE TABLE audit.log_any_month PARTITION OF audit.log DEFAULT;
+ALTER TABLE audit.log DISABLE TRIGGER audit_log_no_update_delete;
+CREATE FUNCTION pg_temp.lifted_ago(p_ago interval) RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  UPDATE audit.log l SET created_at = now() - p_ago
+  WHERE l.action = 'admin.reinstate_provider' AND l.target_id = pg_temp.uid(8)::text;
+  RETURN pg_temp.long_ago(21);
+END $fn$;
+SELECT is(pg_temp.lifted_ago(interval '89 days') || ' | ' || pg_temp.lifted_ago(interval '91 days'),
+  (SELECT b.listed FROM both_halves b) || ' | nothing', 'and then for 90 days from that day');
+SELECT is(pg_temp.suspend(8, 'eight3') || ', '
+          || pg_temp.take_back_listed(24, '8-long-ago', pg_temp.step(8, 'government_id'),
+                                      pg_temp.listed(24, pg_temp.step(8, 'government_id'))),
+  'true, rejected', 'what the list shows a super admin can be taken back, however old it is');
 
 -- ---------------------------------------------------------------------------
 -- Rwanda takes five kinds of ID and Nigeria three. What is on file under the two that left

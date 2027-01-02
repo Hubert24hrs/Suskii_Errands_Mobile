@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(155);
+SELECT plan(157);
 
 -- ---------------------------------------------------------------------------
 -- People and helpers.
@@ -26,7 +26,7 @@ FROM unnest(ARRAY['officer', 'moderator', 'viewer', 'ada', 'bola', 'chika', 'day
                   'quadri', 'rita', 'sola', 'tolu', 'uche', 'vera', 'wale', 'xena', 'yemi', 'zara',
                   'amara', 'bayo', 'clara', 'dele', 'ebele', 'farida', 'gbenga', 'halima', 'ikenna',
                   'joke', 'kunle', 'lami', 'mide', 'nkem', 'ola', 'peju', 'remi', 'sade', 'tara',
-                  'titi', 'ufoma', 'vivi', 'wura'])
+                  'titi', 'ufoma', 'vivi', 'wura', 'abel', 'bisi'])
      WITH ORDINALITY u (name, n);
 INSERT INTO auth.users (id, phone)
 SELECT p.id, '23480018800' || right(p.id::text, 2) FROM people p;
@@ -1121,6 +1121,28 @@ SELECT is((SELECT string_agg(public.admin_meet_decide_case('key-188-case-' || n,
                                          AND c.subject_id = pg_temp.id(n)::text AND c.status = 'open'),
   'overturned overturned', 'a person decides both cases');
 SELECT is(private.meet_verification_daily() ->> 'unanswered_closed', '2', 'and the next run ends the other two');
+
+-- Bisi makes her profile on the phone of Abel, who is held for a report about a child. She is on hold for
+-- it too, no report names her, and her selfie waits as long as that one does.
+SELECT pg_temp.member('abel');
+INSERT INTO public.meet_reports (origin, subject_user_id, subject_profile_id, subject_kind,
+                                 subject_id, reason_code, priority, held_subject, sla_due_at)
+VALUES ('system', pg_temp.uid('abel'), pg_temp.id('abel'), 'meet_profile', pg_temp.id('abel')::text,
+        'child_safety', 1, true, now() + interval '2 hours');
+INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash)
+SELECT pg_temp.uid(n), 'android', 'handset-of-abel-188' FROM unnest(ARRAY['abel', 'bisi']) n;
+SELECT pg_temp.member('bisi'), pg_temp.photo('bisi', 'one', 0), pg_temp.selfie('bisi', 'selfie'),
+       pg_temp.sent_ago('bisi_selfie', interval '45 days');
+SELECT is((SELECT mp.hold_reason FROM public.meet_profiles mp WHERE mp.id = pg_temp.id('bisi')) || ', '
+          || (private.meet_verification_daily() ->> 'unanswered_closed') || ', '
+          || pg_temp.attempt('bisi_selfie'),
+  'child_safety_report, 0, submitted, picture kept, erased 0',
+  'a report about a child keeps the selfie of whoever is on hold with the person it names');
+UPDATE public.meet_reports SET status = 'dismissed', outcome = 'dismissed', resolved_at = now()
+WHERE subject_user_id = pg_temp.uid('abel');
+SELECT is((private.meet_verification_daily() ->> 'unanswered_closed') || ', '
+          || pg_temp.attempt('bisi_selfie'),
+  '1, expired, no picture, erased 1', 'and it ends with the run after that report is closed');
 
 -- The same run looks after the ticks.
 UPDATE public.meet_photos ph
