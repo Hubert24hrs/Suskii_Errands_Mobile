@@ -315,7 +315,14 @@ Deno.test("no fact asks a provider for a police clearance", () => {
   expect("do I need a police clearance to become a provider", /does not ask providers for a police clearance/);
   expect("where do I get a police character certificate", /do not need a Police Character Certificate/);
   expect("criminal record certificate from irembo", /do not need a Criminal Record Certificate/);
-  expect("which ID can I use in Rwanda", /national ID card, the passport and the driver's licence/, "provider");
+  // 2027-01-01: the lists of `20261230210500` and `20261230210600`.
+  expect(
+    "which ID can I use in Rwanda",
+    /foreign residents, the refugee ID card, the passport and the driver's licence/,
+    "provider",
+  );
+  expect("which ID can I use to become a provider in Nigeria", /a BVN or a voter's card is not accepted/i, "provider");
+  for (const f of FACTS) assert(!/can be your NIN, BVN|a BVN has exactly/i.test(f.s), f.s);
   expect("what checks must I pass to become a provider", /by default your government ID number and a photo/);
   expect("can I use my driver's licence in Rwanda", /passport and the driver's licence/);
 });
@@ -531,6 +538,29 @@ Deno.test("the facts about emails are true before the first one goes out and aft
   expect("will I get an email when my ID is approved", /Suskii may send you one short email instead/);
   expect("do you send notifications by email", /Only one may come by email/);
   expect("do you send SMS", /^Not available yet: Notifications by SMS or WhatsApp/);
+});
+
+// The same day, for the server parts of version 1.7: the tick follows the main photo (`20261230230000`), and
+// an errand happens in the country of its account (`20261231110000`). Somebody who asks why has to be given
+// the rule itself, so it has to be among the first three facts.
+Deno.test("a lost tick and a place in another country are explained", () => {
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area, 3);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  // The apps that are out cannot put the photos in another order, so people remove one and send it again.
+  const tick =
+    /^Your blue tick belongs to the photos your selfie was compared with\. .* removed and sent again counts as a new one\. .* take a new selfie\.$/;
+  expect("Why did my blue tick disappear?", tick);
+  expect("I changed my main photo and lost the verified tick", tick);
+  expect("How do I get my blue tick back?", tick, "meet");
+  expect("I removed my photo and uploaded the same one again and the tick is gone", tick);
+  const place = /have to be in the country your Suskii account is set to, .* one you saved keeps the country/;
+  expect("Why can I not post my errand, the pin is in another country?", place);
+  expect("I live in Rwanda and want an errand done in Nigeria", place);
+  expect("can I order an errand in another country", place, "errands");
+  // The apps that are out have no page where somebody picks the country, so no fact may send people to one.
+  for (const f of FACTS) assert(!/(?:change|switch|pick)[^.]*country[^.]*\bin Settings\b/i.test(f.s), f.s);
 });
 
 // Facts are read out to members, so none may speak of our own papers, vendors or code.

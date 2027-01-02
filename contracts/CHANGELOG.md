@@ -6,6 +6,33 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: the parts of version 1.7 together (2027-01-01, `20261231210100`). No argument and no shape changes, except
+for one list more in the copy of somebody's data, which no app reads.
+- **`reopen_kyc_step`** answers `ERR_ILLEGAL_TRANSITION` with the detail `suspended` for an ID number whose provider is
+  suspended, to everybody but a super admin. Nothing is changed by the call, and the same one goes through once the
+  suspension is over. The photo of the ID and every other step can be taken back at any time, as before.
+- **`kyc_decided_steps`** also has approvals that are older than 90 days, while their provider is suspended and for 90
+  days after that. The newest still come first, so these are at the end. A refusal leaves after 90 days, as before.
+- **`meet_tag_along_count`** is null for a member whose plan includes Tag along and whose selfie was approved, also while
+  another main photo keeps the tick away. Somebody without the approval or without the plan reads the number.
+- **`admin_meet_decide_verification`**: `not_same_person` also ends what the member had agreed in a Tag along, for both,
+  as `underage_appearance` does. Both get the notices that exist (`notification.meet.tag_along.left` and
+  `.called_off`), and the author's Tag along is open again when it has not begun. What nobody has said yes to waits for
+  the next selfie. The other reasons change nothing of it.
+- **`admin_meet_resolve_report`** takes the outcome `content_removed` for a report about a Tag along (`subject_kind`
+  `meet_tag_along`) with the reason `asking_for_gifts`: the Tag along comes down, or the request loses its words, and
+  the report is `actioned`. Every other report about money is ended as before.
+- **The copy of somebody's data** has `account.identity_documents`, a list: `id_type`, `issuing_country`, `first_name`,
+  `last_name`, `date_of_birth`, the last three null where the form did not ask. The number is not in it.
+- A selfie that waits also waits for a case about its owner's age, not only for a report, before it ends as `expired`.
+- The name and number of the person at the place go 90 days after an errand that waits for its provider to be paid out
+  (`settlement_pending`), as after every other one that is over.
+
+**MINOR**: small points (2027-01-01, `20261231210000`).
+- **`set_request_business_details`**: `p_organization_id` may be left out, which means that there is no business. The
+  released apps leave an empty value out of a call, so for them an errand can be made a personal one again.
+- **`publish_request`** names `ERR_PLACE_OUTSIDE_COUNTRY` in the catalogue. It has answered it since `20261231110000`.
+
 **MINOR**: Tag along in Meet, switched off (2026-12-30, `20261231180000` to `20261231180300`, ADR-0071). While the
 flag `meet.tag_along` is off nothing of it shows on any screen of an app in use. New to them are only the flag and the
 setting of that name in `get_bootstrap` and the perk `tag_along` in the plans, and they ignore all three. They need to

@@ -1,37 +1,34 @@
 import 'package:flutter/material.dart';
 
-/// Color tokens — the Suskii Errands brand, taken from the logo: signal red,
-/// orange and amber on a deep navy, with the wordmark's royal blue as the
-/// secondary. Rebranding = edit this file and
+/// Color tokens — the Suskii brand, taken from the logo of 30 December 2026
+/// (ADR-0069): its royal blue on a deep navy, with the lighter blue of its
+/// first picture as the secondary. Rebranding = edit this file and
 /// `packages/design-tokens/tokens.json` together; nothing else hard-codes a
 /// color.
 ///
 /// Dark-first. Every text/surface pair clears WCAG AA (4.5:1) and every
 /// component boundary 3:1; `design_tokens_test.dart` checks the pairs, so a
-/// rebrand that breaks contrast fails CI rather than shipping. The logo's
-/// pure #EF1E00 and #FE8802 are too light to carry white text, so the light
-/// theme uses deeper shades of the same hues.
+/// rebrand that breaks contrast fails CI rather than shipping. The logo's red
+/// belongs to its Meet half; the app keeps red for errors and for Meet.
 abstract final class SColors {
   // Brand accents, as the logo draws them.
-  static const Color brandRed = Color(0xFFEF1E00);
-  static const Color brandRedDeep = Color(0xFFC41A0A);
-  static const Color brandOrange = Color(0xFFFE8802);
-  static const Color brandAmber = Color(0xFFF7AF0B);
-  static const Color brandBlue = Color(0xFF093095);
-  static const Color brandBlueLight = Color(0xFF8FA8FF);
+  static const Color brandBlue = Color(0xFF0B3BB5);
+  static const Color brandBlueDeep = Color(0xFF0A2A8F);
+  static const Color brandBlueLight = Color(0xFF8FB0FF);
+  static const Color brandSky = Color(0xFF0A66B0);
   static const Color brandNavy = Color(0xFF050B18);
 
-  static const Color brandPrimary = brandRedDeep;
-  static const Color brandPrimaryStrong = Color(0xFF9E1408);
+  static const Color brandPrimary = brandBlue;
+  static const Color brandPrimaryStrong = brandBlueDeep;
   static const Color brandOnPrimary = Color(0xFFFFFFFF);
-  static const Color brandSecondary = brandBlue;
+  static const Color brandSecondary = brandSky;
   static const Color brandOnSecondary = Color(0xFFFFFFFF);
 
   /// The signature gradient on dark: buttons, hero surfaces.
   static const List<Color> brandGradient = <Color>[
-    Color(0xFFFF4D2E),
-    Color(0xFFFF7F1F),
-    Color(0xFFFFB524),
+    Color(0xFF1B46C6),
+    Color(0xFF1E4FD6),
+    Color(0xFF2A62F0),
   ];
 
   // ---------------------------------------------------------------- dark ---
@@ -45,14 +42,14 @@ abstract final class SColors {
   static const Color outlineDark = Color(0xFF66749A);
   static const Color outlineVariantDark = Color(0xFF2C3A57);
 
-  static const Color primaryDark = Color(0xFFFF7A45);
-  static const Color onPrimaryDark = Color(0xFF1F0500);
-  static const Color primaryContainerDark = Color(0xFF5A1A08);
-  static const Color onPrimaryContainerDark = Color(0xFFFFDCCF);
-  static const Color secondaryDark = brandBlueLight;
-  static const Color onSecondaryDark = Color(0xFF061A55);
-  static const Color secondaryContainerDark = Color(0xFF1D2E70);
-  static const Color onSecondaryContainerDark = Color(0xFFDCE3FF);
+  static const Color primaryDark = brandBlueLight;
+  static const Color onPrimaryDark = Color(0xFF061A55);
+  static const Color primaryContainerDark = Color(0xFF1D2E70);
+  static const Color onPrimaryContainerDark = Color(0xFFDCE3FF);
+  static const Color secondaryDark = Color(0xFF7CC8FF);
+  static const Color onSecondaryDark = Color(0xFF04263F);
+  static const Color secondaryContainerDark = Color(0xFF0C3A5E);
+  static const Color onSecondaryContainerDark = Color(0xFFD3EAFF);
   static const Color tertiaryContainerDark = Color(0xFF4A3300);
   static const Color onTertiaryContainerDark = Color(0xFFFFE7B0);
 
@@ -66,23 +63,23 @@ abstract final class SColors {
 
   // --------------------------------------------------------------- light ---
   static const Color backgroundLight = Color(0xFFFBF7F5);
-  static const Color surfaceLight = Color(0xFFFDFAF8);
+  static const Color surfaceLight = Color(0xFFFCFBF9);
   static const Color surfaceRaisedLight = Color(0xFFFFFFFF);
-  static const Color surfaceMutedLight = Color(0xFFF6EEEA);
-  static const Color surfaceHighLight = Color(0xFFEFE4DF);
+  static const Color surfaceMutedLight = Color(0xFFF2F0EC);
+  static const Color surfaceHighLight = Color(0xFFE9E7E2);
   static const Color textPrimaryLight = Color(0xFF0B1636);
   static const Color textSecondaryLight = Color(0xFF4A5270);
   static const Color outlineLight = Color(0xFF7E8096);
-  static const Color outlineVariantLight = Color(0xFFE8DCD6);
+  static const Color outlineVariantLight = Color(0xFFDEDAD2);
 
-  static const Color primaryLight = brandRedDeep;
+  static const Color primaryLight = brandBlue;
   static const Color onPrimaryLight = Color(0xFFFFFFFF);
-  static const Color primaryContainerLight = Color(0xFFFFE1D9);
-  static const Color onPrimaryContainerLight = Color(0xFF5A0A02);
-  static const Color secondaryLight = brandBlue;
+  static const Color primaryContainerLight = Color(0xFFDDE5FF);
+  static const Color onPrimaryContainerLight = Color(0xFF0A1E5C);
+  static const Color secondaryLight = brandSky;
   static const Color onSecondaryLight = Color(0xFFFFFFFF);
-  static const Color secondaryContainerLight = Color(0xFFDDE5FF);
-  static const Color onSecondaryContainerLight = Color(0xFF0A1E5C);
+  static const Color secondaryContainerLight = Color(0xFFD3EAFF);
+  static const Color onSecondaryContainerLight = Color(0xFF06304F);
   static const Color tertiaryContainerLight = Color(0xFFFFEBC2);
   static const Color onTertiaryContainerLight = Color(0xFF4A3000);
 
@@ -158,8 +155,8 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
     glass: Color(0xB8101A2E),
     glassBorder: Color(0x33FFFFFF),
     gradient: SColors.brandGradient,
-    onGradient: SColors.onPrimaryDark,
-    glow: Color(0x55FF6A2E),
+    onGradient: SColors.brandOnPrimary,
+    glow: Color(0x552A62F0),
     shimmerBase: SColors.surfaceMutedDark,
     shimmerHighlight: SColors.surfaceHighDark,
   );
@@ -172,9 +169,9 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
     info: SColors.infoLight,
     glass: Color(0xCCFFFFFF),
     glassBorder: Color(0x1A0B1636),
-    gradient: <Color>[Color(0xFFB81506), Color(0xFFD02A06), Color(0xFFC24400)],
+    gradient: <Color>[Color(0xFF0A2A8F), Color(0xFF0B46C8), Color(0xFF0F5ADB)],
     onGradient: SColors.onPrimaryLight,
-    glow: Color(0x33C41A0A),
+    glow: Color(0x330B3BB5),
     shimmerBase: SColors.surfaceMutedLight,
     shimmerHighlight: SColors.surfaceRaisedLight,
   );

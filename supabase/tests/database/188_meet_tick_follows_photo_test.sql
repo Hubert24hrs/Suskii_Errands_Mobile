@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(150);
+SELECT plan(157);
 
 -- ---------------------------------------------------------------------------
 -- People and helpers.
@@ -25,7 +25,8 @@ FROM unnest(ARRAY['officer', 'moderator', 'viewer', 'ada', 'bola', 'chika', 'day
                   'gozie', 'hauwa', 'ife', 'jide', 'kemi', 'lola', 'musa', 'ngozi', 'obi', 'pelumi',
                   'quadri', 'rita', 'sola', 'tolu', 'uche', 'vera', 'wale', 'xena', 'yemi', 'zara',
                   'amara', 'bayo', 'clara', 'dele', 'ebele', 'farida', 'gbenga', 'halima', 'ikenna',
-                  'joke', 'kunle', 'lami', 'mide', 'nkem', 'ola', 'peju', 'remi', 'sade', 'tara'])
+                  'joke', 'kunle', 'lami', 'mide', 'nkem', 'ola', 'peju', 'remi', 'sade', 'tara',
+                  'titi', 'ufoma', 'vivi', 'wura', 'abel', 'bisi'])
      WITH ORDINALITY u (name, n);
 INSERT INTO auth.users (id, phone)
 SELECT p.id, '23480018800' || right(p.id::text, 2) FROM people p;
@@ -1079,6 +1080,69 @@ SELECT is(pg_temp.attempt('clara_selfie'), NULL, 'and does');
 UPDATE public.remote_config SET value = value || '{"verification_undecided_days": 29}'
 WHERE key = 'meet.retention' AND country_code IS NULL;
 SELECT is(private.meet_verification_daily() ->> 'unanswered_closed', '1', 'the setting is what counts');
+
+-- Somebody who writes that they are under 18 is on hold for a case and not for a report, and the selfie
+-- waits as long as the case does. Titi writes it; Ufoma writes it while on hold for something else
+-- already; Vivi is on hold for that other thing alone; Wura shares a phone with Titi.
+SELECT pg_temp.member(n), pg_temp.photo(n, 'one', 0), pg_temp.selfie(n, 'selfie'),
+       pg_temp.sent_ago(n || '_selfie', interval '45 days')
+FROM unnest(ARRAY['titi', 'ufoma', 'vivi', 'wura']) n;
+INSERT INTO public.meet_reports (origin, subject_user_id, subject_profile_id, subject_kind,
+                                 subject_id, reason_code, priority, held_subject, sla_due_at)
+SELECT 'system', pg_temp.uid(n), pg_temp.id(n), 'meet_profile', pg_temp.id(n)::text, 'harassment', 2,
+       true, now() + interval '24 hours' FROM unnest(ARRAY['ufoma', 'vivi']) n;
+UPDATE public.meet_profiles SET hold_reason = 'report_threshold', hold_at = now()
+WHERE id = ANY (pg_temp.ids('ufoma', 'vivi'));
+INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash)
+SELECT pg_temp.uid(n), 'android', 'handset-of-titi-188' FROM unnest(ARRAY['titi', 'wura']) n;
+CREATE FUNCTION pg_temp.writes_an_age(p_name text) RETURNS void LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_temp.act(p_name);
+  PERFORM public.meet_save_profile('key-188-writes-' || p_name, NULL, 'I am 16 years old and love music',
+                                   NULL, NULL, NULL, NULL, NULL);
+END $fn$;
+SELECT pg_temp.writes_an_age(n) FROM unnest(ARRAY['titi', 'ufoma']) n;
+SELECT is((SELECT string_agg(n || ' ' || coalesce(mp.hold_reason, 'free'), ', ' ORDER BY n)
+           FROM unnest(ARRAY['titi', 'ufoma', 'vivi', 'wura']) n
+           JOIN public.meet_profiles mp ON mp.id = pg_temp.id(n)),
+  'titi underage_report, ufoma report_threshold, vivi report_threshold, wura free',
+  'the profile keeps the first reason it was put on hold for');
+SELECT is(private.meet_verification_daily() ->> 'unanswered_closed', '2', 'two of the four selfies end');
+SELECT is((SELECT string_agg(n || ': ' || pg_temp.attempt(n || '_selfie'), '; ' ORDER BY n)
+           FROM unnest(ARRAY['titi', 'ufoma', 'vivi', 'wura']) n),
+  'titi: submitted, picture kept, erased 0; ufoma: submitted, picture kept, erased 0; '
+  || 'vivi: expired, no picture, erased 1; wura: expired, no picture, erased 1',
+  'the one of somebody whose age is being looked at waits, whatever else they are on hold for');
+SELECT pg_temp.act('moderator');
+SELECT is((SELECT string_agg(public.admin_meet_decide_case('key-188-case-' || n, c.id, false, NULL)
+                             ->> 'status', ' ')
+           FROM unnest(ARRAY['titi', 'ufoma']) n
+           JOIN public.moderation_cases c ON c.subject_kind = 'meet_profile'
+                                         AND c.subject_id = pg_temp.id(n)::text AND c.status = 'open'),
+  'overturned overturned', 'a person decides both cases');
+SELECT is(private.meet_verification_daily() ->> 'unanswered_closed', '2', 'and the next run ends the other two');
+
+-- Bisi makes her profile on the phone of Abel, who is held for a report about a child. She is on hold for
+-- it too, no report names her, and her selfie waits as long as that one does.
+SELECT pg_temp.member('abel');
+INSERT INTO public.meet_reports (origin, subject_user_id, subject_profile_id, subject_kind,
+                                 subject_id, reason_code, priority, held_subject, sla_due_at)
+VALUES ('system', pg_temp.uid('abel'), pg_temp.id('abel'), 'meet_profile', pg_temp.id('abel')::text,
+        'child_safety', 1, true, now() + interval '2 hours');
+INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash)
+SELECT pg_temp.uid(n), 'android', 'handset-of-abel-188' FROM unnest(ARRAY['abel', 'bisi']) n;
+SELECT pg_temp.member('bisi'), pg_temp.photo('bisi', 'one', 0), pg_temp.selfie('bisi', 'selfie'),
+       pg_temp.sent_ago('bisi_selfie', interval '45 days');
+SELECT is((SELECT mp.hold_reason FROM public.meet_profiles mp WHERE mp.id = pg_temp.id('bisi')) || ', '
+          || (private.meet_verification_daily() ->> 'unanswered_closed') || ', '
+          || pg_temp.attempt('bisi_selfie'),
+  'child_safety_report, 0, submitted, picture kept, erased 0',
+  'a report about a child keeps the selfie of whoever is on hold with the person it names');
+UPDATE public.meet_reports SET status = 'dismissed', outcome = 'dismissed', resolved_at = now()
+WHERE subject_user_id = pg_temp.uid('abel');
+SELECT is((private.meet_verification_daily() ->> 'unanswered_closed') || ', '
+          || pg_temp.attempt('bisi_selfie'),
+  '1, expired, no picture, erased 1', 'and it ends with the run after that report is closed');
 
 -- The same run looks after the ticks.
 UPDATE public.meet_photos ph

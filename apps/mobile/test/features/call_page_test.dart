@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/providers.dart';
@@ -39,11 +40,21 @@ class _Calls implements CallAdapter {
   Future<void> endCall(String sessionId) async => ended.add(sessionId);
 }
 
+double _contrast(Color a, Color b) {
+  final x = a.computeLuminance() + 0.05;
+  final y = b.computeLuminance() + 0.05;
+  return x > y ? x / y : y / x;
+}
+
 void main() {
   late _Calls calls;
 
   /// The errand's page with the call page on top of it, still connecting.
-  Future<AppLocalizations> open(WidgetTester tester) async {
+  Future<AppLocalizations> open(
+    WidgetTester tester, {
+    ThemeData? theme,
+    bool autoStart = true,
+  }) async {
     // Made here, not in setUp: its answers come on the test's own clock.
     calls = _Calls();
     final router = GoRouter(
@@ -52,7 +63,7 @@ void main() {
         GoRoute(
           path: '/call',
           builder: (_, _) =>
-              const CallPage(jobId: 'job-1', returnPath: '/', autoStart: true),
+              CallPage(jobId: 'job-1', returnPath: '/', autoStart: autoStart),
         ),
       ],
     );
@@ -62,6 +73,7 @@ void main() {
         overrides: [callAdapterProvider.overrideWithValue(calls)],
         child: MaterialApp.router(
           routerConfig: router,
+          theme: theme,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
         ),
@@ -70,7 +82,10 @@ void main() {
     unawaited(router.push('/call'));
     await tester.pumpAndSettle();
     final l10n = AppLocalizations.of(tester.element(find.byType(CallPage)));
-    expect(find.text(l10n.callConnecting), findsOneWidget);
+    expect(
+      find.text(l10n.callConnecting),
+      autoStart ? findsOneWidget : findsNothing,
+    );
     return l10n;
   }
 
@@ -94,6 +109,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls.ended, <String>['call-1']);
     });
+  }
+
+  // 2026-12-31, on a phone: the page stands on the opposite of the theme, and
+  // Cancel was the theme's own dark blue on near-black.
+  for (final (name, theme) in <(String, ThemeData)>[
+    ('light', SAppTheme.light()),
+    ('dark', SAppTheme.dark()),
+  ]) {
+    for (final failed in <bool>[true, false]) {
+      final page = failed ? 'failed call' : 'call not started yet';
+      testWidgets('Cancel can be read on a $page ($name)', (tester) async {
+        final l10n = await open(tester, theme: theme, autoStart: failed);
+        if (failed) {
+          calls.connected.completeError(Exception('no line'));
+          await tester.pumpAndSettle();
+        }
+        final words = tester.widget<RichText>(
+          find.descendant(
+            of: find.text(l10n.actionCancel),
+            matching: find.byType(RichText),
+          ),
+        );
+        final ground = tester
+            .widget<Scaffold>(
+              find.descendant(
+                of: find.byType(CallPage),
+                matching: find.byType(Scaffold),
+              ),
+            )
+            .backgroundColor!;
+        expect(
+          _contrast(words.text.style!.color!, ground),
+          greaterThanOrEqualTo(4.5),
+        );
+      });
+    }
   }
 
   testWidgets('a call that connects with its page open goes on', (

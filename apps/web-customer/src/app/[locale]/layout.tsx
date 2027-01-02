@@ -20,6 +20,8 @@ export async function generateMetadata({
   if (!isLocale(locale)) return {};
   const dict = await getDictionary(locale);
   return {
+    // The picture of a shared link needs a whole address.
+    metadataBase: new URL('https://app.suskiierrand.com'),
     title: dict.meta.title,
     description: dict.meta.description,
     alternates: {

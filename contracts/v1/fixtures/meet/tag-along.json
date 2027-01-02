@@ -422,7 +422,7 @@
   "number_for_everybody": {
     "rpc": "meet_tag_along_count",
     "answer": 12,
-    "note": "For the page of somebody who cannot take part yet: how many people of their Meet country are looking for company right now. People, not Tag alongs; 100 means at least 100. null for somebody with the tick and a plan, who has the list. With null, 0 or any error an app says nothing about it. It is for whomever the feature is listed, and never belongs beside a price or on the page of the plans."
+    "note": "For the page of somebody who cannot take part yet: how many people of their Meet country are looking for company right now. People, not Tag alongs; 100 means at least 100. null for somebody with a plan whose selfie was approved: they have the list, and read no number either while another main photo keeps the tick away. With null, 0 or any error an app says nothing about it. It is for whomever the feature is listed, and never belongs beside a price or on the page of the plans."
   },
   "reporting": {
     "rpc": "meet_report",

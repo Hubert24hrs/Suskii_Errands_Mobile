@@ -44,8 +44,8 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
           aria-label={dict.header.appName}
         >
           <span className="relative inline-flex">
-            <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
-            <HolidayHat logoWidth={28} logoHeight={32} />
+            <Image src="/brand/suskii_logo.webp" alt="" width={32} height={32} priority />
+            <HolidayHat logoWidth={32} logoHeight={32} />
           </span>
           {/* The logo stands alone on a phone, and beside the links until there is room for both. */}
           <span className="hidden sm:inline lg:hidden xl:inline">{dict.header.appName}</span>
