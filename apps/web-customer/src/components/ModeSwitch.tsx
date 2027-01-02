@@ -20,7 +20,8 @@ export function useModeSwitch(locale: Locale) {
   const inProvider = pathname.startsWith(`/${locale}/provider`);
   const [switching, setSwitching] = useState(false);
 
-  async function switchTo(mode: 'customer' | 'provider') {
+  /** With `onFailure` the page it was pressed on says why it stays. */
+  async function switchTo(mode: 'customer' | 'provider', onFailure?: (error: unknown) => void) {
     if (visitor) {
       rememberThisPage(locale);
       router.push(`/${locale}/auth`);
@@ -31,7 +32,9 @@ export function useModeSwitch(locale: Locale) {
       await userRepository.setActiveMode(mode, newIdempotencyKey());
       router.push(mode === 'provider' ? `/${locale}/provider` : `/${locale}`);
     } catch (error) {
-      if (mode === 'provider' && isAppError(error, ErrorCodes.providerNotVerified)) {
+      if (onFailure !== undefined) {
+        onFailure(error);
+      } else if (mode === 'provider' && isAppError(error, ErrorCodes.providerNotVerified)) {
         router.push(`/${locale}/provider/onboarding`);
       } else if (mode === 'customer') {
         router.push(`/${locale}`);

@@ -16,13 +16,17 @@ const offerColumns =
   'id, thread_id, request_id, provider_id, author_side, amount_minor, ' +
   'currency, message, status, round, expires_at, created_at';
 
+/** How long a provider's card is kept, in milliseconds. */
+const CARD_AGE = 2 * 60_000;
+
 export class SupabaseOfferRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
 
-  /** provider id → get_provider_card row, cached for the session (ratings and
-   * trust levels drift slowly; offers arrive faster than cards change). A
-   * lookup that failed is not an answer, so it is not kept. */
-  private readonly providerCards = new Map<string, Row | null>();
+  /** provider id → get_provider_card row and when it was read. Offers arrive
+   * faster than cards change, so a card is kept for a while, and no longer:
+   * "Verified" has to go away once an approval is taken back. A lookup that
+   * failed is not an answer, so it is not kept. */
+  private readonly providerCards = new Map<string, { row: Row | null; readAt: number }>();
 
   /** Emits the offer list (oldest first) immediately, then on every change. */
   watchOffers(requestId: string, onChange: (offers: Offer[]) => void): Unsubscribe {
@@ -146,19 +150,20 @@ export class SupabaseOfferRepository {
   /** The provider's card, or null when there is none to show yet: an offer nobody can see
    * because its author's name did not load is worse than one without the name. */
   private async providerCard(providerId: string): Promise<Row | null> {
-    if (this.providerCards.has(providerId)) {
-      return this.providerCards.get(providerId) ?? null;
-    }
+    const known = this.providerCards.get(providerId);
+    const now = Date.now();
+    if (known !== undefined && now - known.readAt < CARD_AGE) return known.row;
     let rows: Row[];
     try {
       rows = (await this.gateway.rpc('get_provider_card', {
         p_provider_id: providerId,
       })) as Row[];
     } catch {
-      return null;
+      // The last card stands until there is another one. It is asked for again the next time.
+      return known?.row ?? null;
     }
-    const card = rows.length === 0 ? null : rows[0];
-    this.providerCards.set(providerId, card);
-    return card;
+    const row = rows.length === 0 ? null : rows[0];
+    this.providerCards.set(providerId, { row, readAt: now });
+    return row;
   }
 }

@@ -11,6 +11,7 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
+import '../shared/face_check_unavailable.dart';
 
 /// Per-step KYC form, shown in a modal sheet from the checklist. Builds the
 /// typed input for [kind] and submits via the KYC repository — the mock
@@ -65,10 +66,13 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
       bootstrap.value?.countryPack.offeredIdTypes ?? fallbackIdTypes;
 
   /// The kind picked while it is on offer, else the first offered: nothing
-  /// picked yet, or a pack that arrived after the pick.
+  /// picked yet, or a pack that arrived after the pick. Empty where the pack
+  /// names only kinds this app has no words for.
   String _chosenIdType(List<String> offered) {
     final picked = _idType;
-    return picked != null && offered.contains(picked) ? picked : offered.first;
+    return picked != null && offered.contains(picked)
+        ? picked
+        : offered.firstOrNull ?? '';
   }
 
   String get _idTypeToSubmit =>
@@ -182,6 +186,7 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
     });
     try {
       final adapter = ref.read(identityVerificationAdapterProvider);
+      if (adapter == null) return;
       final session = await adapter.startLivenessSession();
       final result = await adapter.captureLiveness(session.sessionId);
       if (!mounted) return;
@@ -216,7 +221,8 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   }
 
   bool get _canSubmit => switch (widget.kind) {
-    KycStepKind.governmentId => _idNumber.text.trim().isNotEmpty,
+    KycStepKind.governmentId =>
+      _idTypeToSubmit.isNotEmpty && _idNumber.text.trim().isNotEmpty,
     KycStepKind.providerFacial => false, // submits via the capture button
     // The number was given in the ID number step; this step is the photo the
     // officer holds it against, and only the photo is sent.
@@ -401,6 +407,9 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   }
 
   Widget _providerFacialFields(AppLocalizations l10n) {
+    if (ref.watch(identityVerificationAdapterProvider) == null) {
+      return const FaceCheckUnavailable();
+    }
     final theme = Theme.of(context);
     final failureKey = _livenessFailureKey;
     return Column(

@@ -92,9 +92,14 @@ export function bucketAccepts(bucket: UploadBucket, file: Blob): boolean {
 
 /**
  * A document as it should be uploaded: a PDF as it is, anything else through
- * `prepareImageForUpload`, so a photo of an ID or a proof keeps its pixels and loses its
- * metadata. `bucketAccepts` then decides whether the result may go.
+ * `prepareImageForUpload`, so a photo of a proof keeps its pixels and loses its metadata.
+ * `bucketAccepts` then decides whether the result may go.
  */
 export async function prepareDocumentForUpload(file: File): Promise<File> {
-  return file.type === PDF ? file : prepareImageForUpload(file);
+  return (await redrawnDocument(file)) ?? file;
+}
+
+/** The same for what must never go up as the camera made it: null when it cannot be redrawn. */
+export async function redrawnDocument(file: File): Promise<File | null> {
+  return file.type === PDF ? file : reencodeImage(file);
 }

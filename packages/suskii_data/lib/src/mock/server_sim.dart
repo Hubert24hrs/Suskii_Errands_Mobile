@@ -41,6 +41,82 @@ String? simulateContactPhoneInput(String input, {String? callingCode}) {
   return e164.hasMatch(completed) ? completed : null;
 }
 
+/// The pack's own word for the kind of ID [typed], as
+/// `private.canonical_id_type` finds it, or null when the country does not
+/// take that kind. Only the letters count, and a NIN and a national ID are
+/// one kind under two names.
+String? simulateIdType(CountryPack pack, String typed) {
+  String letters(String kind) =>
+      kind.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
+  final asked = switch (letters(typed)) {
+    'driverslicense' => 'driverslicence',
+    'intlpassport' || 'internationalpassport' => 'passport',
+    final other => other,
+  };
+  for (final wanted in <String>[
+    asked,
+    if (asked == 'nin') 'nationalid',
+    if (asked == 'nationalid') 'nin',
+  ]) {
+    for (final kind in pack.acceptedIdTypes) {
+      if (letters(kind) == wanted) return kind;
+    }
+  }
+  return null;
+}
+
+/// The ID number as `private.check_id_number` keeps it, or null where it
+/// raises ERR_INVALID_ARGUMENT: the letters A to Z and digits, four to forty
+/// of them, eleven digits for a NIN or a BVN from Nigeria, and any length up
+/// to 200 for a number from Rwanda. [country] is the one that issued it.
+String? simulateIdNumber(String country, String idType, String typed) {
+  final number = cleanIdNumber(typed).toUpperCase();
+  final length = number.length;
+  final fits =
+      RegExp(r'^[A-Z0-9]+$').hasMatch(number) &&
+      switch (country) {
+        'RW' => length <= 200,
+        'NG' when idType == 'nin' || idType == 'bvn' => RegExp(
+          r'^[0-9]{11}$',
+        ).hasMatch(number),
+        _ => length >= 4 && length <= 40,
+      };
+  return fits ? number : null;
+}
+
+/// The register a number is from (`private.id_register`): Rwanda numbers the
+/// cards of its citizens, of foreign residents and of refugees in one.
+String simulateIdRegister(String country, String idType) =>
+    country == 'RW' && (idType == 'resident_id' || idType == 'refugee_id')
+    ? 'national_id'
+    : idType;
+
+/// A name as `private.legal_name` keeps it, or null when it is none: one to
+/// eighty letters of any language, with spaces, hyphens and apostrophes.
+String? simulateLegalName(String? typed) {
+  final name = (typed ?? '')
+      .replaceAll(RegExp(r'[\u00AD\u200B-\u200F\u2060-\u206F\uFEFF]'), '')
+      .replaceAll(RegExp('[\u2018\u2019\u02BC\uFF07]'), "'")
+      .replaceAll(RegExp('[\u2010\u2011]'), '-')
+      .trim()
+      .replaceAll(RegExp(r'\s+'), ' ');
+  return name.length <= 80 &&
+          RegExp(r'\p{L}', unicode: true).hasMatch(name) &&
+          RegExp(r"^[\p{L}\p{M} '-]+$", unicode: true).hasMatch(name)
+      ? name
+      : null;
+}
+
+/// Whether somebody born on [birth] may be a provider on the day [today]: 18
+/// to 100 years old (`private.check_id_details`).
+bool simulateIsProviderAge(DateTime birth, DateTime today) {
+  final hadBirthday =
+      today.month > birth.month ||
+      (today.month == birth.month && today.day >= birth.day);
+  final age = today.year - birth.year - (hadBirthday ? 0 : 1);
+  return age >= 18 && age <= 100;
+}
+
 /// The customer's charge as `get_payment_quote` computes it (ADR-0040): the
 /// service charge on the agreed price before any promo, goods money on top,
 /// and no fee surcharge on the goods while the platform bears the gateway's

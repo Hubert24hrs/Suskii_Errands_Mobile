@@ -26,6 +26,7 @@ These are **research drafts** of the per-country configuration from `master_spec
 | `placeholder` | Must be calibrated with pilot data (guardrails, multipliers) |
 
 - A country may go `live` only when every field is `verified` or explicitly accepted by the client in the go-live checklist ([compliance-checklist-and-dpia.md](../compliance-checklist-and-dpia.md#3-country-go-live-checklist)).
+- **`kyc.id_kinds_note`** (2026-12-30; in Rwanda's file `single_digital_id` and `one_register`) says what was found about the cards people there have: who has which, what their numbers look like, when they end. The kinds as built are `config.client.accepted_id_types`, with words for a kind in `id_type_details` (ADR-0070). What has to be done before a country opens is in [RB-08](../../runbooks/RB-08-country-go-live.md#the-id-form-in-a-new-country-added-2026-12-30-adr-0070).
 - Phone validation uses libphonenumber (server and client). The regexes here are indicative only.
 - Open decisions referenced (OD-xx) are listed in [CHECKPOINT-PHASE-0.md](../CHECKPOINT-PHASE-0.md).
 
@@ -49,6 +50,7 @@ payments:
   funds_holding_model
 kyc:
   vendor_routing: { primary, fallback }
+  id_kinds_note
   customer: { accepted_id_types[], facial_verification }
   provider: { accepted_id_types[], police_clearance: { document_name, issuer, portal, fee_note, validity_months, accept_issued_within_months, revalidate_every_months, verification_channel }, address_verification, guarantor }
   business_registration_documents[]

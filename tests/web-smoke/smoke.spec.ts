@@ -121,6 +121,16 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
+/** A picture of one dot. The form of an ID shows what was taken, so here it has to be a real one. */
+const ID_PHOTO = {
+  name: 'id.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    'base64',
+  ),
+};
+
 /** Sets the switches of the mock backend on the page that is open (MockBehavior), and only these. */
 const setBehavior = (page: Page, behavior: Record<string, unknown>) =>
   page.evaluate((b) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(b)), behavior);
@@ -1151,10 +1161,14 @@ test.describe('customer: nearest providers', () => {
     await page.getByTestId('offers-sort-best').click();
     await expect(page.getByText('Ranked by price and reputation together')).toBeVisible();
     // 2026-12-22: the level was the server's own word, and somebody without jobs had 0.00 stars.
-    await expect(page.getByTestId('offer-record-offer-1a')).toHaveText(
-      'Verified · ★ 4.7 · 89 ratings · 312 jobs done',
-    );
+    await expect(page.getByTestId('offer-record-offer-1a')).toHaveText('★ 4.7 · 89 ratings · 312 jobs done');
     await expect(page.getByTestId('offer-record-offer-1c')).toHaveText('New on Suskii, no jobs yet');
+    // 2026-12-30: "Verified" stands beside the name of somebody whose ID staff have approved, and says
+    // on a tap what it means. Nobody else gets a word about it.
+    const verified = page.getByTestId('offer-provider-offer-1a');
+    await verified.getByRole('button', { name: "Verified. Suskii has checked this provider's ID." }).click();
+    await expect(verified.getByTestId('verified-badge-meaning')).toHaveText("Suskii has checked this provider's ID.");
+    await expect(page.getByTestId('offer-provider-offer-1c')).toHaveText('Tunde Bakare');
     expect(errors).toEqual([]);
   });
 });
@@ -1551,71 +1565,125 @@ test.describe('provider mode', () => {
     expect(errors).toEqual([]);
   });
 
-  // 2026-12-30: a provider typed the number of their ID, read that it was in review and left. Nobody
-  // can check a number without the photo.
-  test('the number of an ID leads to its photo, and only then to the review', async ({ page }) => {
-    const errors = watchErrors(page);
-    await page.addInitScript(() =>
-      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
+  const startAs = (page: Page, currentUserId: string) =>
+    page.addInitScript(
+      (behavior) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(behavior)),
+      { currentUserId },
     );
+  const NO_CONNECTION = 'No connection. Check your network and try again.';
+
+  // 2026-12-30: a provider typed the number of their ID, read that it was in review and left. Nobody can
+  // check a number without the photo, so the two are one form and one tap.
+  test('an ID goes out in one form and with one tap', async ({ page }) => {
+    const errors = watchErrors(page);
+    await startAs(page, 'user-chidi');
     await page.goto(`${base}/en/provider/verification`);
+    const id = page.getByTestId('kyc-id');
+    await expect(id).toContainText('Not started');
     const next = page.getByTestId('kyc-next');
-    const submit = page.getByTestId('kyc-submit-review');
-    await expect(next).toHaveText('Next: Government ID number');
-    await expect(submit).toHaveCount(0);
+    await expect(next).toHaveText('Add your ID');
     await next.click();
-    await page.getByTestId('kyc-id-number').fill('12345678901');
-    await page.getByTestId('kyc-save-government_id').click();
+    // The kind comes first, and the rest speaks of it.
+    await expect(page.getByTestId('id-number')).toHaveCount(0);
+    await page.getByTestId('id-kind').selectOption({ label: 'National Identification Number (NIN)' });
+    await expect(page.getByTestId('id-photo-hint')).toHaveText(
+      'Take a clear photo of your National ID card or NIN slip.',
+    );
+    await page.getByTestId('id-number').fill('12345');
+    await page.getByTestId('id-send').click();
+    await expect(page.getByTestId('id-problem')).toHaveText([
+      'A NIN has exactly 11 digits. Check the number and try again.',
+      'Add a photo of your ID.',
+    ]);
+    await expect(page.getByTestId('id-number')).toBeFocused();
 
-    // The photo's form opens by itself; closed again, the button still names it.
-    const photo = page.getByTestId('kyc-form-id_document_capture');
-    await expect(photo).toBeVisible();
-    await expect(page.getByTestId('kyc-form-government_id')).toHaveCount(0);
-    await page.getByTestId('kyc-open-id_document_capture').click();
-    await expect(photo).toHaveCount(0);
-    await expect(submit).toHaveCount(0);
-    await expect(next).toHaveText('Next: Photo of your ID');
-    await next.click();
-    await photo
-      .getByLabel('Upload a photo or PDF')
-      .setInputFiles({ name: 'id.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
-    await page.getByTestId('kyc-save-id_document_capture').click();
-
-    await expect(photo).toHaveCount(0);
+    await page.getByTestId('id-number').fill('12345678901');
+    await page.getByTestId('id-photo-file').setInputFiles(ID_PHOTO);
+    await expect(id.getByRole('img', { name: 'The photo you took' })).toBeVisible();
+    await expect(page.getByTestId('id-photo')).toHaveText('Take it again');
+    await expect(page.getByTestId('id-problem')).toHaveCount(0);
+    await page.getByTestId('id-send').click();
+    await expect(page.getByTestId('kyc-id-body')).toHaveText(
+      'We have your ID. We tell you here and in the app when somebody has looked at it.',
+    );
+    await expect(id).toContainText('Pending');
+    // That was all: there is nothing more to press.
+    await expect(page.getByTestId('id-form')).toHaveCount(0);
     await expect(next).toHaveCount(0);
-    await submit.click();
-    await expect(page.getByText('Submitted for review.')).toBeVisible();
-    await expect(submit).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
-  // A person who is not told why sends the same photo again. On a weak connection the second press
-  // sent a second copy, and the server refused that for good although it had the first.
-  test('a refused photo of an ID says why, and a lost answer does not stand in the way', async ({ page }) => {
-    const keza = { currentUserId: 'user-keza' };
+  test('somebody whose photo is missing reads that, and sends just the photo', async ({ page }) => {
     const errors = watchErrors(page);
-    await page.addInitScript(
-      (behavior) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(behavior)),
-      keza,
+    await startAs(page, 'user-ife');
+    await page.goto(`${base}/en`);
+    await expect(page.getByTestId('home-provider-reminder')).toContainText(
+      'We have your number. Only the photo of your ID is missing.',
     );
-    await page.goto(`${base}/en/provider/verification`);
-    const why = page.getByTestId('kyc-refused-id_document_capture');
-    await expect(why).toHaveText('We could not read your document. Upload a clearer photo.');
+    await go(page, '/en/provider');
+    const standing = page.getByTestId('provider-standing');
+    await expect(standing).toContainText('Your photo is missing');
+    await standing.getByRole('link', { name: 'Add your photo' }).click();
+    await page.waitForURL(`${base}/en/provider/verification`);
     await page.getByTestId('kyc-next').click();
-    const photo = page.getByTestId('kyc-form-id_document_capture');
-    await photo
-      .getByLabel('Upload a photo or PDF')
-      .setInputFiles({ name: 'id.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+    await expect(page.getByTestId('id-kind-on-file')).toHaveText('National Identification Number (NIN)');
+    await expect(page.getByTestId('id-number')).toHaveCount(0);
+    await page.getByTestId('id-photo-file').setInputFiles(ID_PHOTO);
+    await page.getByTestId('id-send').click();
+    await expect(page.getByTestId('kyc-id')).toContainText('Pending');
+    await go(page, '/en');
+    await expect(page.getByTestId('home-provider-reminder')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
 
-    const send = page.getByTestId('kyc-save-id_document_capture');
-    await setBehavior(page, { ...keza, answersLost: true });
-    await send.click();
-    await expect(photo.getByText('No connection. Check your network and try again.')).toBeVisible();
-    await setBehavior(page, keza);
-    await send.click();
-    await expect(photo).toHaveCount(0);
-    await expect(why).toHaveCount(0);
-    await expect(page.getByTestId('kyc-submit-review')).toBeVisible();
+  // A person who is not told why sends the same photo again.
+  test('a refused photo of an ID says why, and the number stays', async ({ page }) => {
+    const errors = watchErrors(page);
+    await startAs(page, 'user-keza');
+    await page.goto(`${base}/en/provider/verification`);
+    const id = page.getByTestId('kyc-id');
+    await expect(id).toContainText('Rejected');
+    await expect(page.getByTestId('kyc-id-body')).toHaveText('We could not read your document. Upload a clearer photo.');
+    await expect(page.getByTestId('kyc-next')).toHaveText('Send again');
+    await page.getByTestId('kyc-next').click();
+    await expect(id).toContainText('Only your photo was not accepted. We keep the number you sent.');
+    await expect(page.getByTestId('id-number')).toHaveCount(0);
+    await page.getByTestId('id-photo-file').setInputFiles(ID_PHOTO);
+    await page.getByTestId('id-send').click();
+    await expect(id).toContainText('Pending');
+    await expect(id).not.toContainText('We could not read your document');
+    expect(errors).toEqual([]);
+  });
+
+  // On a weak connection the second press sent a second copy, and the server refused that for good
+  // although it had the first. And a first form that came late took the place of a corrected one.
+  test('an ID whose answer got lost is corrected and sent again', async ({ page }) => {
+    const errors = watchErrors(page);
+    await startAs(page, 'user-chidi');
+    await page.goto(`${base}/en/provider/verification`);
+    await page.getByTestId('kyc-next').click();
+    await page.getByTestId('id-kind').selectOption('passport');
+    // A passport of another country.
+    await expect(page.getByTestId('id-issued-by')).toHaveText('Issued by: Nigeria');
+    await page.getByTestId('id-country-change').click();
+    await page.getByTestId('id-country-search').fill('ghana');
+    await page.getByTestId('id-countries').getByRole('button', { name: 'Ghana' }).click();
+    await expect(page.getByTestId('id-issued-by')).toHaveText('Issued by: Ghana');
+    await page.getByTestId('id-number').fill('B12345678');
+    await page.getByTestId('id-photo-file').setInputFiles(ID_PHOTO);
+    await expect(page.getByTestId('id-picture')).toBeVisible();
+
+    await setBehavior(page, { currentUserId: 'user-chidi', answersLost: true });
+    await page.getByTestId('id-send').click();
+    await expect(page.getByTestId('id-failure')).toHaveText(NO_CONNECTION);
+    // Nothing that was typed or taken is gone.
+    await expect(page.getByTestId('id-number')).toHaveValue('B12345678');
+    await expect(page.getByTestId('id-picture')).toBeVisible();
+    await setBehavior(page, { currentUserId: 'user-chidi' });
+    await page.getByTestId('id-number').fill('B12345679');
+    await page.getByTestId('id-send').click();
+    await expect(page.getByTestId('kyc-id')).toContainText('Pending');
+    await expect(page.getByTestId('id-form')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -2915,7 +2983,7 @@ test.describe("customer: somebody else's phone number, written the local way", (
     await form.getByLabel("Guarantor's phone").fill('0801 234 5678');
     await page.getByTestId('kyc-save-guarantor').click();
     await expect(form).toHaveCount(0);
-    await expect(page.getByTestId('kyc-step-guarantor')).toContainText('In review');
+    await expect(page.getByTestId('kyc-step-guarantor')).toContainText('Pending');
     expect(errors).toEqual([]);
   });
 });

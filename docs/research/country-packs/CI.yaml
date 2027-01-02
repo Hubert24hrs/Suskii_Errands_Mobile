@@ -65,6 +65,12 @@ payments:
     single_approver: 200000
     second_approver: 1000000
 kyc:
+  id_kinds_note: >-   # read 2026-12-30
+    Law 2013-450, Art. 7: a permit of ARTCI comes first for a national identification number, and for any
+    identifier of that sort, telephone numbers named among them [V: the law, a copy at afapdp.org]; it joins what
+    data_protection.registration lists (OD-70; RB-08, The ID form in a new country). The new card has a number
+    of 11 digits, which is printed on its back, the old one a letter and 10 digits; cards of 2009 ended on
+    31 March 2022 [S].
   customer:
     accepted_id_types: [NATIONAL_ID, PASSPORT]   # [A] built as ["national_id", "passport"]; the CNI and a passport
   provider:
@@ -122,6 +128,7 @@ _status:
   payments.payout_rails.mobile_money: VERIFY-IN-RESEARCH
   payments.withdrawal_limits_minor: assumption
   kyc: assumption
+  kyc.id_kinds_note: verified   # the article; the numbers as tagged
   tax: counsel_required
   data_protection: secondary
   safety.emergency_numbers: secondary

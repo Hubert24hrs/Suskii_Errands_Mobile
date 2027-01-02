@@ -69,6 +69,10 @@ const en = {
     ERR_ALREADY_REVIEWED: 'Another admin already reviewed this item.',
     ERR_SENT_AGAIN:
       'This person has sent something new since you opened it. Look at the new one before you decide.',
+    ERR_DECIDED_AGAIN:
+      'This was decided again in the meantime, so nothing was taken back. Look at how it stands now.',
+    ERR_NUMBER_KEPT:
+      'This provider is suspended. Until that is over only a super admin can take back the approval of the ID number.',
     ERR_FILE_NOT_OPENED: 'The document could not be opened. Try again in a moment.',
     ERR_NOT_FOUND: 'This record does not exist or was removed.',
     ERR_MFA_INVALID: 'That authenticator code is not correct. Try again.',
@@ -466,12 +470,15 @@ const en = {
       vehicle_document: 'Vehicle documents',
       provider_details: 'Provider details',
       business_document: 'Business documents',
+      decided: 'Decided',
     },
     statuses: {
       queued: 'Queued',
       in_review: 'In review',
       approved: 'Approved',
       rejected: 'Rejected',
+      expired: 'Expired',
+      not_sent: 'Not sent',
     },
     columns: {
       subject: 'Subject',
@@ -495,10 +502,14 @@ const en = {
       normal: 'Normal',
       high: 'High',
     },
+    openCta: 'Open',
     claimCta: 'Claim',
     approveCta: 'Approve',
     rejectCta: 'Reject',
     reviewBusinessCta: 'Review company',
+    chooseReason: 'Choose a reason',
+    limitNote: 'Only the 200 steps that were sent first are shown here.',
+    onboardedByYou: 'You opened this account yourself, so somebody else has to decide about it.',
     rejectionReasons: {
       docUnreadable: 'Document unreadable',
       docExpired: 'Document expired',
@@ -509,13 +520,13 @@ const en = {
     viewer: {
       viewDocumentCta: 'View document',
       viewDocumentNumberedCta: 'View document {n}',
-      noIdPhoto:
-        'There is no ID photo here yet. Compare the number with the photo before you approve it.',
       shortLivedNotice: 'The document stays open for 60 seconds. Every opening is logged.',
       timeUp: 'The 60 seconds are over. Press View document to see it again.',
       pictureLabel: 'The document they sent',
       resizeCta: 'Make the picture larger or smaller',
       openPdf: 'Open the PDF in a new tab',
+      cannotShow:
+        'This file cannot be shown as a picture. Reject it as unreadable, so that the person sends a new one.',
     },
     // The server's own step names, where one console tab holds more than one of them.
     stepKinds: {
@@ -535,11 +546,8 @@ const en = {
       notice: 'Check it against the document before you approve. Opening it is logged.',
       showCta: 'Show details',
       hideCta: 'Hide details',
-      none: 'Nothing is on file for this step. A rejected ID number is not kept, so the person has to send it again.',
+      none: 'Nothing is on file for this step.',
       fields: {
-        id_type: 'ID type',
-        id_number: 'ID number',
-        issuing_country: 'Issuing country',
         name: 'Name',
         phone_e164: 'Phone',
         relationship: 'Relationship',
@@ -550,8 +558,47 @@ const en = {
         landmark: 'Landmark',
         description: 'Description',
       },
-      idTypes: {
-        nin: 'National Identity Number (NIN)',
+    },
+    // One person's ID: the number they typed and the photo of it, side by side.
+    id: {
+      columns: {
+        person: 'Person',
+        waiting: 'To decide',
+        sent: 'Sent',
+      },
+      waiting: {
+        both: 'Number and photo',
+        number: 'Number',
+        photo: 'Photo',
+      },
+      photoMissing: {
+        notSent: 'No photo yet',
+        refused: 'Photo refused',
+      },
+      waitsForPerson: 'Waits for the person',
+      half: {
+        number: 'ID number',
+        photo: 'ID photo',
+      },
+      accountIn: 'Country of the account: {country}',
+      accountNowhere: 'This account has no country yet.',
+      notice:
+        'Compare the number, the name and the birth date with the photo. They stay on the screen for 60 seconds. Every opening is logged.',
+      timeUp: 'The 60 seconds are over.',
+      noCode: 'The ID was not opened, because no code was entered.',
+      open: 'Open the ID',
+      openAgain: 'Open the ID again',
+      nothing: 'Nothing is on file here any more. A refused number is not kept.',
+      fields: {
+        idType: 'Type of ID',
+        idNumber: 'ID number',
+        issuingCountry: 'Issued by',
+        firstName: 'First name',
+        lastName: 'Surname',
+        dateOfBirth: 'Date of birth',
+      },
+      types: {
+        nin: 'National Identification Number (NIN)',
         bvn: 'Bank Verification Number (BVN)',
         voters_card: "Voter's card",
         drivers_licence: "Driver's licence",
@@ -559,7 +606,113 @@ const en = {
         national_id: 'National ID',
         ghana_card: 'Ghana Card',
         sa_id: 'South African ID',
+        resident_id: 'Resident ID card (foreign residents)',
+        refugee_id: 'Refugee ID card',
       },
+      notGiven: 'Not given',
+      countryNotNamed: 'The person did not name a country. This is the country of their account.',
+      numberNotSent: 'The person has not sent a number yet. The app and the website ask them for it.',
+      numberNotKept: 'A refused number is not kept. The person is asked for it again.',
+      noPhoto: 'No photo yet.',
+      photoAgain: 'Open the photo again',
+      morePhotos: 'Open photo {n}',
+      pictureLabel: 'The photo of the ID they sent',
+      sentOn: 'Sent on {date}.',
+      approvedOn: 'Approved on {date}.',
+      approvedNow: 'Approved just now.',
+      rejectedOn: 'Rejected on {date}: {reason}.',
+      rejectedNow: 'Rejected just now: {reason}.',
+      otherAccount:
+        'This number is also on file for another account, under another country. Compare everything with the photo, and approve it only if you are sure.',
+      // Why a half cannot be approved.
+      block: {
+        photoNotSent:
+          'No photo yet, so there is nothing to compare this number with. The app and the website ask the person for the photo. You can approve the number once it is here.',
+        photoRefused:
+          'The photo was refused, so there is nothing to compare this number with. You can approve it once a new photo is here.',
+        photoExpired:
+          'The photo is out of date, so there is nothing to compare this number with. You can approve it once a new photo is here.',
+        noFile: 'There is no file behind this photo. Reject the photo, so that the person sends a new one.',
+        notOnFile: 'No number is on file behind this step. Reject it, so that the person sends the number again.',
+        notSeen: 'Look at the photo first. You can approve this once the photo was on the screen.',
+        notAllSeen:
+          'There are {n} photos of this ID. You can approve this once each of them was on the screen.',
+      },
+      reject: {
+        number: 'Reject the ID number',
+        photo: 'Reject the ID photo',
+        next: 'What the person is asked for next',
+      },
+      asked: {
+        number: 'The number. The photo they sent stays.',
+        photo: 'A new photo. The number they sent stays.',
+        numberAndPhoto: 'The number and a new photo.',
+      },
+      // What the same press does to the other half, because the person is asked for the whole ID.
+      together: {
+        number: {
+          reject:
+            'The number of this ID waits as well. It is rejected together with the photo, because the person has to send both.',
+          takeBack:
+            'The number of this ID is approved. Its approval is taken back together with the photo, because the next ID may have another number.',
+        },
+        photo: {
+          reject:
+            'The photo of this ID waits as well. It is rejected together with the number, because the person has to send both.',
+          takeBack:
+            'The photo of this ID is approved. Its approval is taken back together with the number, because the person has to send both.',
+        },
+      },
+      photoIsLeft: 'The ID number is rejected, and the photo is not yet. Do the same with the photo.',
+      done: {
+        approved: {
+          number: '{name}: the ID number is approved.',
+          photo: '{name}: the ID photo is approved.',
+          both: '{name}: the ID number and the photo are approved.',
+        },
+        rejected: {
+          number: '{name}: the ID number is rejected. The person sees why and is asked again.',
+          photo: '{name}: the ID photo is rejected. The person sees why and is asked again.',
+          both: '{name}: the ID number and the photo are rejected. The person sees why and is asked for both again.',
+        },
+      },
+    },
+    decided: {
+      intro:
+        'What was approved or rejected in the last 90 days, the newest first. Older approvals of a provider who is suspended stay here too. Something that was sent again is back in its own list.',
+      empty: 'Nothing was decided in the last 90 days.',
+      columns: {
+        what: 'What',
+        decision: 'Decision',
+        by: 'Decided by',
+        when: 'When',
+      },
+      nobody: 'Not by a member of staff',
+    },
+    // The approval of an ID number while its provider is suspended.
+    suspended: {
+      listed: 'Provider suspended until {date}.',
+      kept: 'This provider is suspended until {date}. Until then only a super admin can take back the approval of the ID number.',
+      photoNow: 'You can take back the photo now.',
+      otherReason:
+        'For this reason the number would go together with the photo, so choose another reason or ask a super admin.',
+      superAdmin:
+        'This provider is suspended until {date}. Once you take the number back, any account can use it. Do this only if the number belongs to somebody else.',
+    },
+    takeBack: {
+      cta: 'Take back this approval',
+      confirm: 'Take it back',
+      which: '{what} of {name}',
+      follows: 'What follows',
+      verifiedId:
+        'The person is no longer verified and cannot send offers until a new ID is approved.',
+      unverifiedId: 'The person stays unverified and cannot send offers until a new ID is approved.',
+      otherStep:
+        'If their country asks for this, the person is no longer verified and cannot send offers until a new one is approved.',
+      work: 'An errand they agreed to that is not paid yet can no longer be paid for. If a payment is already on its way, the customer gets all of it back. An errand that is paid can still be finished.',
+      told: 'The person sees the reason in the app and on the website.',
+      numberGone: 'The number is taken off file.',
+      done: '{name}: the approval is taken back. The person sees why and is asked again.',
     },
   },
   meetSafety: {

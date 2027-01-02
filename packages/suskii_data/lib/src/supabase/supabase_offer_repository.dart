@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
@@ -18,10 +19,13 @@ class SupabaseOfferRepository implements OfferRepository {
       'id, thread_id, request_id, provider_id, author_side, amount_minor, '
       'currency, message, status, round, expires_at, created_at';
 
-  /// provider id → get_provider_card row, cached for the session (ratings and
-  /// trust levels drift slowly; offers arrive faster than cards change).
-  final Map<String, Map<String, dynamic>?> _providerCards =
-      <String, Map<String, dynamic>?>{};
+  /// provider id → get_provider_card row and when it was read. Offers arrive
+  /// faster than cards change, so a card is kept for [_cardAge], and no longer:
+  /// "Verified" has to go away once an approval is taken back.
+  final Map<String, ({Map<String, dynamic>? row, DateTime readAt})>
+  _providerCards = <String, ({Map<String, dynamic>? row, DateTime readAt})>{};
+
+  static const Duration _cardAge = Duration(minutes: 2);
 
   @override
   Stream<List<Offer>> watchOffers(String requestId) => _gateway
@@ -138,15 +142,24 @@ class SupabaseOfferRepository implements OfferRepository {
   }
 
   Future<Map<String, dynamic>?> _providerCard(String providerId) async {
-    if (_providerCards.containsKey(providerId)) {
-      return _providerCards[providerId];
+    final known = _providerCards[providerId];
+    final now = clock.now();
+    if (known != null && now.difference(known.readAt) < _cardAge) {
+      return known.row;
     }
-    final rows = await _gateway.rpc('get_provider_card', <String, Object?>{
-      'p_provider_id': providerId,
-    });
-    final list = List<Map<String, dynamic>>.from(rows as List<dynamic>);
+    final Object? rows;
+    try {
+      rows = await _gateway.rpc('get_provider_card', <String, Object?>{
+        'p_provider_id': providerId,
+      });
+    } on AppError {
+      // The offers stay on the screen while a card cannot be read again.
+      if (known == null) rethrow;
+      return known.row;
+    }
+    final list = List<Map<String, dynamic>>.from(rows! as List<dynamic>);
     final card = list.isEmpty ? null : list.first;
-    _providerCards[providerId] = card;
+    _providerCards[providerId] = (row: card, readAt: now);
     return card;
   }
 }

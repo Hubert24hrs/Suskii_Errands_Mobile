@@ -13,10 +13,11 @@ import {
   catalogRepository,
   isAppError,
   jobProgressRepository,
+  offerRepository,
   requestRepository,
   userRepository,
 } from '@/lib/repositories';
-import type { JobRequest, JobStatus } from '@/mocks/types';
+import type { JobRequest, JobStatus, Offer } from '@/mocks/types';
 import { HelpWithErrand } from '@/components/HelpWithErrand';
 import { MoneyText } from '@/components/MoneyText';
 import { ReportOrBlock } from '@/components/ReportOrBlock';
@@ -24,6 +25,7 @@ import { RequestPhotos } from '@/components/RequestPhotos';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { Timeline } from '@/components/Timeline';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import {
   categoryLabel,
   errorText,
@@ -141,6 +143,46 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
       </span>
       <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
         {value}
+      </span>
+    </div>
+  );
+}
+
+/** Who does it, for the customer whose errand it is. Their offer carries the name and whether Suskii has
+ * checked their ID, and it is open to nobody else. It is read once: a new visit reads it again. */
+function ProviderRow({ job, providerId, dict }: { job: JobRequest; providerId: string; dict: Dictionary }) {
+  const [offer, setOffer] = useState<Offer>();
+  useEffect(() => {
+    let read = false;
+    let stop = (): void => undefined;
+    stop = offerRepository.watchOffers(job.id, (offers) => {
+      if (read) return;
+      const theirs = offers.filter((o) => o.providerId === providerId).pop();
+      // Without a name their card could not be read, and the next reading asks for it again.
+      if (theirs?.providerName === '') return;
+      setOffer(theirs);
+      read = true;
+      stop();
+    });
+    // The first answer may come before there is anything to stop.
+    if (read) stop();
+    return () => {
+      read = true;
+      stop();
+    };
+  }, [job.id, providerId]);
+
+  if (offer === undefined) return null;
+  return (
+    <div className="flex flex-wrap justify-between gap-md py-sm">
+      <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+        {dict.requests.detail.provider}
+      </span>
+      <span data-testid="request-provider" className="flex flex-wrap items-center gap-x-sm gap-y-xs">
+        <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+          {offer.providerName}
+        </span>
+        {offer.providerVerified ? <VerifiedBadge dict={dict} /> : null}
       </span>
     </div>
   );
@@ -427,6 +469,9 @@ export function RequestDetailClient({
             label={dict.newRequest.categoryLabel}
             value={categoryLabel(dict, categories, job.categoryId)}
           />
+          {job.providerId !== undefined && meQuery.data?.id === job.customerId ? (
+            <ProviderRow job={job} providerId={job.providerId} dict={dict} />
+          ) : null}
           <SummaryRow label={dict.requests.detail.pickup} value={job.pickup.label} />
           {job.pickup.landmarkNote ? (
             <SummaryRow

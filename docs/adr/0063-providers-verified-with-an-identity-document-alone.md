@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted; the number rule and the kinds of ID in decision 3, and the single function for a number in decision 6, superseded by ADR-0070 (2026-12-30) |
 | Date | 2026-12-21 |
 | Deciders | The owner, 2026-12-21: "you can remove the police consent form for service providers, the service providers can be verified by submitting any valid Identification card" (spelling corrected). Claude Code built it the same day |
 | Supersedes | The `police_clearance` step in **ADR-0062 decision 1** (the default list). Every other decision in ADR-0062 stands: the officer's review, one identity per account, no swapping an approved number, ID kinds from the country pack, no customer ID number |

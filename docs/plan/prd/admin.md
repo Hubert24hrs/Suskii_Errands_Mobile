@@ -32,6 +32,12 @@ Conventions in [README.md](README.md) §4. Next.js app built by Kimi Code; every
 - Suspension blocks going online, publishing and withdrawals; active jobs are routed to support for handling.
 - Bans add the verified identity and face template reference to the duplicate-registration block (spec).
 
+> **Reconciled 2026-12-30** (ADR-0070), for AD-05 to AD-07: an ID is one line in the queue, and opening it
+> shows the kind, the number, the country, the name and the birth date beside the photo, for 60 seconds. The
+> queue decides nothing; the number and the photo are decided on that page, each by itself, and a number
+> only beside a photo. A tab *Decided* lists the last 90 days, and an approval can be taken back there with
+> one of four reasons. How staff work with it is RB-05, *Checking an ID by hand*.
+
 ### AD-05 — Work the verification queue
 *As a Verification Officer, I want a queue of pending KYC reviews, so that providers are reviewed in order and on time.*
 - Queue by country, step type and age, with SLA timers; claiming an item prevents two officers reviewing it simultaneously.

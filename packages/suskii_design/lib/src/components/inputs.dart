@@ -18,12 +18,28 @@ class STextField extends StatelessWidget {
     this.textInputAction,
     this.onChanged,
     this.semanticLabel,
+    this.helper,
+    this.focusNode,
+    this.enabled = true,
+    this.personal = false,
+    this.textCapitalization = TextCapitalization.none,
   });
 
   final String label;
   final TextEditingController? controller;
   final String? hint;
+
+  /// A sentence under the field that stays while somebody types, where
+  /// [errorText] takes its place.
+  final String? helper;
   final String? errorText;
+  final FocusNode? focusNode;
+  final bool enabled;
+
+  /// For numbers and names from an ID: the keyboard does not correct them,
+  /// suggest them or learn them.
+  final bool personal;
+  final TextCapitalization textCapitalization;
   final TextInputType? keyboardType;
   final int maxLines;
 
@@ -31,24 +47,47 @@ class STextField extends StatelessWidget {
   final int? maxLength;
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onChanged;
+
+  /// Names the field itself for a screen reader, which otherwise hears
+  /// [label] as a text of its own before it.
   final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
+    final field = TextField(
+      controller: controller,
+      focusNode: focusNode,
+      enabled: enabled,
+      keyboardType: keyboardType,
+      maxLines: maxLines,
+      maxLength: maxLength,
+      textInputAction: textInputAction,
+      textCapitalization: textCapitalization,
+      autocorrect: !personal,
+      enableSuggestions: !personal,
+      enableIMEPersonalizedLearning: !personal,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        hintText: hint,
+        helperText: helper,
+        helperMaxLines: 5,
+        errorText: errorText,
+        // A message that ends in an ellipsis helps nobody.
+        errorMaxLines: 5,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(label, style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: SSpacing.xs),
-        TextField(
-          controller: controller,
-          keyboardType: keyboardType,
-          maxLines: maxLines,
-          maxLength: maxLength,
-          textInputAction: textInputAction,
-          onChanged: onChanged,
-          decoration: InputDecoration(hintText: hint, errorText: errorText),
+        ExcludeSemantics(
+          excluding: semanticLabel != null,
+          child: Text(label, style: Theme.of(context).textTheme.labelLarge),
         ),
+        const SizedBox(height: SSpacing.xs),
+        if (semanticLabel == null)
+          field
+        else
+          Semantics(label: semanticLabel, child: field),
       ],
     );
   }

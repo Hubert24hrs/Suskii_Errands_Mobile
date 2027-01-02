@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import '../enums.dart';
 import '../geo_point.dart';
 import '../money.dart';
+import 'id_type.dart';
 
 part 'catalog.freezed.dart';
 part 'catalog.g.dart';
@@ -124,25 +125,23 @@ abstract class CountryPack with _$CountryPack {
 
     /// The kinds of ID a person here may give, under the pack's own names
     /// and in its order (`countries.config.client.accepted_id_types`):
-    /// Nigeria `nin`, `bvn`, `voters_card`, `drivers_licence`, `passport`;
-    /// Rwanda `national_id`, `passport`. `submit_identity_document` refuses
-    /// any other kind. Empty means the pack names none.
+    /// Nigeria `nin`, `passport`, `drivers_licence`; Rwanda `national_id`,
+    /// `passport`, `drivers_licence`, `resident_id`, `refugee_id`. The server
+    /// refuses any other kind. Empty means the pack names none. A form offers
+    /// [CountryPackSignIn.offeredIdTypes].
     @Default(<String>[]) List<String> acceptedIdTypes,
+
+    /// What the server says about a kind of ID in place of the app's own
+    /// words, by kind (`countries.config.client.id_type_details`). Mostly
+    /// empty.
+    @JsonKey(fromJson: idTypeDetailsFromWire, toJson: idTypeDetailsToWire)
+    @Default(<String, IdTypeDetails>{})
+    Map<String, IdTypeDetails> idTypeDetails,
   }) = _CountryPack;
 
   factory CountryPack.fromJson(Map<String, dynamic> json) =>
       _$CountryPackFromJson(json);
 }
-
-/// The ID kinds offered when the pack names none (an older server):
-/// Nigeria's, the list every form offered before packs carried their own.
-const List<String> fallbackIdTypes = <String>[
-  'nin',
-  'bvn',
-  'voters_card',
-  'drivers_licence',
-  'passport',
-];
 
 extension CountryPackSignIn on CountryPack {
   /// Whether [method] (`phone`, `email`, `google`, `apple`) is offered here.
@@ -156,19 +155,31 @@ extension CountryPackSignIn on CountryPack {
       ? const <PaymentMethod>[PaymentMethod.card]
       : paymentMethods;
 
-  /// The ID kinds the verification forms offer: the pack's own, or
-  /// [fallbackIdTypes] when it names none. A Rwandan is never offered a BVN.
-  List<String> get offeredIdTypes =>
-      acceptedIdTypes.isEmpty ? fallbackIdTypes : acceptedIdTypes;
+  /// The ID kinds the verification forms offer: the pack's own in the pack's
+  /// order, or [fallbackIdTypes] when it names none. A Rwandan is never
+  /// offered a BVN. A kind that has no words anywhere, neither the app's nor
+  /// the server's, is left out, so the list can be empty.
+  List<String> get offeredIdTypes => <String>{
+    for (final kind
+        in acceptedIdTypes.isEmpty ? fallbackIdTypes : acceptedIdTypes)
+      if (isKnownIdType(kind) || (idTypeDetails[kind]?.canStandAlone ?? false))
+        kind,
+  }.toList();
 
-  /// Whether [number] can be a [idType], as `submit_identity_document` counts
-  /// it: a Nigerian NIN and a BVN have eleven digits each, however they are
-  /// spaced. No other length is certain, so nothing else is turned away here.
-  bool idNumberFits(String idType, String number) =>
-      countryCode != 'NG' ||
-      (idType != 'nin' && idType != 'bvn') ||
-      RegExp(r'^[0-9]{11}$')
-          .hasMatch(number.replaceAll(RegExp(r'[\s./-]'), ''));
+  /// Whether an ID of this kind is sent with a picture of it.
+  bool idTypeNeedsPhoto(String idType) =>
+      idTypeDetails[idType]?.needsPhoto ?? true;
+
+  /// Whether [number] can be a [idType], as far as that is certain: a NIN and
+  /// a BVN from Nigeria have eleven digits each, however they are spaced or
+  /// copied. Of anything else only an empty one is turned away here; the
+  /// server judges the rest (`private.identity_number_fits`).
+  bool idNumberFits(String idType, String number) {
+    final cleaned = cleanIdNumber(number);
+    return countryCode == 'NG' && (idType == 'nin' || idType == 'bvn')
+        ? RegExp(r'^[0-9]{11}$').hasMatch(cleaned)
+        : cleaned.isNotEmpty;
+  }
 }
 
 /// One blurred area on the "providers near you" map: the centre of a grid

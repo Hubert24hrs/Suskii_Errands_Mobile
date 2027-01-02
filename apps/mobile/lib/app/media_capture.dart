@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -24,14 +26,18 @@ class CapturedMedia {
 ///
 /// Nothing picked stays on the device: the picker's copies are deleted from
 /// the app's cache once read (see [discardPickedFile]), because these are
-/// identity documents, proofs and receipts.
+/// identity documents, proofs and receipts. Android may close the app while
+/// the camera is open, and the picture then comes back to nobody: that one
+/// goes at the next start, or before the next picture (see
+/// [discardLostPictures]).
 ///
 /// Nothing about where or when it was taken leaves the device either: the
 /// picker copies the original's EXIF, GPS included, into the file it hands
 /// back, so the bytes are stripped of every metadata block before they are
 /// returned (see [_withoutMetadata]). A picture that cannot be stripped with
 /// certainty (an unknown format, an animation, a damaged file) is refused
-/// with a message and the result is null, as if the user had backed out.
+/// with a message and the result is null, as if the user had backed out. So it
+/// is when the camera or the library does not open.
 Future<CapturedMedia?> captureImage(
   BuildContext context, {
   ImagePicker? picker,
@@ -68,14 +74,28 @@ Future<CapturedMedia?> captureImage(
           ),
         );
   if (source == null) return null;
-  final file = await (picker ?? ImagePicker()).pickImage(
-    source: source,
-    maxWidth: maxDimension,
-    maxHeight: maxDimension,
-    imageQuality: 80,
-    // iOS: no photo-library permission just to read the picture's metadata.
-    requestFullMetadata: false,
-  );
+  final camera = picker ?? ImagePicker();
+  await discardLostPictures(picker: camera);
+  final XFile? file;
+  try {
+    file = await camera.pickImage(
+      source: source,
+      maxWidth: maxDimension,
+      maxHeight: maxDimension,
+      imageQuality: 80,
+      // iOS: no photo-library permission just to read the picture's metadata.
+      requestFullMetadata: false,
+    );
+  } on Object catch (error) {
+    if (!_askedTwice(error) && context.mounted) {
+      await _say(context, l10n, switch (source) {
+        ImageSource.gallery => l10n.captureLibraryFailed,
+        ImageSource.camera when cameraOnly => l10n.captureCameraOnlyFailed,
+        ImageSource.camera => l10n.captureCameraFailed,
+      });
+    }
+    return null;
+  }
   if (file == null) return null;
   final List<int> picked;
   try {
@@ -85,7 +105,7 @@ Future<CapturedMedia?> captureImage(
   }
   final stripped = _withoutMetadata(picked);
   if (stripped == null) {
-    if (context.mounted) await _showUnusable(context, l10n);
+    if (context.mounted) await _say(context, l10n, l10n.captureUnusable);
     return null;
   }
   // The type the bytes say, not the file name: the picker's scaled copy keeps
@@ -95,6 +115,13 @@ Future<CapturedMedia?> captureImage(
     contentType: stripped.contentType,
   );
 }
+
+/// A second tap while the camera or the library opens is no failure: the other
+/// of the two requests still brings its picture. Android refuses the second
+/// one, and an iPhone ends the first.
+bool _askedTwice(Object error) =>
+    error is PlatformException &&
+    (error.code == 'already_active' || error.code == 'multiple_request');
 
 /// [bytes] with every metadata block removed (see [stripImageMetadata]), or
 /// null when that cannot be done with certainty. The original, location and
@@ -110,11 +137,11 @@ StrippedImage? _withoutMetadata(List<int> bytes) {
 
 /// A dialog rather than a snackbar: the picker is opened from bottom sheets
 /// too, and a snackbar would show under them.
-Future<void> _showUnusable(BuildContext context, AppLocalizations l10n) =>
+Future<void> _say(BuildContext context, AppLocalizations l10n, String text) =>
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        content: Text(l10n.captureUnusable),
+        content: Text(text),
         actions: <Widget>[
           TextButton(
             key: const ValueKey<String>('capture.unusable.ok'),
@@ -124,6 +151,22 @@ Future<void> _showUnusable(BuildContext context, AppLocalizations l10n) =>
         ],
       ),
     );
+
+/// Deletes the picture that was taken while Android had closed the app. The
+/// page that asked for it is gone by then. The plugin knows such a file only
+/// until the next one is asked for, and writes it down a moment after the app
+/// is back, so this runs at every start and again before each picture.
+Future<void> discardLostPictures({ImagePicker? picker}) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  try {
+    final lost = await (picker ?? ImagePicker()).retrieveLostData();
+    for (final file in lost.files ?? const <XFile>[]) {
+      await discardPickedFile(file.path);
+    }
+  } on Object {
+    // Nothing that may keep the app from starting or the camera from opening.
+  }
+}
 
 final RegExp _uuidName = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',

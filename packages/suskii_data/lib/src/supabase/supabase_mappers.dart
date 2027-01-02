@@ -178,6 +178,7 @@ CountryPack countryPackFromBootstrap(
         for (final kind in kinds)
           if (kind is String && kind.trim().isNotEmpty) kind.trim(),
     ],
+    idTypeDetails: idTypeDetailsFromWire(client['id_type_details']),
   );
 }
 
@@ -516,6 +517,8 @@ Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
     providerRatingCount: (card?['rating_count'] as num?)?.toInt(),
     providerJobsCompleted: (card?['jobs_completed'] as num?)?.toInt(),
     providerTrustLevel: trustLevelFromWire(card?['trust_level']),
+    // Only a clear yes: a card that does not say so gives no badge.
+    providerVerified: card?['verified'] == true,
     amount: Money(SupabaseGateway.asMinorUnits(row['amount_minor']), currency),
     status: offerStatusFromWire(row['status']),
     round: round,
@@ -1436,8 +1439,7 @@ String vehicleTypeToWire(VehicleType type) => switch (type) {
 ProviderKind providerKindFromWire(Object? value) =>
     value == 'business' ? ProviderKind.business : ProviderKind.individual;
 
-/// One row of `get_my_kyc_profile`. The wire carries no `submitted_at` /
-/// `reviewed_at` (CR-20260923-10), so those stay null.
+/// One row of `get_my_kyc_profile`.
 KycStep kycStepFromProfileRow(Map<String, dynamic> row) => KycStep(
   kind: kycStepKindFromWire(row['kind']),
   status: kycStepStatusFromWire(row['status']),
@@ -1450,6 +1452,10 @@ KycStep kycStepFromProfileRow(Map<String, dynamic> row) => KycStep(
       : SupabaseGateway.asTimestamp(row['reviewed_at']),
   rejectionReasonKey: row['rejection_reason_key'] as String?,
   isRequired: row['required'] != false,
+  idType: switch (row['id_type']) {
+    final String kind when kind.trim().isNotEmpty => kind.trim(),
+    _ => null,
+  },
 );
 
 /// The profile's overall status as the server states it (`overall_status`,

@@ -11,8 +11,10 @@ import type { AppBootstrap } from '@/mocks/types';
  *   app/[locale]/trip): `create_trip_share` returns no link while that is unset (RB-08).
  * - `concierge.text`: Ask Suskii, its home card and its page. A new backend starts with it off, and
  *   staff turn it on in the console once the AI service answers.
+ * - `kyc.id_details`: the ID form asks for the first name, the surname and the birth date as printed on
+ *   the ID. Off until the privacy policy names them.
  */
-export type FeatureSwitch = 'promos' | 'referrals' | 'trip_share' | 'concierge.text';
+export type FeatureSwitch = 'promos' | 'referrals' | 'trip_share' | 'concierge.text' | 'kyc.id_details';
 
 /**
  * A switch the server does not send is off, and so is every switch until the bootstrap has

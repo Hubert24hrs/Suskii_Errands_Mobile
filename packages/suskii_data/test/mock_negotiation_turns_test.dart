@@ -12,6 +12,24 @@ import 'package:test/test.dart';
 /// customer countered NGN 2,200, and the provider's Accept went to the old
 /// row and failed with ERR_OFFER_NOT_YOUR_TURN.
 void main() {
+  test(
+    'the badge follows the standing of each provider, not the trust level',
+    () {
+      final db = MockDatabase();
+      final byProvider = <String, bool>{
+        for (final offer in db.offers['req-1']!)
+          offer.providerId: offer.providerVerified,
+      };
+      expect(byProvider, <String, bool>{
+        for (final id in byProvider.keys)
+          id:
+              db.providers[id]!.verificationStatus ==
+              VerificationStatus.verified,
+      });
+      expect(byProvider.values.toSet(), <bool>{true, false});
+    },
+  );
+
   late MockDatabase db;
   late MockBehavior behavior;
 

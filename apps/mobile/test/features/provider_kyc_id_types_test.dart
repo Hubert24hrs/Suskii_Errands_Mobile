@@ -35,6 +35,12 @@ class _RecordingKyc implements ProviderKycRepository {
   }
 
   @override
+  Future<ProviderKycProfile> submitIdentity(
+    IdentityInput input, {
+    required String idempotencyKey,
+  }) => throw UnimplementedError();
+
+  @override
   Future<ProviderKycProfile> getKycProfile() => throw UnimplementedError();
 
   @override
@@ -225,17 +231,27 @@ void main() {
     );
     expect(
       entries(tester).map((DropdownMenuEntry<String> e) => e.label),
-      <String>[
-        l10n.idNin,
-        l10n.idBvn,
-        l10n.idVotersCard,
-        l10n.idDriversLicence,
-        l10n.idPassport,
-      ],
+      <String>[l10n.idNin, l10n.idPassport, l10n.idDriversLicence],
     );
 
     await submit(tester, '12345678901');
     expect(kyc.submitted.single.idType, 'nin');
+  });
+
+  testWidgets('a pack whose kinds have no words here offers none, and nothing '
+      'is sent', (tester) async {
+    final kyc = await openIdNumberStep(
+      tester,
+      Future<AppBootstrap>.value(
+        _bootstrapIn(
+          _rwanda.copyWith(acceptedIdTypes: const <String>['forest_id']),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(entries(tester), isEmpty);
+    await submit(tester, '1199880012345678');
+    expect(kyc.submitted, isEmpty);
   });
 
   testWidgets('a NIN or BVN that has not eleven digits is not sent', (

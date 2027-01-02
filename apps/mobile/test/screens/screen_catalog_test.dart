@@ -2,11 +2,14 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_domain/suskii_domain.dart';
+import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/app.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
+import '../support/drive.dart';
 import '../support/harness.dart';
+import '../support/kyc.dart';
 
 /// Every route, rendered on the mock backend, in both themes and at 200%
 /// text: a screen that throws, overflows or fails to lay out at the largest
@@ -122,6 +125,69 @@ Future<void> _visit(WidgetTester tester, TestApp app, String route) async {
     isNot(AppRoutes.startupError),
     reason: route,
   );
+}
+
+/// How a provider sends their ID, in the states people meet: the form, and
+/// what the page of the documents says before and after it. [seen] gets the
+/// name of each, which is also that of its picture.
+Future<void> _idStates(
+  WidgetTester tester,
+  TestApp app,
+  Future<void> Function(String name) seen,
+) async {
+  final l10n = lookupAppLocalizations(const Locale('en'));
+  const waiting = KycStepStatus.inReview;
+  const refused = KycStepStatus.rejected;
+  const approved = KycStepStatus.verified;
+
+  /// The page of somebody whose country asks for an ID and nothing else.
+  Future<void> page(
+    List<KycStep> steps, {
+    KycStepStatus overall = KycStepStatus.inProgress,
+  }) async {
+    final me = app.behavior.currentUserId;
+    app.database.kycProfiles[me] = ProviderKycProfile(
+      userId: me,
+      kind: ProviderKind.individual,
+      serviceCategoryIds: const <String>[],
+      serviceAreaIds: const <String>[],
+      steps: steps,
+      overallStatus: overall,
+      submittedForReviewAt: DateTime.utc(2100),
+    );
+    await _visit(tester, app, AppRoutes.customerHome);
+    await _visit(tester, app, AppRoutes.providerKyc);
+  }
+
+  await page(idNotStarted, overall: KycStepStatus.notStarted);
+  await tapOn(tester, kycNext);
+  await seen('provider_id_form');
+  await chooseKind(tester, l10n.idNin);
+  await seen('provider_id_form_nin');
+
+  // With the name and the birth date asked for, and sent empty.
+  app.behavior.idDetailsAsked = true;
+  app.container.invalidate(bootstrapProvider);
+  await settle(tester);
+  await chooseKind(tester, l10n.idPassport);
+  await tapOn(tester, idSend);
+  await seen('provider_id_form_passport');
+  await tapOn(tester, find.byKey(const ValueKey<String>('id.country')));
+  await seen('provider_id_countries');
+
+  await page(idHalves(KycStepStatus.inProgress, KycStepStatus.notStarted));
+  await seen('provider_kyc_photo_missing');
+  await page(idHalves(waiting, waiting), overall: waiting);
+  await seen('provider_kyc_pending');
+  await page(
+    idHalves(waiting, refused, photoReason: 'kycRejectDocUnreadable'),
+    overall: refused,
+  );
+  await seen('provider_kyc_rejected');
+  await tapOn(tester, kycNext);
+  await seen('provider_id_form_photo_refused');
+  await page(idHalves(approved, approved), overall: approved);
+  await seen('provider_kyc_verified');
 }
 
 void main() {
@@ -275,6 +341,15 @@ void main() {
         );
         await app.dispose(tester);
       });
+      testWidgets('the ID of a provider renders in every state ($label)', (
+        tester,
+      ) async {
+        final app = await _signedIn(tester, mode: mode, textScale: scale);
+        await _idStates(tester, app, (name) async {
+          expect(tester.takeException(), isNull, reason: name);
+        });
+        await app.dispose(tester);
+      });
       testWidgets('the service picker renders ($label)', (tester) async {
         final app = await _signedIn(tester, mode: mode, textScale: scale);
         await _visit(tester, app, AppRoutes.customerRequestsNew);
@@ -304,6 +379,22 @@ void main() {
             ),
           );
         }
+        await app.dispose(tester);
+      }),
+    );
+    testWidgets(
+      'catalog goldens: the ID of a provider (${mode.name})',
+      tags: 'golden',
+      (tester) => withClock(recordedAt, () async {
+        final app = await _signedIn(tester, mode: mode);
+        await _idStates(
+          tester,
+          app,
+          (name) => expectLater(
+            find.byType(SuskiiApp),
+            matchesGoldenFile('../goldens/catalog/${mode.name}/$name.png'),
+          ),
+        );
         await app.dispose(tester);
       }),
     );

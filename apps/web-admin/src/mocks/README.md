@@ -13,6 +13,7 @@ mocks/
   errors.ts         Core error codes + admin codes (session, reauth, approvals)
   behavior.ts       Latency/offline/failure knobs, idempotency store, emitters
   fixtures.ts       Seeded in-memory "database" (see below)
+  idData.ts         The IDs: two steps for each person, and what is on file
   db.ts             Compatibility shim (re-exports fixtures/behavior)
   repositories.ts   Barrel: classes + singletons + PERMISSIONS
   repos/
@@ -20,7 +21,8 @@ mocks/
                     matrix, reauth window, audit helper
     session.ts      Session (sign-in/MFA/reauth/signOut/switchPersona) + metrics
     directory.ts    Users/providers/businesses/workers/vehicles + suspend
-    verification.ts Queues, claim/approve/reject, 60s document-view grants
+    verification.ts Queues, claim/approve/reject, opening a document, one person's
+                    ID (openId, approve/reject a half, takeBack), what was decided
     jobs.ts         Job search, timeline, live-map watch
     payments.ts     Holds/payouts/withdrawals + approval flows
     growth.ts       Referrals (flags, campaigns) + promos
@@ -41,7 +43,7 @@ src/lib/
 - **Sessions** slide-expire after 30 min and are checked on every call
   (`ERR_SESSION_EXPIRED`). Sign-in is email + any password → MFA step (any
   6-digit code; `mockBehavior.failNextMfa` demos failure).
-- **Sensitive actions** — document views, payment approvals, dispute
+- **Sensitive actions** — document views, taking an ID approval back, payment approvals, dispute
   resolutions, config propose/approve, admin-user changes — additionally
   require `sessionRepository.reauth(purpose)` within the last 5 minutes,
   else `ERR_REAUTH_REQUIRED`.
@@ -65,7 +67,10 @@ src/lib/
 - Metrics for NG / KE / RW / GH. Directory: users `mu-1..8` (a customer is never suspended,
   mu-7 flagged), providers `mp-1..6` (mp-4 suspended), businesses `mb-1..3`,
   workers `mw-1..3`, vehicles `mv-1..4`.
-- Verification: `vq-1..7` covering all five kinds and all four statuses.
+- Verification: `vq-1..7`, every step that is no part of an ID, and a business. IDs by person
+  (`db.ids`): `mu-5` number and photo wait, `mu-2` a number without a photo, `mu-8` the photo was
+  refused, `mp-5` a foreign passport that is on file twice, `mp-3` number approved and photo waiting,
+  `mp-1` approved whole. Their times have microseconds, as the server's do.
 - Jobs `job-1..8` across the state machine with timelines + route points
   (job-1 in_progress with live position; job-5 disputed; job-7
   payment_pending).
@@ -101,6 +106,9 @@ src/lib/
 - **Document viewing**: `requestDocumentView(itemId)` returns the document
   itself (never a link), role-gated (verification_officer/super_admin),
   reauth-gated, audit-logged. The page takes it off the screen after 60s.
+- **An ID**: `openId` hands out the number, the name, the birth date and the photo of one person and
+  writes an audit entry for each, every time. So the page calls it when a button is pressed and never
+  through the query cache.
 - **Dispute resolution**: `getResolutionQuote(id, action, pct?)` returns
   exact Money amounts (integer, half-even rounding); `resolveDispute`
   applies them — refund actions move the job to `refunded`, release/reject

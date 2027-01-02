@@ -157,6 +157,11 @@ void main() {
         isTrue,
       );
       expect(profile.steps, isNot(contains(isNull)));
+      // The face check waits for its vendor, and nobody is asked for it.
+      expect(
+        profile.steps.map((KycStep s) => s.kind),
+        isNot(contains(KycStepKind.providerFacial)),
+      );
     });
 
     test('saveOnboarding stores kind, categories, areas and vehicle', () async {
@@ -317,22 +322,16 @@ void main() {
           ),
           idempotencyKey: newIdempotencyKey(),
         );
-        await repo.submitStep(
-          KycStepKind.governmentId,
-          const IdDocumentInput(idType: 'nin', idNumber: '12345678901'),
-          idempotencyKey: newIdempotencyKey(),
+        final photo = await MockMediaUploadRepository(db, behavior).upload(
+          bucket: UploadBucket.kycDocuments,
+          bytes: const <int>[1],
+          contentType: 'image/jpeg',
         );
-        await repo.submitStep(
-          KycStepKind.providerFacial,
-          'liveness-1',
-          idempotencyKey: newIdempotencyKey(),
-        );
-        await repo.submitStep(
-          KycStepKind.idDocumentCapture,
-          const IdDocumentInput(
+        await repo.submitIdentity(
+          IdentityInput(
             idType: 'nin',
             idNumber: '12345678901',
-            uploadRef: 'mock://uploads/id.jpg',
+            photoPath: photo,
           ),
           idempotencyKey: newIdempotencyKey(),
         );

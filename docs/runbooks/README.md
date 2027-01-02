@@ -50,7 +50,7 @@ not exist yet and mark those steps inline: **RB-05** (`[VENDOR]`, no identity ve
 | [RB-02](RB-02-payment-failures.md) | Payment failures and stuck jobs | 5 | Gateway outage, webhook gap, `payment_pending` pile-up. **Written** |
 | [RB-03](RB-03-reconciliation-mismatch.md) | Reconciliation mismatch | 5 | Daily ledger vs gateway settlement mismatch. **Written** |
 | [RB-04](RB-04-payout-failures.md) | Payout and withdrawal failures | 5 | Failed or reversed transfers, frozen balances. **Written** |
-| [RB-05](RB-05-kyc-vendor-outage.md) | KYC vendor outage | 4 | Vendor unavailable; queueing and the no-auto-approve rule. **Written**; vendor steps marked `[VENDOR]` because none is contracted |
+| [RB-05](RB-05-kyc-vendor-outage.md) | KYC vendor outage, and checking an ID by hand | 4 | Vendor unavailable; queueing and the no-auto-approve rule. Since 2026-12-30 also what staff do with an ID every day: compare, refuse, take an approval back, an ID that has run out (ADR-0070). **Written**; vendor steps marked `[VENDOR]` because none is contracted |
 | [RB-06](RB-06-sos-escalation.md) | SOS escalation | 4 | SOS raised; acknowledgement, dispatch, follow-up. **Written**; with no partner contracted, every escalation is a phone call |
 | [RB-07](RB-07-data-breach.md) | Data breach and regulator notification | 2 | Per-country clocks (NG 72 h, RW 48 h, ZA eServices portal, KE, GH, UG). **Written** |
 | [RB-08](RB-08-country-go-live.md) | Country go-live | 10 | Running the checklist and flipping a pack to `live`; the release day of 1.6.0, with the order, Meet's opening to everyone and what to do if Rwanda is not ready. **Written** |

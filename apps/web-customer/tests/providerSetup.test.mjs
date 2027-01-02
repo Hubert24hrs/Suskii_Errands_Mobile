@@ -13,7 +13,8 @@ const { SupabaseProviderKycRepository, kycStepFromProfileRow } = await import(
 );
 const { createMockDatabase } = await import('../src/mocks/fixtures.ts');
 const { mockBehavior } = await import('../src/mocks/behavior.ts');
-const { MockProviderJobRepository, MockProviderKycRepository } = await import('../src/mocks/repos/provider.ts');
+const { MockProviderJobRepository } = await import('../src/mocks/repos/provider.ts');
+const { MockProviderKycRepository } = await import('../src/mocks/repos/providerKyc.ts');
 const { MockJobProgressRepository } = await import('../src/mocks/repos/jobs.ts');
 const { openPins } = await import('../src/app/[locale]/(app)/requests/_shared.ts');
 

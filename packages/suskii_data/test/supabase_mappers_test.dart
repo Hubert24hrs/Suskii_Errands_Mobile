@@ -98,6 +98,86 @@ void main() {
       expect(rwanda.offeredIdTypes, <String>['national_id', 'passport']);
     });
 
+    CountryPack packSaying(Object? details, {List<dynamic>? kinds}) =>
+        countryPackFromBootstrap(<String, dynamic>{
+          'code': 'NG',
+          'status': 'live',
+          'currency': <String, dynamic>{'code': 'NGN', 'exponent': 2},
+          'client': <String, dynamic>{
+            'accepted_id_types': kinds ?? <dynamic>['nin', 'passport'],
+            'id_type_details': details,
+          },
+        });
+
+    test('what the server says about a kind of ID is read', () {
+      final pack = packSaying(
+        <String, dynamic>{
+          'nin': <String, dynamic>{
+            'photo_hint': 'Take a photo of the page with your number.',
+          },
+          'alien_id': <String, dynamic>{
+            'label': 'Alien ID card',
+            'number_label': 'Alien number',
+            'keyboard': 'digits',
+            'photo': 'none',
+          },
+        },
+        kinds: <dynamic>['nin', 'alien_id', 'forest_id'],
+      );
+      expect(
+        pack.idTypeDetails['nin'],
+        const IdTypeDetails(
+          photoHint: 'Take a photo of the page with your number.',
+        ),
+      );
+      expect(pack.idTypeDetails['alien_id']?.keyboard, IdKeyboard.digits);
+      // A kind that nobody has words for is not offered.
+      expect(pack.offeredIdTypes, <String>['nin', 'alien_id']);
+      expect(pack.idTypeNeedsPhoto('nin'), isTrue);
+      expect(pack.idTypeNeedsPhoto('alien_id'), isFalse);
+    });
+
+    test('the app starts on whatever stands there', () {
+      for (final broken in <Object?>[
+        null,
+        'nin',
+        7,
+        true,
+        <dynamic>[],
+        <dynamic>['nin', <String, dynamic>{}],
+        <String, dynamic>{},
+        <String, dynamic>{'nin': null},
+        <String, dynamic>{'nin': 'NIN'},
+        <String, dynamic>{
+          'nin': <dynamic>[1, 2],
+        },
+        <dynamic, dynamic>{
+          1: <String, dynamic>{'label': 'One'},
+        },
+        <String, dynamic>{
+          'nin': <String, dynamic>{
+            'label': 7,
+            'number_label': <dynamic>[],
+            'number_hint': '   ',
+            'keyboard': 'morse',
+            'photo': false,
+            'photo_hint': <String, dynamic>{'en': 'x'},
+            'colour': 'blue',
+          },
+        },
+      ]) {
+        final pack = packSaying(broken);
+        expect(pack.offeredIdTypes, <String>['nin', 'passport']);
+        expect(pack.idTypeNeedsPhoto('nin'), isTrue, reason: '$broken');
+        // Nothing readable was said, so the app's own words stay.
+        expect(
+          pack.idTypeDetails['nin'] ?? const IdTypeDetails(),
+          const IdTypeDetails(),
+          reason: '$broken',
+        );
+      }
+    });
+
     test('a pack without ID kinds offers the fallback list', () {
       final old = countryPackFromBootstrap(<String, dynamic>{
         'code': 'NG',
@@ -109,10 +189,8 @@ void main() {
       expect(old.offeredIdTypes, fallbackIdTypes);
       expect(old.offeredIdTypes, <String>[
         'nin',
-        'bvn',
-        'voters_card',
-        'drivers_licence',
         'passport',
+        'drivers_licence',
       ]);
 
       // A malformed list is read as no list, never as a crash; blanks and
@@ -459,6 +537,28 @@ void requestMapperTests() {
       // Unknown, which is not the same as none.
       expect(offer.providerJobsCompleted, isNull);
       expect(offer.providerRatingCount, isNull);
+    });
+
+    test('only a card that says so makes a provider verified', () {
+      Offer said(Object? verified) => offerFromRow(
+        offerRow(),
+        card: <String, dynamic>{'display_name': 'Musa', 'verified': verified},
+      );
+      expect(said(true).providerVerified, isTrue);
+      expect(said(false).providerVerified, isFalse);
+      expect(said(null).providerVerified, isFalse);
+      expect(
+        offerFromRow(
+          offerRow(),
+          card: <String, dynamic>{
+            'display_name': 'Musa',
+            // Another word, which the staff set by hand.
+            'trust_level': 'verified',
+          },
+        ).providerVerified,
+        isFalse,
+      );
+      expect(offerFromRow(offerRow()).providerVerified, isFalse);
     });
 
     test('author_side says whose turn it is', () {
@@ -1257,6 +1357,22 @@ void chatMapperTests() {
       expect(step.rejectionReasonKey, isNull);
       expect(step.submittedAt, isNull);
       expect(step.reviewedAt, isNull);
+      expect(step.idType, isNull);
+    });
+
+    test('says which ID is on file', () {
+      String? kind(Object? value) => kycStepFromProfileRow(<String, dynamic>{
+        'kind': 'government_id',
+        'status': 'in_progress',
+        'attempt_count': 1,
+        'id_type': value,
+      }).idType;
+      expect(kind('nin'), 'nin');
+      // Also one that Nigeria no longer offers.
+      expect(kind('voters_card'), 'voters_card');
+      expect(kind(null), isNull);
+      expect(kind(' '), isNull);
+      expect(kind(7), isNull);
     });
   });
 

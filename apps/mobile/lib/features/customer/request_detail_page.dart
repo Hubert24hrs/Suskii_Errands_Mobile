@@ -19,6 +19,7 @@ import '../shared/job_help_button.dart';
 import '../shared/photo_viewer.dart';
 import '../shared/report_or_block.dart';
 import '../shared/request_photos.dart';
+import '../shared/verified_badge.dart';
 import 'goods_money_section.dart';
 import 'offers_board.dart';
 import 'open_dispute_sheet.dart';
@@ -26,6 +27,19 @@ import 'rating_sheet.dart';
 import 'requests_page.dart';
 import 'sos_sheet.dart';
 import 'trip_share_box.dart';
+
+/// The offer of the provider who has the errand: it carries their name and
+/// whether Suskii has checked their ID. Null where they made none.
+final _providersOfferProvider = FutureProvider.autoDispose
+    .family<Offer?, ({String requestId, String providerId})>((ref, job) async {
+      final offers = await ref
+          .watch(offerRepositoryProvider)
+          .watchOffers(job.requestId)
+          .first;
+      return offers
+          .where((Offer o) => o.providerId == job.providerId)
+          .lastOrNull;
+    });
 
 /// Request detail: status timeline, fields summary, publish (drafts),
 /// cancel with a localized reason key, and the live offers board.
@@ -344,6 +358,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           ),
         const SizedBox(height: SSpacing.lg),
         ..._businessRows(l10n),
+        ?_providerRow(l10n, request, me),
         _row(l10n.detailDescriptionLabel, request.description),
         RequestPhotos(paths: request.mediaPaths),
         _row(l10n.detailPickupLabel, request.pickup.label),
@@ -541,7 +556,45 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     ];
   }
 
-  Widget _row(String label, String value) {
+  /// Who does it, for the customer whose errand it is. The offers it comes
+  /// from are open to nobody else.
+  Widget? _providerRow(AppLocalizations l10n, JobRequest request, String? me) {
+    final provider = request.providerId;
+    if (provider == null || me != request.customerId) return null;
+    final offer = ref
+        .watch(
+          _providersOfferProvider((
+            requestId: request.id,
+            providerId: provider,
+          )),
+        )
+        .value;
+    if (offer == null) return null;
+    final name = offer.providerName.trim();
+    return _labelled(
+      l10n.detailProviderLabel,
+      Wrap(
+        key: const ValueKey<String>('detail.provider'),
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: SSpacing.sm,
+        runSpacing: SSpacing.xs,
+        children: <Widget>[
+          Text(
+            name.isEmpty ? l10n.offersUnnamed : name,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          if (offer.providerVerified) const VerifiedBadge(),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(String label, String value) => _labelled(
+    label,
+    Text(value, style: Theme.of(context).textTheme.bodyMedium),
+  );
+
+  Widget _labelled(String label, Widget value) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: SSpacing.sm),
@@ -552,7 +605,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
             width: 120,
             child: Text(label, style: theme.textTheme.bodySmall),
           ),
-          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+          Expanded(child: value),
         ],
       ),
     );

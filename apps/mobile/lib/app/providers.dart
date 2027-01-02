@@ -328,9 +328,12 @@ final catalogRepositoryProvider = Provider<CatalogRepository>((ref) {
   );
 });
 
+/// Checks a face with the camera, in builds without a server. With a server
+/// there is none, and the two pages that ask say that it is not available.
 final identityVerificationAdapterProvider =
-    Provider<IdentityVerificationAdapter>((ref) {
+    Provider<IdentityVerificationAdapter?>((ref) {
       ref.watch(sessionUserIdProvider);
+      if (ref.watch(supabaseGatewayProvider) != null) return null;
       return MockIdentityVerificationAdapter(
         ref.watch(mockDatabaseProvider),
         ref.watch(mockBehaviorProvider),

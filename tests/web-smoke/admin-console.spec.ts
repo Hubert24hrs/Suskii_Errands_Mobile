@@ -48,64 +48,161 @@ test.describe('console: what staff read and can press', () => {
   test.skip(({ isMobile }) => isMobile, 'the console is wider than a phone');
   test.describe.configure({ timeout: 60_000 });
 
-  test('an ID is looked at and decided in one place, and does not stay on the screen', async ({ page }) => {
+  test('an ID is opened whole, decided half by half, and does not stay on the screen', async ({ page }) => {
     const held = await picturesHeld(page);
     await page.clock.install();
     await signIn(page, SUPER_ADMIN);
     await open(page, 'Verification', 'Verification');
+    // One line for each person. It opens the ID and decides nothing.
     const row = page.getByRole('row').filter({ hasText: 'Ngozi Bello' });
-    await row.getByRole('button', { name: 'Claim' }).click();
-    await expect(row.getByRole('button', { name: 'Approve' })).toBeVisible();
-    await row.getByText('Ngozi Bello').click();
-    const drawer = page.getByRole('dialog', { name: 'Ngozi Bello' });
-
-    // The number they typed: one press shows it, the next one puts it away.
-    await drawer.getByRole('button', { name: 'Show details' }).click();
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Number and photo');
+    await expect(page.getByRole('table').getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
+    await row.getByRole('button', { name: 'Open' }).click();
     await enterCode(page);
-    await expect(drawer.getByText('12345678901')).toBeVisible();
-    await drawer.getByRole('button', { name: 'Hide details' }).click();
-    await expect(drawer.getByText('12345678901')).toHaveCount(0);
 
-    // The document itself, not an address that could be copied, and larger when it is pressed.
-    await drawer.getByRole('button', { name: 'View document' }).click();
-    const document = drawer.getByTestId('verification-document');
-    const picture = document.locator('img');
-    await expect(picture).toBeVisible();
+    // The number and the photo side by side, and what nobody was asked for is said.
+    const id = page.getByRole('dialog', { name: 'Ngozi Bello' });
+    const number = id.getByTestId('id-number');
+    await expect(number).toHaveText('12345678901');
+    await expect(id.getByTestId('id-half-number')).toContainText('National Identification Number (NIN)');
+    await expect(id.getByText('Not given')).toHaveCount(3);
+    const photo = id.getByTestId('verification-document');
+    const picture = photo.locator('img');
     await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-    await expect(drawer).not.toContainText('://');
+    const [left, right] = [await id.getByTestId('id-half-number').boundingBox(), await id.getByTestId('id-half-photo').boundingBox()];
+    expect(right!.x).toBeGreaterThanOrEqual(left!.x + left!.width);
+    // The file itself, not an address that could be copied, and larger when it is pressed.
+    await expect(id).not.toContainText('://');
     const width = async () => (await picture.boundingBox())!.width;
     const small = await width();
-    await document.click();
-    await expect(document).toHaveAttribute('aria-pressed', 'true');
+    await photo.click();
+    await expect(photo).toHaveAttribute('aria-pressed', 'true');
     expect(await width()).toBeGreaterThan(small);
+
+    // The tab was left and comes back: what is read again then are the lists.
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
 
     // A minute later nobody's ID is left on the screen or in the page.
     await page.clock.fastForward('01:01');
-    await expect(document).toHaveCount(0);
-    await expect(drawer.getByText('The 60 seconds are over.')).toBeVisible();
+    await expect(photo).toHaveCount(0);
+    await expect(number).toHaveCount(0);
+    await expect(id.getByText('The 60 seconds are over.')).toBeVisible();
     expect(await held()).toBe(0);
+    await id.getByRole('button', { name: 'Open the ID again' }).click();
+    await expect(number).toHaveText('12345678901');
 
-    // Escape closes the window on top only, and nothing opened here is open the next time.
-    await drawer.getByRole('button', { name: 'Show details' }).click();
-    await expect(drawer.getByText('12345678901')).toBeVisible();
-    await drawer.getByRole('button', { name: 'Reject' }).click();
-    const reject = page.getByRole('dialog', { name: 'Reject' });
-    await expect(reject).toBeVisible();
+    // Escape closes the window on top only.
+    await id.getByRole('button', { name: 'Reject: ID number' }).click();
+    const reject = page.getByRole('dialog', { name: 'Reject the ID number' });
+    await expect(reject.getByRole('button', { name: 'Reject' })).toBeDisabled();
+    await reject.getByLabel('Reason').selectOption({ label: 'Document unreadable' });
+    await expect(reject).toContainText('The number and a new photo.');
+    await reject.getByLabel('Reason').selectOption({ label: 'Details do not match' });
+    await expect(reject).toContainText('The number. The photo they sent stays.');
     await page.keyboard.press('Escape');
     await expect(reject).toHaveCount(0);
-    await expect(drawer).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(drawer).toHaveCount(0);
-    await row.getByText('Ngozi Bello').click();
-    await expect(drawer.getByRole('button', { name: 'Show details' })).toBeVisible();
-    await expect(drawer.getByText('12345678901')).toHaveCount(0);
+    await expect(id).toBeVisible();
 
-    await drawer.getByRole('button', { name: 'View document' }).click();
-    await expect(picture).toBeVisible();
+    await id.getByRole('button', { name: 'Approve: ID number' }).click();
+    await expect(page.getByText('Ngozi Bello: the ID number is approved.')).toBeVisible();
+    await expect(number).toBeVisible();
+    await id.getByRole('button', { name: 'Approve: ID photo' }).click();
+    await expect(id).toHaveCount(0);
+    await expect(page.getByText('Ngozi Bello: the ID number and the photo are approved.')).toBeVisible();
+    expect(await held()).toBe(0);
+    await expect(row).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Decided' }).click();
+    await expect(row).toHaveCount(2);
+
+    // It was opened twice, by two presses, and the log has each time once.
+    await open(page, 'Audit log', 'Audit log');
+    await expect(page.getByRole('row').filter({ hasText: 'mu-5:government_id' })).toHaveCount(2);
+    await expect(page.getByRole('row').filter({ hasText: 'mu-5/id.jpg' })).toHaveCount(2);
+  });
+
+  test('a number without its photo says so, and there is no button that would be refused', async ({ page }) => {
+    await signIn(page, SUPER_ADMIN);
+    await open(page, 'Verification', 'Verification');
+    const waits = page.getByRole('row').filter({ hasText: 'Chidi Eze' });
+    await expect(waits).toContainText('No photo yet');
+    await expect(waits).toContainText('Waits for the person');
+    await waits.getByText('Chidi Eze').click();
+    await enterCode(page);
+    const id = page.getByRole('dialog', { name: 'Chidi Eze' });
+    await expect(id.getByTestId('id-number')).toBeVisible();
+    await expect(id.getByTestId('id-half-number')).toContainText('No photo yet, so there is nothing to compare this number with.');
+    await expect(id.getByRole('button', { name: 'Approve: ID number' })).toBeDisabled();
+    await expect(id.getByRole('button', { name: 'Reject: ID number' })).toBeEnabled();
+    await expect(id.getByTestId('id-half-photo').getByRole('button')).toHaveCount(0);
+  });
+
+  test('a passport that is on file twice is a warning, and a new one can follow a photo that ran out', async ({ page }) => {
+    await signIn(page, SUPER_ADMIN);
+    await open(page, 'Verification', 'Verification');
+    await page.getByRole('row').filter({ hasText: 'Otieno Ouma' }).getByRole('button', { name: 'Open' }).click();
+    await enterCode(page);
+    const twice = page.getByRole('dialog', { name: 'Otieno Ouma' });
+    await expect(twice.getByTestId('id-other-account')).toContainText('This number is also on file for another account');
+    await expect(twice.getByTestId('id-half-number')).toContainText('Uganda');
+    await expect(twice.getByTestId('id-half-number')).toContainText('4 March 1992');
+    await expect(twice.getByRole('button', { name: 'Approve: ID number' })).toBeEnabled();
+    await twice.getByRole('button', { name: 'Close' }).click();
+    await expect(twice).toHaveCount(0);
+
+    await page.getByRole('row').filter({ hasText: 'Yaw Darko' }).getByRole('button', { name: 'Open' }).click();
+    const old = page.getByRole('dialog', { name: 'Yaw Darko' });
+    await expect(old).toContainText('The person did not name a country. This is the country of their account.');
+    await old.getByRole('button', { name: 'Reject: ID photo' }).click();
+    const reject = page.getByRole('dialog', { name: 'Reject the ID photo' });
+    await reject.getByLabel('Reason').selectOption({ label: 'Document expired' });
+    await expect(reject).toContainText('Its approval is taken back together with the photo');
+    await reject.getByRole('button', { name: 'Reject' }).click();
+    await expect(old).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Decided' }).click();
+    const both = page.getByRole('row').filter({ hasText: 'Yaw Darko' }).filter({ hasText: 'Document expired' });
+    await expect(both).toHaveCount(2);
+  });
+
+  test('an approval is taken back from the list of decisions, which says first what follows', async ({ page }) => {
+    await signIn(page, SUPER_ADMIN);
+    await open(page, 'Verification', 'Verification');
+    await page.getByRole('tab', { name: 'Decided' }).click();
+    const approved = page.getByRole('row').filter({ hasText: 'Emeka Obi' }).filter({ hasText: 'ID number' });
+    await expect(approved).toContainText('Femi Adebayo');
+    await approved.getByRole('button', { name: 'Take back this approval' }).click();
+    await enterCode(page);
+    const dialog = page.getByRole('dialog', { name: 'Take back this approval' });
+    await expect(dialog).toContainText('The person is no longer verified and cannot send offers until a new ID is approved.');
+    await expect(dialog).toContainText('the customer gets all of it back');
+    await expect(dialog.getByRole('button', { name: 'Take it back' })).toBeDisabled();
+    await dialog.getByLabel('Reason').selectOption({ label: 'Details do not match' });
+    await dialog.getByRole('button', { name: 'Take it back' }).click();
+    await expect(page.getByText('Emeka Obi: the approval is taken back.')).toBeVisible();
+    await expect(approved).toContainText('Rejected');
+    await expect(approved).toContainText('Details do not match');
+    await expect(approved.getByRole('button', { name: 'Take back this approval' })).toHaveCount(0);
+  });
+
+  test('every other step is decided in its own panel too', async ({ page }) => {
+    await signIn(page, SUPER_ADMIN);
+    await open(page, 'Verification', 'Verification');
+    await page.getByRole('tab', { name: /^Provider details/ }).click();
+    await expect(page.getByRole('table').getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
+    await page.getByRole('row').filter({ hasText: 'Otieno Ouma' }).getByRole('button', { name: 'Open' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Otieno Ouma' });
+    await drawer.getByRole('button', { name: 'Show details' }).click();
+    await enterCode(page);
+    await expect(drawer.getByText('Grace Wambui')).toBeVisible();
+    await drawer.getByRole('button', { name: 'Hide details' }).click();
+    await expect(drawer.getByText('Grace Wambui')).toHaveCount(0);
     await drawer.getByRole('button', { name: 'Approve' }).click();
     await expect(drawer).toHaveCount(0);
-    expect(await held()).toBe(0);
-    await expect(row).toContainText('Approved');
+    await page.getByRole('tab', { name: 'Decided' }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Guarantor' })).toContainText('Approved');
   });
 
   test('sign-in names a wrong address, and says who can help on both steps', async ({ page }) => {

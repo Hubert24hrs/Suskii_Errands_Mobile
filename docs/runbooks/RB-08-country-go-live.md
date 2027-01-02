@@ -25,7 +25,7 @@ SELECT * FROM public.country_pack_readiness('NG');
 | `cities` | No city rows, so matching has nowhere to happen |
 | `legal.terms` | No terms document for the country |
 | `legal.privacy` | No privacy policy for the country |
-| `config.client.accepted_id_types` | Verification does not know what ID to accept |
+| `config.client.accepted_id_types` | Verification does not know what ID to accept. The form shows the kinds in this order. Nothing checks how a kind is spelt, and `config.client.id_type_details` beside it is not asked for: [*The ID form in a new country*](#the-id-form-in-a-new-country-added-2026-12-30-adr-0070) |
 | `config.server.sms_providers` | No OTP route. **Asked only where phone sign-in is offered**: a country whose `config.client.sign_in_methods` leaves out `phone` (Nigeria at launch: email and Google, OD-31) does not need one |
 | `config.server.payment_providers` | No way to take money. **Asked of every country since 2026-12-15** (ADR-0051): there is no direct-payment mode any more, so the waiver ADR-0025 gave a `payment_mode = 'direct'` country is gone. `20261215130000` also gave Nigeria and Rwanda `["flutterwave"]` where they named none |
 | `config.server.payout_providers` | No way to pay providers. Asked of every country (ADR-0051) |
@@ -195,7 +195,8 @@ Do not propose `config.client` for Rwanda without restating every key it holds �
 proposal replaces `client` whole, and a pack that loses `payment_mode` falls back to in-app and
 grows payment and payout gaps. (Since `20261215130000` there is no direct mode to lose: restate
 `accepted_id_types`, `sign_in_methods`, `emergency_numbers`, `payment_methods` and
-`mobile_money_networks`; `payment_mode` is absent or `in_app`.) The gates in *The things the gap check cannot see* apply as they
+`mobile_money_networks`, and `id_type_details` once the pack has it; `payment_mode` is absent or `in_app`.)
+The gates in *The things the gap check cannot see* apply as they
 are, plus two of Rwanda's own: **NCSA registration and the storage certificate** (OD-55, Law
 058/2021 Arts 29 and 50) and **terms and privacy that speak to Rwanda** (OD-54). Meet v5 follows the
 global rollout in Rwanda, as in Nigeria (owner 2026-12-01, OD-58, ADR-0030; migration `20261201120100`). **Today's group meet-ups
@@ -229,7 +230,7 @@ asserts it. The steps, per country, on any project:
    Countries/regions (and the App Store when there is one). A phone in a country the server does not
    serve is placed in Nigeria for good (OD-57). Côte d'Ivoire also needs the app release that knows
    `CI` (device detection, the map, the console's XOF display).
-5. Update Ask Suskii's knowledge ("Suskii is open in …", the countries' payment methods and
+5. Update Ask Suskii's knowledge ("Suskii is open in …", the countries' kinds of ID, payment methods and
    withdrawal limits) the same day, or it keeps saying Nigeria and Rwanda.
 6. Watch (section 3), then **live** with two more signatures, after the country's registration (OD-70)
    and terms (OD-68) are where the owner wants them.
@@ -239,6 +240,45 @@ they hold: a proposal replaces the object whole. The gates in *The things the ga
 apply as they are, plus each country's regulator (OD-70): Ghana's DPC, Kenya's ODPC, Uganda's PDPO,
 South Africa's Information Regulator and PASA TPPP, Côte d'Ivoire's ARTCI (Law 2013-450). Scope
 local staff with `propose_config_change('admin_user', …)` and the country in `country_scope`.
+
+## The ID form in a new country (added 2026-12-30, ADR-0070)
+
+A provider chooses a kind of ID, types its number and adds a photo of it. The kinds and their order are the
+pack's, in `config.client.accepted_id_types`. Two things about writing them:
+
+- **Spell a kind as the packs do**, above all `passport` and `drivers_licence`. The app and the website have
+  words for `nin`, `bvn`, `voters_card`, `drivers_licence`, `passport`, `national_id`, `ghana_card`, `sa_id`,
+  `resident_id` and `refugee_id`. **Any other kind they leave out**, unless the pack says at least its name and
+  what its number is called, in `config.client.id_type_details`:
+
+  ```json
+  {"accepted_id_types": ["national_id", "passport", "alien_id", "refugee_id"],
+   "id_type_details": {"alien_id": {"label": "Foreigner certificate (alien card)",
+                                    "number_label": "Number on the card"}}}
+  ```
+
+  Each entry may also have `number_hint`, `keyboard` (`digits` or `text`), `photo` and `photo_hint` (what to
+  photograph), all in English. Such words take the place of the app's own, also for a kind it knows. Leave
+  `photo` out: today the server takes no kind without its photo. Apps before 1.7 ignore `id_type_details` and
+  make words out of the key ("Alien ID").
+- **A proposal replaces `client` whole**, so restate `id_type_details` with the other keys.
+
+**Before each of these countries opens**, beside the gates above. Read on 30 December 2026; look again before
+the day.
+
+| Country | What holds there | What to do first |
+|---|---|---|
+| Ghana | Since 9 June 2026 a business may not ask for copies of a Ghana Card, photocopy or scan one, or keep a copy; the card is checked by a live biometric comparison with the agency's database, after joining its platform [V: [National Identification Authority, 16 July 2026](https://nia.gov.gh/government-makes-biometric-verification-mandatory-for-ghana-card-verification-under-new-l-i-2523/)] | `ghana_card` leaves the pack, or goes through the agency's platform without a photo in our form. Ask the agency whether a passport or a licence may stand in for it |
+| Côte d'Ivoire | A national identification number may be processed only after a permit of the data authority ARTCI. The same article names telephone numbers, biometric data and sending data abroad [V: [Law 2013-450, Art. 7, a copy](https://www.afapdp.org/wp-content/uploads/2018/05/Cote-Ivoire-LOI-SUR-LA-PROTECTION-DES-DONNEES-A-CARACTERE-PERSONNEL.pdf)] | The permit, for ID numbers and telephone numbers too (OD-70) |
+| Kenya | Foreign residents have a foreigner certificate and refugees a refugee ID, each with a number of its own [S] | Add `alien_id`, with its words as above, and `refugee_id` |
+| Uganda | Foreign residents have had an Alien ID since 20 August 2026; refugees and diplomats need none [V: [Government of Uganda, 21 August 2026](https://govinfohub.go.ug/index.php/2026/08/21/nira-begins-issuing-identification-cards-to-legally-resident-foreign-nationals/)] | Add `alien_id`, with its words, and look at which card refugees carry |
+| South Africa | The green ID book is made until 31 March 2027 and valid until 31 March 2028. Naturalised citizens and permanent residents can have the smart card since 4 December 2026 [V: [Department of Home Affairs, 4 December 2026](https://www.gov.za/news/media-statements/home-affairs-launches-next-phase-smart-id-card-rollout-naturalised-citizens)] | `sa_id` stands for both. Tell providers with a green book early in 2028 that they need the card |
+
+Four questions go to counsel for each kind of ID in each country: may we ask for this card, may we keep a
+photo of it, may we store its number, and may we recognise the same person by it.
+
+**In Rwanda** the old ID cards give way to a new ID with a new number by June 2027 [S]: what that needs, and
+from when, is R-39 in the [risk register](../research/risk-register.md).
 
 ## Cut-over from direct to in-app (added 2026-12-15, ADR-0051)
 

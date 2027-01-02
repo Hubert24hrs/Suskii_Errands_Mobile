@@ -7,24 +7,38 @@ import { AppError, ErrorCodes, isAppError } from '@/mocks/errors';
 import type { VerificationFilter } from '@/mocks/repositories';
 import type {
   BusinessProfile,
+  DecidedStep,
+  IdCase,
+  IdHalfName,
+  IdStepIds,
   OpenedDocument,
+  OpenedFile,
+  OpenedId,
   StepDetailField,
   VerificationQueueItem,
 } from '@/mocks/types';
 
+import {
+  DECIDED_PAGE,
+  QUEUE_LIMIT,
+  idChangedSince,
+  idDecidedSince,
+  idHalfOf,
+  suspendedNow,
+} from '../idCase';
+import type { IdDecisionCalls } from '../idDecisions';
+import { KYC_REJECTION_KEYS } from '../kycReasons';
 import { SupabaseAdminRepo } from './base';
 import { SupabaseGateway, type Row } from './gateway';
 import { mapBusinessProfile } from './onboardingMappers';
 import {
   KIND_OF_STEP,
+  mapDecidedStep,
+  mapIdPayload,
   mapStepDetails,
   sentAgainSince,
   withRememberedDecisions,
-  withSiblingDocuments,
 } from './verificationMappers';
-
-/** The most rows either queue is asked for. */
-const QUEUE_LIMIT = 200;
 
 const PROVIDER_STEPS = new Set([
   'provider_facial',
@@ -38,17 +52,10 @@ const PROVIDER_STEPS = new Set([
   'vehicle_documents',
 ]);
 
-/**
- * The console's rejection reasons, as the keys the apps localise. A rejection the user
- * cannot read is a rejection they cannot act on (audit 2026-10-13, Z.10).
- */
-export const KYC_REJECTION_KEYS: Record<string, string> = {
-  docUnreadable: 'kycRejectDocUnreadable',
-  docExpired: 'kycRejectDocExpired',
-  mismatch: 'kycRejectMismatch',
-  failedLiveness: 'kycRejectFailedLiveness',
-  other: 'kycRejectOther',
-};
+const keyOfReason = (reason: string): string => KYC_REJECTION_KEYS[reason] ?? 'kycRejectOther';
+
+/** What the access log says beside each thing an officer opens: whether it was there to be decided. */
+const accessReason = (recheck: boolean): string => (recheck ? 'kyc_recheck' : 'kyc_review');
 
 const BUSINESS_REJECTION_KEYS: Record<string, string> = {
   docUnreadable: 'business_doc_unreadable',
@@ -58,8 +65,9 @@ const BUSINESS_REJECTION_KEYS: Record<string, string> = {
   other: 'business_rejected_other',
 };
 
-export class SupabaseVerificationRepository extends SupabaseAdminRepo {
-  /** Items decided in this session, so a drawer left open still shows the outcome. */
+export class SupabaseVerificationRepository extends SupabaseAdminRepo implements IdDecisionCalls {
+  /** Businesses decided in this session. The list of decisions has steps only, so they stay in their
+   * own list, with what came of them. */
   private readonly decided = new Map<string, VerificationQueueItem>();
   /** Keys a business decision has gone out under, whether or not its answer came back. */
   private readonly businessKeys = new Set<string>();
@@ -74,9 +82,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
       ...steps.map((row) => this.stepItem(row, names)),
       ...businesses.map((row) => this.businessItem(row)),
     ];
-    // The server puts the ID photo on the ID number's row. Borrowing it here as well keeps the
-    // two together on a backend that does not do so yet, a photo decided in this tab included.
-    return withSiblingDocuments(withRememberedDecisions(live, this.decided)).filter((item) => {
+    return withRememberedDecisions(live, this.decided).filter((item) => {
       if (filter?.kind && item.kind !== filter.kind) return false;
       if (filter?.status && item.status !== filter.status) return false;
       if (filter?.country && item.country !== filter.country) return false;
@@ -105,7 +111,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     if (item.subjectType === 'business') {
       await this.decideBusiness(item, waiting, idempotencyKey, true);
     } else {
-      await this.decideStep(item, idempotencyKey, 'approved');
+      await this.decideStep(item.id, idempotencyKey, 'approved');
     }
     return this.markDecided(item, 'approved');
   }
@@ -121,8 +127,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
       const reason = BUSINESS_REJECTION_KEYS[reasonKey] ?? 'business_rejected_other';
       await this.decideBusiness(item, waiting, idempotencyKey, false, reason);
     } else {
-      const reason = KYC_REJECTION_KEYS[reasonKey] ?? 'kycRejectOther';
-      await this.decideStep(item, idempotencyKey, 'rejected', reason);
+      await this.decideStep(item.id, idempotencyKey, 'rejected', keyOfReason(reasonKey));
     }
     return this.markDecided(item, 'rejected', reasonKey);
   }
@@ -146,19 +151,23 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     }
     const ref = uploadRef ?? refs[0];
     if (!ref) throw new AppError(ErrorCodes.notFound);
+    return { itemId, uploadRef: ref, file: await this.privateDocument(ref, accessReason(false)) };
+  }
+
+  private async privateDocument(uploadRef: string, reasonCode: string): Promise<Blob> {
     const response = await this.gw.invoke('kyc-document-url', {
-      upload_ref: ref,
-      reason_code: 'kyc_review',
+      upload_ref: uploadRef,
+      reason_code: reasonCode,
     });
     const file = await this.gw.privateFileAt(String(response['url']));
     if (!file) throw new AppError(ErrorCodes.fileNotOpened);
-    return { itemId, uploadRef: ref, file };
+    return file;
   }
 
   /**
-   * What the person typed for a step: the ID type and number, an address, a guarantor. The
-   * server asks for a second factor in the last five minutes and writes the read down before it
-   * answers (get_kyc_step_payload). Null when nothing is on file.
+   * What the person typed for a step: an address, a guarantor, credentials. The server asks for a
+   * second factor in the last five minutes and writes the read down before it answers
+   * (get_kyc_step_payload). Null when nothing is on file.
    */
   async getStepDetails(itemId: string): Promise<StepDetailField[] | null> {
     await this.requireRecentMfa('verification.view_document');
@@ -167,9 +176,174 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     return mapStepDetails(
       await this.gw.rpc('get_kyc_step_payload', {
         p_step_id: item.id,
-        p_reason_code: 'kyc_review',
+        p_reason_code: accessReason(false),
       }),
     );
+  }
+
+  // --- One person's ID -----------------------------------------------------
+
+  /**
+   * Everything about one person's ID, decided or not, and the first file of its photo. The server
+   * writes down the number, the name with the birth date and the photo each time they are handed
+   * out, so this is called when an officer opens an ID and at no other time.
+   *
+   * The photo's step is asked first: the number's step answers nothing once its number is off file.
+   * `recheck` says in the access log that nothing was waiting for a decision. Whether the provider is
+   * suspended is asked before, so that an opening that fails has not been written down for nothing.
+   */
+  async openId(
+    personId: string,
+    steps: IdStepIds,
+    { recheck = false }: { recheck?: boolean } = {},
+  ): Promise<OpenedId | null> {
+    await this.requireRecentMfa('verification.view_document');
+    const stepId = steps.photo ?? steps.number;
+    if (stepId === undefined) throw new AppError(ErrorCodes.notFound);
+    const suspendedUntil = (await this.suspensions([personId])).get(personId);
+    const read = mapIdPayload(
+      await this.gw.rpc('get_kyc_step_payload', {
+        p_step_id: stepId,
+        p_reason_code: accessReason(recheck),
+      }),
+      personId,
+    );
+    if (read === null) return null;
+    const opened = { ...read, idCase: { ...read.idCase, suspendedUntil } };
+    const uploadRef = opened.idCase.photo?.uploadRefs[0];
+    if (uploadRef === undefined) return { ...opened, file: null };
+    try {
+      return { ...opened, file: await this.openIdFile(uploadRef, { recheck }) };
+    } catch (fileError) {
+      // What was typed has been handed out and written down. Asking for it again with the file would
+      // be a second opening.
+      return { ...opened, file: null, fileError };
+    }
+  }
+
+  /** One file of an ID's photo, as `requestDocumentView` opens any other document. */
+  async openIdFile(
+    uploadRef: string,
+    { recheck = false }: { recheck?: boolean } = {},
+  ): Promise<OpenedFile> {
+    await this.requireRecentMfa('verification.view_document');
+    return { uploadRef, blob: await this.privateDocument(uploadRef, accessReason(recheck)) };
+  }
+
+  /**
+   * What was approved or refused in the last 90 days, the newest first. An approval also stays while its
+   * provider is suspended and for 90 days after that, however old it is: until then an officer may not
+   * take the number back. `before` is the last row's `reviewedAt`.
+   */
+  async listDecided(before?: string): Promise<DecidedStep[]> {
+    const steps = (
+      await this.gw.rpcRows('kyc_decided_steps', { p_limit: DECIDED_PAGE, p_before: before })
+    ).map(mapDecidedStep);
+    const numbers = steps.filter(
+      (step) => step.decision === 'approved' && idHalfOf(step.stepKind) === 'number',
+    );
+    const suspended = await this.suspensions(numbers.map((step) => step.personId));
+    return steps.map((step) =>
+      numbers.includes(step) ? { ...step, suspendedUntil: suspended.get(step.personId) } : step,
+    );
+  }
+
+  /** Until when each of these people is suspended as a provider. Staff may read it at any time: it is
+   * the row the directory shows, and not a look into somebody's ID. */
+  private async suspensions(personIds: readonly string[]): Promise<Map<string, Date>> {
+    const rows = await this.gw.selectList('provider_profiles', 'user_id, suspended_until', {
+      inColumn: 'user_id',
+      inValues: [...new Set(personIds)],
+    });
+    return new Map(
+      rows.flatMap((row): Array<[string, Date]> => {
+        const suspendedUntil = SupabaseGateway.asOptionalTimestamp(row['suspended_until']);
+        const until = suspendedNow({ suspendedUntil });
+        return until ? [[String(row['user_id']), until]] : [];
+      }),
+    );
+  }
+
+  async checkIdUnchanged(seen: IdCase, deciding: IdHalfName): Promise<void> {
+    const queue = await this.gw.rpcRows('kyc_review_queue', { p_limit: QUEUE_LIMIT });
+    const theirs = queue
+      .filter((row) => String(row['user_id']) === seen.personId)
+      .map((row) => ({
+        id: String(row['step_id']),
+        stepKind: String(row['kind']),
+        submittedAt: SupabaseGateway.asTimestamp(row['submitted_at']),
+        uploadRefs: Array.isArray(row['upload_refs']) ? (row['upload_refs'] as string[]) : [],
+      }));
+    if (idChangedSince(seen, theirs)) throw new AppError(ErrorCodes.sentAgain);
+    if (idDecidedSince(seen, deciding, theirs, queue.length >= QUEUE_LIMIT)) {
+      throw new AppError('ERR_ILLEGAL_TRANSITION');
+    }
+  }
+
+  async approveIdHalf(seen: IdCase, half: IdHalfName, idempotencyKey: string): Promise<void> {
+    await this.decideIdHalf(seen, half, idempotencyKey, 'approved');
+  }
+
+  async rejectIdHalf(
+    seen: IdCase,
+    half: IdHalfName,
+    reason: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    await this.decideIdHalf(seen, half, idempotencyKey, 'rejected', keyOfReason(reason));
+  }
+
+  async beforeTakingBack(personId: string): Promise<Date | undefined> {
+    await this.requireRecentMfa('verification.take_back');
+    return (await this.suspensions([personId])).get(personId);
+  }
+
+  async takeBack(
+    stepId: string,
+    reviewedAt: string,
+    reason: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    await this.requireRecentMfa('verification.take_back');
+    try {
+      await this.gw.rpc('reopen_kyc_step', {
+        p_idempotency_key: idempotencyKey,
+        p_step_id: stepId,
+        p_reason_key: keyOfReason(reason),
+        // The very text the server wrote. Through a Date it would lose its microseconds, and the
+        // server would know no such approval.
+        p_reviewed_at: reviewedAt,
+      });
+    } catch (e) {
+      if (!isAppError(e, 'ERR_ILLEGAL_TRANSITION')) throw e;
+      // One code for two refusals, told apart by the detail. Nothing was decided again here: the
+      // approval stands, and stays until the suspension is over or a super admin takes it back.
+      throw new AppError(e.details === 'suspended' ? ErrorCodes.numberKept : ErrorCodes.decidedAgain);
+    }
+  }
+
+  async ownApprovalOf(stepId: string): Promise<string | null> {
+    const [rows, self] = await Promise.all([
+      this.gw.rpcRows('kyc_decided_steps', { p_limit: QUEUE_LIMIT }),
+      this.selfId(),
+    ]);
+    const last = rows.find((row) => String(row['step_id']) === stepId);
+    // It was given a moment ago, so it is near the top, unless the step was sent again since.
+    if (!last || String(last['reviewer_id']) !== self) throw new AppError(ErrorCodes.decidedAgain);
+    return last['decision'] === 'approved' ? String(last['reviewed_at']) : null;
+  }
+
+  private async decideIdHalf(
+    seen: IdCase,
+    half: IdHalfName,
+    idempotencyKey: string,
+    decision: 'approved' | 'rejected',
+    reasonKey?: string,
+  ): Promise<void> {
+    const step = seen[half];
+    if (!step) throw new AppError(ErrorCodes.notFound);
+    await this.checkIdUnchanged(seen, half);
+    await this.decideStep(step.stepId, idempotencyKey, decision, reasonKey);
   }
 
   /** Company details for a business in the queue: masked identifiers, contacts, purpose. */
@@ -204,7 +378,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
 
   /** The server knows the key of a decision it has recorded, and refuses a step decided under another. */
   private async decideStep(
-    item: VerificationQueueItem,
+    stepId: string,
     idempotencyKey: string,
     decision: 'approved' | 'rejected',
     reasonKey?: string,
@@ -212,7 +386,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     try {
       await this.gw.rpc('decide_kyc_step', {
         p_idempotency_key: idempotencyKey,
-        p_step_id: item.id,
+        p_step_id: stepId,
         p_decision: decision,
         p_reason_key: reasonKey,
       });
@@ -293,7 +467,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
       reviewedAt: new Date(),
       decisionReasonKey: reasonKey,
     };
-    this.decided.set(item.id, decided);
+    if (item.subjectType === 'business') this.decided.set(item.id, decided);
     return decided;
   }
 }

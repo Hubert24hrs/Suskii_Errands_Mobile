@@ -7,6 +7,7 @@
 // config with a pending approval, 30-day analytics, and audit entries.
 
 import { Emitter, roundHalfEven } from './behavior';
+import { mockIds, type MockId } from './idData';
 import type {
   AdminUser,
   AdminSession,
@@ -153,7 +154,8 @@ export class MockDatabase {
 
   // Verification
   verificationQueue: Record<string, VerificationQueueItem> = {};
-  /** Document view grants by viewToken. */
+  /** Everybody's ID, by person. */
+  ids: Record<string, MockId> = {};
   /** Meet selfies; only `submitted` ones are in the queue. */
   meetVerifications: Record<string, MeetVerificationItem & { status: 'submitted' | 'approved' | 'rejected'; reasonCode?: string }> = {};
 
@@ -269,7 +271,7 @@ export function createMockDatabase(): MockDatabase {
     { id: 'mp-1', name: 'Emeka Obi', phone: '+2348020000001', country: 'NG', status: 'active', trustLevel: 'trusted', verificationStatus: 'verified', rating: 4.8, completedJobs: 212, joinedAt: daysAgo(320) },
     { id: 'mp-2', name: 'Kamau Njoroge', phone: '+254702000002', country: 'KE', status: 'active', trustLevel: 'established', verificationStatus: 'verified', rating: 4.6, completedJobs: 98, joinedAt: daysAgo(200) },
     { id: 'mp-3', name: 'Yaw Darko', phone: '+233202000003', country: 'GH', status: 'active', trustLevel: 'established', verificationStatus: 'pending', rating: 4.2, completedJobs: 41, joinedAt: daysAgo(88) },
-    { id: 'mp-4', name: 'Blessing Adeyemi', phone: '+2348020000004', country: 'NG', status: 'suspended', trustLevel: 'established', verificationStatus: 'verified', rating: 4.5, completedJobs: 130, joinedAt: daysAgo(240), suspension: { reason: 'sos_misuse_report', byAdminId: 'admin-amina', at: daysAgo(3) } },
+    { id: 'mp-4', name: 'Blessing Adeyemi', phone: '+2348020000004', country: 'NG', status: 'suspended', trustLevel: 'established', verificationStatus: 'verified', rating: 4.5, completedJobs: 130, joinedAt: daysAgo(240), suspension: { reason: 'sos_misuse_report', byAdminId: 'admin-amina', at: daysAgo(3), until: daysAgo(-27) } },
     { id: 'mp-5', name: 'Otieno Ouma', phone: '+254702000005', country: 'KE', status: 'active', trustLevel: 'new', verificationStatus: 'unverified', rating: 0, completedJobs: 0, joinedAt: daysAgo(4) },
     { id: 'mp-6', name: 'Chiamaka Ude', phone: '+234802000006', country: 'NG', status: 'active', trustLevel: 'trusted', verificationStatus: 'verified', rating: 4.9, completedJobs: 305, businessId: 'mb-1', joinedAt: daysAgo(380) },
   ];
@@ -336,15 +338,16 @@ export function createMockDatabase(): MockDatabase {
 
   // ------------------------------------------------- verification queues
   const queue: VerificationQueueItem[] = [
-    { id: 'vq-1', kind: 'id_document', subjectType: 'user', subjectId: 'mu-5', subjectName: 'Ngozi Bello', country: 'NG', submittedAt: hoursAgo(3), status: 'queued', priority: 'high', stepKind: 'government_id' },
-    { id: 'vq-2', kind: 'facial', subjectType: 'provider', subjectId: 'mp-5', subjectName: 'Otieno Ouma', country: 'KE', submittedAt: hoursAgo(7), status: 'queued', priority: 'normal' },
-    { id: 'vq-3', kind: 'police_clearance', subjectType: 'provider', subjectId: 'mp-3', subjectName: 'Yaw Darko', country: 'GH', submittedAt: daysAgo(1), status: 'in_review', priority: 'normal', claimedByAdminId: 'admin-femi' },
-    { id: 'vq-4', kind: 'vehicle_document', subjectType: 'vehicle', subjectId: 'mv-3', subjectName: 'ACC-109-C (Yamaha YBR 125)', country: 'GH', submittedAt: hoursAgo(20), status: 'queued', priority: 'normal', uploadRefs: ['mv-3/licence.jpg', 'mv-3/insurance.jpg'] },
+    { id: 'vq-1', kind: 'provider_details', subjectType: 'provider', subjectId: 'mp-5', subjectName: 'Otieno Ouma', country: 'KE', submittedAt: hoursAgo(6), status: 'in_review', priority: 'normal', stepKind: 'guarantor', uploadRefs: [] },
+    { id: 'vq-2', kind: 'facial', subjectType: 'provider', subjectId: 'mp-5', subjectName: 'Otieno Ouma', country: 'KE', submittedAt: hoursAgo(7), status: 'queued', priority: 'normal', stepKind: 'provider_facial' },
+    { id: 'vq-3', kind: 'police_clearance', subjectType: 'provider', subjectId: 'mp-3', subjectName: 'Yaw Darko', country: 'GH', submittedAt: daysAgo(1), status: 'in_review', priority: 'normal', claimedByAdminId: 'admin-femi', stepKind: 'police_clearance' },
+    { id: 'vq-4', kind: 'vehicle_document', subjectType: 'vehicle', subjectId: 'mv-3', subjectName: 'ACC-109-C (Yamaha YBR 125)', country: 'GH', submittedAt: hoursAgo(20), status: 'queued', priority: 'normal', stepKind: 'vehicle_documents', uploadRefs: ['mv-3/licence.jpg', 'mv-3/insurance.jpg'] },
     { id: 'vq-5', kind: 'business_document', subjectType: 'business', subjectId: 'mb-2', subjectName: 'Nairobi Dashers', country: 'KE', submittedAt: daysAgo(2), status: 'in_review', priority: 'high', claimedByAdminId: 'admin-femi' },
-    { id: 'vq-6', kind: 'id_document', subjectType: 'user', subjectId: 'mu-2', subjectName: 'Chidi Eze', country: 'NG', submittedAt: daysAgo(4), status: 'approved', priority: 'normal', claimedByAdminId: 'admin-femi', reviewedAt: daysAgo(3) },
-    { id: 'vq-7', kind: 'facial', subjectType: 'provider', subjectId: 'mp-2', subjectName: 'Kamau Njoroge', country: 'KE', submittedAt: daysAgo(30), status: 'rejected', priority: 'normal', claimedByAdminId: 'admin-femi', reviewedAt: daysAgo(29), decisionReasonKey: 'verification.face_mismatch' },
+    { id: 'vq-6', kind: 'vehicle_document', subjectType: 'provider', subjectId: 'mp-2', subjectName: 'Kamau Njoroge', country: 'KE', submittedAt: daysAgo(4), status: 'approved', priority: 'normal', claimedByAdminId: 'admin-femi', reviewedAt: daysAgo(3), stepKind: 'vehicle_documents', uploadRefs: ['mp-2/insurance.jpg'] },
+    { id: 'vq-7', kind: 'facial', subjectType: 'provider', subjectId: 'mp-2', subjectName: 'Kamau Njoroge', country: 'KE', submittedAt: daysAgo(30), status: 'rejected', priority: 'normal', claimedByAdminId: 'admin-femi', reviewedAt: daysAgo(29), decisionReasonKey: 'failedLiveness', stepKind: 'provider_facial' },
   ];
   for (const q of queue) db.verificationQueue[q.id] = q;
+  for (const id of mockIds(hoursAgo)) db.ids[id.personId] = id;
 
   // Meet selfies waiting for a person. Paths only: the mock repository draws the pictures.
   const meet: MeetVerificationItem[] = [

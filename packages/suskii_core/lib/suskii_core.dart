@@ -5,6 +5,7 @@ export 'src/config.dart';
 export 'src/connectivity.dart';
 export 'src/errors.dart';
 export 'src/idempotency.dart';
+export 'src/identity_field.dart';
 export 'src/logging.dart';
 export 'src/meet_intents.dart';
 export 'src/result.dart';

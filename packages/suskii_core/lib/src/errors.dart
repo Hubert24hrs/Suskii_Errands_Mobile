@@ -12,6 +12,10 @@ abstract final class ErrorCodes {
   static const String permissionDenied = 'ERR_PERMISSION_DENIED';
   static const String idempotencyKeyReused = 'ERR_IDEMPOTENCY_KEY_REUSED';
 
+  /// The key has fewer than 16 or more than 128 characters.
+  static const String idempotencyKeyInvalid = 'ERR_IDEMPOTENCY_KEY_INVALID';
+  static const String profileNotFound = 'ERR_PROFILE_NOT_FOUND';
+
   // Mode / provider
   static const String providerNotVerified = 'ERR_PROVIDER_NOT_VERIFIED';
   static const String providerBusyAsCustomer = 'ERR_PROVIDER_BUSY_AS_CUSTOMER';
@@ -112,6 +116,10 @@ abstract final class ErrorCodes {
   static const String verificationRejected = 'ERR_VERIFICATION_REJECTED';
   static const String kycStepInvalid = 'ERR_KYC_STEP_INVALID';
   static const String kycIncomplete = 'ERR_KYC_INCOMPLETE';
+
+  /// The ID number is on file for another account.
+  static const String identityAlreadyRegistered =
+      'ERR_IDENTITY_ALREADY_REGISTERED';
 
   // Features
   static const String featureUnavailable = 'ERR_FEATURE_UNAVAILABLE';

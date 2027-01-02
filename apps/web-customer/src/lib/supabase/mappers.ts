@@ -69,6 +69,7 @@ import type {
   ProviderStatus,
 } from '@/mocks/types';
 
+import { idTypeDetailsFromWire } from '@/lib/idTypes';
 import { AppError, ErrorCodes } from '@/mocks/errors';
 
 import { SupabaseGateway, type Row } from './gateway';
@@ -334,6 +335,7 @@ export function countryPackFromBootstrap(
           .filter((k): k is string => typeof k === 'string' && k.trim() !== '')
           .map((k) => k.trim())
       : [],
+    idTypeDetails: idTypeDetailsFromWire(client['id_type_details']),
   };
 }
 
@@ -710,6 +712,7 @@ export function offerFromRow(row: Row, card?: Row | null): Offer {
     providerRatingCount: (card?.['rating_count'] as number | null | undefined) ?? undefined,
     providerJobsCompleted: (card?.['jobs_completed'] as number | null | undefined) ?? undefined,
     providerTrustLevel: trustLevelFromWire(card?.['trust_level']),
+    providerVerified: card?.['verified'] === true,
     amount: {
       amountMinor: SupabaseGateway.asMinorUnits(row['amount_minor']),
       currency,

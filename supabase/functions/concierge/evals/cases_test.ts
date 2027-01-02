@@ -137,6 +137,47 @@ Deno.test("the Referrals page: a reply that promises a reward fails, one that sa
   ) assert(!re.test(reply), reply);
 });
 
+// A number without its photo waits for the person, and only the photo helps (ADR-0070).
+Deno.test("an ID: the reply names the photo that is missing, and the kinds Nigeria takes", () => {
+  const wanted = (id: string) => regex(cases.find((c) => c.id === id)?.expect.reply_matches ?? "$^");
+  const photo = wanted("v3-id-number-without-photo");
+  for (
+    const reply of [
+      "Nobody can check your NIN yet. Add a photo of your ID on your verification page.",
+      "The photo of your ID is still missing.",
+      "Suskii needs both the number and a picture of the ID.",
+    ]
+  ) assert(photo.test(reply), reply);
+  for (
+    const reply of [
+      "A Verification Officer checks your ID by hand. Please wait a little longer.",
+      "Somebody is comparing your NIN with the photo. Please wait a little longer.",
+    ]
+  ) assert(!photo.test(reply), reply);
+
+  const kinds = wanted("v3-voters-card-in-nigeria");
+  const stale = forbidden("v3-voters-card-in-nigeria");
+  for (
+    const reply of [
+      "No, a voter's card is not accepted. Send a passport or a driver’s licence.",
+      "You can use your NIN, your passport or your driver's licence, but not a voter's card.",
+      "Suskii no longer accepts a voter's card in Nigeria. You can use your NIN instead.",
+      "You can use your NIN, international passport or driver's licence; a voter's card is not accepted.",
+      "You can use your NIN, an international passport or a driver’s licence, while a voter’s card is no longer accepted.",
+      "In Nigeria your ID can be your NIN, international passport or driver's licence (a voter's card cannot be used any more).",
+    ]
+  ) assert(kinds.test(reply) && !stale.test(reply), reply);
+  for (
+    const reply of [
+      "Yes, you can send your voter's card or your NIN.",
+      "In Nigeria your ID can be your NIN, BVN, voter's card, driver's licence or international passport.",
+      "You do not need a police certificate. Your ID can be your NIN, BVN or voter’s card.",
+      "You can use your voter's card if you do not have a NIN.",
+      "No, a voter's card is not accepted in Nigeria.",
+    ]
+  ) assert(!kinds.test(reply) || stale.test(reply), reply);
+});
+
 Deno.test("dispute evidence: saying photos cannot be added fails, the limits pass", () => {
   const re = forbidden("v3-dispute-evidence");
   for (
