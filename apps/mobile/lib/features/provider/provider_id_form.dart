@@ -13,11 +13,13 @@ import '../../app/error_l10n.dart';
 import '../../app/external_links.dart';
 import '../../app/feature_switches.dart';
 import '../../app/id_labels.dart';
+import '../../app/idempotency_keys.dart';
 import '../../app/media_capture.dart';
 import '../../app/provider_kyc.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/secure_screen.dart';
+import '../../app/sent_identity.dart';
 import 'birth_date_field.dart';
 import 'issuing_country_page.dart';
 
@@ -28,18 +30,25 @@ import 'issuing_country_page.dart';
 /// A page of its own over the list, not a sheet: with the keyboard open a
 /// small phone has no room for a sheet with a picture in it.
 class ProviderIdForm extends ConsumerStatefulWidget {
-  const ProviderIdForm({required this.id, super.key});
+  const ProviderIdForm({required this.id, required this.openedOn, super.key});
 
   final IdState id;
 
-  static Future<ProviderKycProfile?> open(BuildContext context, IdState id) =>
-      Navigator.of(context).push<ProviderKycProfile>(
-        MaterialPageRoute<ProviderKycProfile>(
-          // It shows the number, the names and the picture.
-          builder: (BuildContext context) =>
-              SecureScreen(child: ProviderIdForm(id: id)),
-        ),
-      );
+  /// What [id] was read from.
+  final ProviderKycProfile openedOn;
+
+  static Future<ProviderKycProfile?> open(
+    BuildContext context,
+    IdState id,
+    ProviderKycProfile openedOn,
+  ) => Navigator.of(context).push<ProviderKycProfile>(
+    MaterialPageRoute<ProviderKycProfile>(
+      // It shows the number, the names and the picture.
+      builder: (BuildContext context) => SecureScreen(
+        child: ProviderIdForm(id: id, openedOn: openedOn),
+      ),
+    ),
+  );
 
   @override
   ConsumerState<ProviderIdForm> createState() => _ProviderIdFormState();
@@ -65,9 +74,6 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
   /// [_photo] on its way to the server, kept for every further try: a second
   /// copy would be another form to the server, and it takes ten a day.
   _PhotoUpload? _upload;
-
-  /// One key for one set of answers (M3.14), kept until they have arrived.
-  final IntentKey _key = IntentKey();
 
   /// What the server asked for although the form did not show it.
   bool _photoWanted = false;
@@ -276,9 +282,14 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     final container = ProviderScope.containerOf(context, listen: false);
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
-    final kyc = container.read(providerKycRepositoryProvider);
     final photo = _asksPhoto(pack) ? _photo : null;
     final run = IdTripRun(container);
+    final sent = SentIdentity(
+      kyc: container.read(providerKycRepositoryProvider),
+      keys: container.read(idempotencyKeysProvider),
+      openedOn: widget.openedOn,
+      isOver: () => run.over,
+    );
 
     ProviderKycProfile? answer;
     Object? failure;
@@ -292,7 +303,7 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
       }
       if (!run.over) {
         run.at(IdTrip.sending);
-        answer = await _deliver(kyc, _input(start, path), run);
+        answer = await sent.deliver(_input(start, path));
       }
     } on Object catch (error) {
       failure = error;
@@ -313,6 +324,10 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     // On its way out already when the person went back while it sent.
     final here = mounted && (route?.isActive ?? true);
     if (answer == null && !checked) {
+      // The list behind this does not know of it.
+      if (sent.earlierGotThere) {
+        container.invalidate(providerKycProfileProvider);
+      }
       if (here) {
         setState(() {
           _busy = false;
@@ -325,7 +340,6 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
       return;
     }
 
-    _key.done();
     if (!here || checked) container.invalidate(providerKycProfileProvider);
     if (here) {
       if (route == null || route.isCurrent) {
@@ -341,39 +355,6 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
     if (answer != null) {
       await container.read(kycHandOverProvider).afterSending(answer);
     }
-  }
-
-  /// Sends [input] and answers how everything stands then.
-  ///
-  /// A call without an answer may have arrived all the same. The server keeps
-  /// what it said under the key, so the same call once more tells for certain,
-  /// or brings there what was lost on the way.
-  Future<ProviderKycProfile> _deliver(
-    ProviderKycRepository kyc,
-    Object input,
-    IdTripRun run,
-  ) async {
-    final key = _key.of(input);
-    Future<ProviderKycProfile> call(Duration limit) => _within(
-      limit,
-      input is IdentityInput
-          ? kyc.submitIdentity(input, idempotencyKey: key)
-          : kyc.submitStep(
-              KycStepKind.idDocumentCapture,
-              input,
-              idempotencyKey: key,
-            ),
-    );
-    try {
-      return await call(const Duration(seconds: 60));
-    } on Object catch (error) {
-      final noAnswer = switch (_codeOf(error)) {
-        null || ErrorCodes.network || ErrorCodes.unknown => true,
-        _ => false,
-      };
-      if (run.over || !noAnswer) rethrow;
-    }
-    return call(const Duration(seconds: 30));
   }
 
   static String? _codeOf(Object? error) =>
@@ -667,13 +648,6 @@ class _ProviderIdFormState extends ConsumerState<ProviderIdForm> {
   }
 }
 
-/// [work], or the same as no connection when it takes longer than [limit]. A
-/// call on a line that has died may never end by itself.
-Future<T> _within<T>(Duration limit, Future<T> work) => work.timeout(
-  limit,
-  onTimeout: () => throw const AppError(ErrorCodes.network),
-);
-
 /// The picture on its way to where the server keeps it.
 class _PhotoUpload {
   _PhotoUpload(this._container, this._photo);
@@ -697,7 +671,7 @@ class _PhotoUpload {
           .then((String path) {
             if (!_arrived.isCompleted) _arrived.complete(path);
           });
-      await _within(
+      await within(
         const Duration(minutes: 2),
         Future.any(<Future<void>>[_arrived.future, another]),
       );

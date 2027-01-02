@@ -98,7 +98,7 @@ class _ProviderKycPageState extends ConsumerState<ProviderKycPage> {
       final open = next;
       final id = idSteps.contains(open) ? known.idState(pack) : null;
       final sent = id != null
-          ? await ProviderIdForm.open(context, id)
+          ? await ProviderIdForm.open(context, id, known)
           : await showModalBottomSheet<ProviderKycProfile>(
               context: context,
               isScrollControlled: true,

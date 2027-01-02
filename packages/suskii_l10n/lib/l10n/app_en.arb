@@ -1273,7 +1273,7 @@
   "blockedUndone": "Unblocked.",
   "errVehicleNotAllowed": "Your vehicle type isn't allowed in this area.",
   "errProviderSuspended": "Your provider account is suspended. Contact support to find out more.",
-  "errIdentityAlreadyRegistered": "This identity is already registered to another account.",
+  "errIdentityAlreadyRegistered": "This identity is already registered to another account. If it is yours, contact support.",
   "errTrustedContactLimit": "You can have up to 5 trusted contacts.",
   "errNoItemFloat": "This job has no item budget.",
   "errPayoutAccountMissing": "Add a payout account first.",

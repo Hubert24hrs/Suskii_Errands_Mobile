@@ -29,21 +29,23 @@ void main() {
 
   bool sending(WidgetTester tester) => tester.widget<SButton>(idSend).loading;
 
-  /// The form with everything in it, a tap away from being sent.
-  Future<TestApp> filled(
+  /// The page of the documents, over a line and a store that a test breaks.
+  Future<TestApp> opened(
     WidgetTester tester, {
-    List<KycStep>? steps,
+    required List<KycStep> steps,
     KycStepStatus overall = KycStepStatus.inProgress,
+    bool quiet = false,
   }) async {
     final app = await openKyc(
       tester,
-      steps ?? idNotStarted,
+      steps,
       overall: overall,
       overrides: <Override>[
         providerKycRepositoryProvider.overrideWith(
           (ref) => line = _Line(
             ref.watch(mockDatabaseProvider),
             ref.watch(mockBehaviorProvider),
+            quiet: quiet,
           ),
         ),
         mediaUploadRepositoryProvider.overrideWith(
@@ -56,15 +58,77 @@ void main() {
     );
     // Made when it is asked for the first time.
     app.container.read(mediaUploadRepositoryProvider);
+    return app;
+  }
+
+  /// Opens the form of somebody who has sent nothing yet, and fills it in.
+  Future<void> fill(WidgetTester tester, {required String number}) async {
     await tapOn(tester, kycNext);
-    if (steps == null) {
-      await chooseKind(tester, l10n.idNin);
-      await enterInto(tester, l10n.idNumberNin, '12345678901');
-    }
+    await chooseKind(tester, l10n.idNin);
+    await enterInto(tester, l10n.idNumberNin, number);
+    await takePhoto(tester);
+    await reveal(tester, idSend);
+  }
+
+  /// The form with everything in it, a tap away from being sent.
+  Future<TestApp> filled(WidgetTester tester, {bool quiet = false}) async {
+    final app = await opened(tester, steps: idNotStarted, quiet: quiet);
+    await fill(tester, number: '12345678901');
+    return app;
+  }
+
+  /// The same for a photo that was refused, whose number waits.
+  Future<TestApp> filledWithPhoto(WidgetTester tester) async {
+    final app = await opened(
+      tester,
+      steps: idHalves(
+        KycStepStatus.inReview,
+        KycStepStatus.rejected,
+        photoReason: 'kycRejectDocUnreadable',
+      ),
+      overall: KycStepStatus.rejected,
+    );
+    await tapOn(tester, kycNext);
     await takePhoto(tester);
     await reveal(tester, idSend);
     return app;
   }
+
+  /// The number alone, for a photo that stays.
+  Future<void> sendNumber(WidgetTester tester, String number) async {
+    await tapOn(tester, kycNext);
+    await chooseKind(tester, l10n.idNin);
+    await enterInto(tester, l10n.idNumberNin, number);
+    expect(idPhoto, findsNothing);
+    await tapOn(tester, idSend);
+  }
+
+  Future<void> refuseNumber(WidgetTester tester) async {
+    line.decideStep(
+      KycStepKind.governmentId,
+      KycStepStatus.rejected,
+      reasonKey: 'kycRejectMismatch',
+    );
+    await settle(tester);
+  }
+
+  Future<void> goBack(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(idForm, findsNothing);
+  }
+
+  /// What was held up on the line gets there now. Answers what the server
+  /// says to it, or null when it takes it.
+  Future<String?> arriveNow(WidgetTester tester, TestApp app) =>
+      app.run(tester, () async {
+        try {
+          await line.late.removeAt(0)();
+          return null;
+        } on AppError catch (error) {
+          return error.code;
+        }
+      });
 
   String? numberOnFile(TestApp app) =>
       app.database.identityDocuments[app.behavior.currentUserId]?.number;
@@ -190,15 +254,7 @@ void main() {
 
     testWidgets('with a picture taken again after a lost answer: that picture '
         'arrives', (tester) async {
-      final app = await filled(
-        tester,
-        steps: idHalves(
-          KycStepStatus.inReview,
-          KycStepStatus.rejected,
-          photoReason: 'kycRejectDocUnreadable',
-        ),
-        overall: KycStepStatus.rejected,
-      );
+      final app = await filledWithPhoto(tester);
       line.next.addAll(<_Fate>[_Fate.answerLost, _Fate.lost]);
       await tapOn(tester, idSend);
       expect(find.text(l10n.errNetwork), findsOneWidget);
@@ -213,6 +269,122 @@ void main() {
         app.database.uploadedObjects[photoOnFile(app)],
         FakePicker.lengthOf(2),
       );
+      await app.dispose(tester);
+    });
+
+    for (final bool left in <bool>[false, true]) {
+      testWidgets('that arrives after the one put right is turned away'
+          '${left ? ', also when the form was left in between' : ''}', (
+        tester,
+      ) async {
+        final app = await filled(tester);
+        line.next.addAll(<_Fate>[_Fate.late, _Fate.lost]);
+        await tapOn(tester, idSend);
+        expect(find.text(l10n.errNetwork), findsOneWidget);
+        if (left) {
+          await goBack(tester);
+          await fill(tester, number: '12345678902');
+        } else {
+          await enterInto(tester, l10n.idNumberNin, '12345678902');
+        }
+        await tapOn(tester, idSend);
+        expect(idForm, findsNothing);
+        expect(onTile(l10n.verificationPending), findsOneWidget);
+        expect(numberOnFile(app), '12345678902');
+
+        expect(await arriveNow(tester, app), ErrorCodes.idempotencyKeyReused);
+        expect(numberOnFile(app), '12345678902');
+        expect(formsTaken(app), 1);
+        expect(line.keys, hasLength(3));
+        expect(line.keys.toSet(), hasLength(1));
+        await app.dispose(tester);
+      });
+    }
+
+    testWidgets('that arrives after one from a form opened much later is '
+        'turned away', (tester) async {
+      final app = await filled(tester);
+      // The first gets there in silence. The second finds that out, and then
+      // the line breaks again.
+      line.next.addAll(<_Fate?>[_Fate.answerLost, _Fate.lost]);
+      await tapOn(tester, idSend);
+      line.next.addAll(<_Fate?>[null, _Fate.late, _Fate.lost]);
+      await enterInto(tester, l10n.idNumberNin, '12345678902');
+      await tapOn(tester, idSend);
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      expect(numberOnFile(app), '12345678901');
+      await goBack(tester);
+
+      await refuseNumber(tester);
+      await sendNumber(tester, '12345678903');
+      expect(idForm, findsNothing);
+      expect(await arriveNow(tester, app), ErrorCodes.idempotencyKeyReused);
+      expect(numberOnFile(app), '12345678903');
+      expect(onTile(l10n.verificationPending), findsOneWidget);
+      await app.dispose(tester);
+    });
+
+    testWidgets('with a picture that arrives after the one taken again is '
+        'turned away', (tester) async {
+      final app = await filledWithPhoto(tester);
+      line.next.addAll(<_Fate>[_Fate.late, _Fate.lost]);
+      await tapOn(tester, idSend);
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      await takePhoto(tester);
+      await tapOn(tester, idSend);
+      expect(idForm, findsNothing);
+      final second = photoOnFile(app);
+      expect(app.database.uploadedObjects[second], FakePicker.lengthOf(2));
+
+      expect(await arriveNow(tester, app), ErrorCodes.idempotencyKeyReused);
+      expect(photoOnFile(app), second);
+      expect(line.keys.toSet(), hasLength(1));
+      await app.dispose(tester);
+    });
+
+    testWidgets('that is refused after the one before got there: the list '
+        'says what is on file', (tester) async {
+      final app = await filled(tester, quiet: true);
+      line.next.addAll(<_Fate>[_Fate.answerLost, _Fate.lost]);
+      await tapOn(tester, idSend);
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      // The number of somebody else.
+      await enterInto(tester, l10n.idNumberNin, '22222222222');
+      await tapOn(tester, idSend);
+      expect(find.text(l10n.errIdentityAlreadyRegistered), findsOneWidget);
+      expect(numberOnFile(app), '12345678901');
+
+      await goBack(tester);
+      expect(onTile(l10n.verificationPending), findsOneWidget);
+      expect(kycNext, findsNothing);
+      // Nobody else would tell the server that this is all.
+      expect(kycOf(app).submittedForReviewAt, isNotNull);
+      await app.dispose(tester);
+    });
+
+    testWidgets('that got there in silence and was refused, sent again as it '
+        'is: an officer gets it again', (tester) async {
+      final app = await opened(
+        tester,
+        steps: idHalves(
+          KycStepStatus.rejected,
+          KycStepStatus.inReview,
+          numberReason: 'kycRejectMismatch',
+        ),
+        overall: KycStepStatus.rejected,
+      );
+      line.next.addAll(<_Fate>[_Fate.answerLost, _Fate.lost]);
+      await sendNumber(tester, '12345678901');
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      await goBack(tester);
+      expect(onTile(l10n.verificationPending), findsOneWidget);
+
+      await refuseNumber(tester);
+      await sendNumber(tester, '12345678901');
+      expect(idForm, findsNothing);
+      expect(statusOf(app, KycStepKind.governmentId), KycStepStatus.inReview);
+      expect(onTile(l10n.verificationPending), findsOneWidget);
+      expect(formsTaken(app), 2);
       await app.dispose(tester);
     });
 
@@ -344,14 +516,22 @@ enum _Fate {
 
   /// It gets there, and the app hears nothing at all.
   hangsAfterArriving,
+
+  /// The app hears at once that there is no connection, and it gets there
+  /// when the test says so.
+  late,
 }
 
 /// The server behind a line that a test breaks, call by call.
 class _Line extends MockProviderKycRepository {
-  _Line(super.db, super.behavior);
+  _Line(super.db, super.behavior, {this.quiet = false});
 
-  /// What happens to the next calls. After those the line is good again.
-  final List<_Fate> next = <_Fate>[];
+  /// The list hears nothing by itself, as with the server.
+  final bool quiet;
+
+  /// What happens to the next calls, null for one on a good line. After those
+  /// the line is good again.
+  final List<_Fate?> next = <_Fate?>[];
 
   /// The key of every call that sent an ID, in turn.
   final List<String> keys = <String>[];
@@ -360,13 +540,20 @@ class _Line extends MockProviderKycRepository {
   final List<Completer<ProviderKycProfile>> waiting =
       <Completer<ProviderKycProfile>>[];
 
+  /// What has not got there yet.
+  final List<Future<ProviderKycProfile> Function()> late =
+      <Future<ProviderKycProfile> Function()>[];
+
   Future<ProviderKycProfile> _over(
     String key,
     Future<ProviderKycProfile> Function() call,
   ) async {
     keys.add(key);
     final fate = next.isEmpty ? null : next.removeAt(0);
-    if (fate == _Fate.lost) throw const AppError(ErrorCodes.network);
+    if (fate == _Fate.late) late.add(call);
+    if (fate == _Fate.lost || fate == _Fate.late) {
+      throw const AppError(ErrorCodes.network);
+    }
     if (fate != _Fate.hangs) {
       final answer = await call();
       if (fate == null) return answer;
@@ -376,6 +563,11 @@ class _Line extends MockProviderKycRepository {
     waiting.add(never);
     return never.future;
   }
+
+  @override
+  Stream<ProviderKycProfile> watchKycProfile() => quiet
+      ? Stream<ProviderKycProfile>.fromFuture(getKycProfile())
+      : super.watchKycProfile();
 
   @override
   Future<ProviderKycProfile> submitIdentity(
