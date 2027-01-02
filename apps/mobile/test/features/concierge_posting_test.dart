@@ -37,12 +37,17 @@ ConciergeDraft _errand({
   scheduledAt: scheduledAt,
 );
 
-/// Ask Suskii, whose every answer brings a card with what it has gathered.
+/// Ask Suskii, whose every answer brings a card: to post what it has gathered,
+/// unless another one is asked for.
 class _AskSuskii implements ConciergeRepository {
   final List<ConciergeMessage> _said = <ConciergeMessage>[];
   final StreamController<void> _more = StreamController<void>.broadcast();
 
-  void answer(ConciergeDraft draft) {
+  void answer(
+    ConciergeDraft? draft, {
+    ConciergeProposedAction action = ConciergeProposedAction.showPublishCard,
+    String? target,
+  }) {
     _said.add(
       ConciergeMessage(
         id: 'm${_said.length + 1}',
@@ -51,7 +56,8 @@ class _AskSuskii implements ConciergeRepository {
         text: 'Here is your errand.',
         createdAt: DateTime.now().toUtc(),
         structuredDraft: draft,
-        proposedAction: ConciergeProposedAction.showPublishCard,
+        proposedAction: action,
+        actionTarget: target,
       ),
     );
     _more.add(null);
@@ -297,6 +303,125 @@ void main() {
       (JobStatus.published, 'Mend the kitchen tap'),
     ]);
     await app.dispose(tester);
+  });
+
+  // That page opens over the conversation, which goes on underneath.
+  Future<void> openOwnPage(
+    WidgetTester tester,
+    _AskSuskii suskii,
+    JobRequest errand, {
+    String by = 'request',
+  }) async {
+    if (by == 'request') {
+      suskii.answer(
+        null,
+        action: ConciergeProposedAction.openRequest,
+        target: errand.id,
+      );
+    } else {
+      suskii.answer(
+        _errand(requestId: errand.id),
+        action: ConciergeProposedAction.showOfferComparison,
+      );
+    }
+    await settle(tester);
+    await press(tester, find.byKey(ValueKey<String>('concierge.action.$by')));
+    expect(find.byType(RequestDetailPage), findsOneWidget);
+  }
+
+  for (final (
+        String name,
+        void Function(TestApp, ErrandLine) breaks,
+        bool postedThere,
+        String by,
+      )
+      in <(String, void Function(TestApp, ErrandLine), bool, String)>[
+        (
+          'written with its answer lost, and posted on its own page',
+          (app, line) => app.behavior.answersLost = true,
+          true,
+          'request',
+        ),
+        (
+          'never posted, and then posted on its own page',
+          (_, line) => line.lose = 'publish',
+          true,
+          'request',
+        ),
+        (
+          'posted with the answer lost, and seen live on its own page',
+          (_, line) => line.loseAnswer = 'publish',
+          false,
+          'request',
+        ),
+        (
+          'posted with the answer lost, and seen live where its offers are',
+          (_, line) => line.loseAnswer = 'publish',
+          false,
+          'offers',
+        ),
+      ]) {
+    testWidgets('$name: an errand stays when the next card posts another '
+        'one', (tester) async {
+      final (app, suskii, line, _) = await openConversation(tester, _errand());
+      breaks(app, line);
+      await press(tester);
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      app.behavior.answersLost = false;
+
+      final first = line.written.single;
+      await openOwnPage(tester, suskii, first, by: by);
+      if (postedThere) {
+        await press(
+          tester,
+          find.widgetWithText(SButton, l10n.detailPublishDraft),
+        );
+      }
+      await expectPageOf(tester, app, first);
+
+      await answer(
+        tester,
+        suskii,
+        _errand(description: 'Mend the kitchen tap'),
+      );
+      // No provider has answered, which would be reason enough.
+      expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+      await press(tester);
+      expect(line.open, <Object>[
+        (JobStatus.published, 'Two candles'),
+        (JobStatus.published, 'Mend the kitchen tap'),
+      ]);
+      await expectPageOf(tester, app, line.written.last);
+      await app.dispose(tester);
+    });
+  }
+
+  // With a time it would post itself, and without one it would stay behind.
+  testWidgets('a draft that was only looked at on its own page is replaced '
+      'like any other', (tester) async {
+    for (final scheduledAt in <DateTime?>[
+      null,
+      DateTime.now().toUtc().add(const Duration(days: 3)),
+    ]) {
+      final (app, suskii, line, _) = await openConversation(
+        tester,
+        _errand(scheduledAt: scheduledAt),
+      );
+      line.lose = 'publish';
+      await press(tester);
+      final first = line.written.single;
+      await openOwnPage(tester, suskii, first);
+      await expectPageOf(tester, app, first);
+
+      await answer(
+        tester,
+        suskii,
+        _errand(description: 'Four candles', scheduledAt: scheduledAt),
+      );
+      await press(tester);
+      expect(line.open, <Object>[(JobStatus.published, 'Four candles')]);
+      await app.dispose(tester);
+    }
   });
 
   testWidgets('refused by the community rules, the next card posts the '

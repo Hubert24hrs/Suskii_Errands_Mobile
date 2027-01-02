@@ -14,11 +14,12 @@ typedef SentErrand = ({String id, bool posted});
 /// when they correct something another one is written and the old one
 /// cancelled. The old one may not stay: a draft with a time posts itself, and
 /// one whose answer got lost may be posted already. Once a provider answered
-/// to that one it does stay, because the next errand in a conversation may be
-/// another one altogether.
+/// to that one, or the customer went to see it and it is live, it does stay,
+/// because the next errand in a conversation may be another one altogether.
 ///
 /// The website has the same class (apps/web-customer/src/lib/postedErrand.ts).
-/// A rule that changes here changes there.
+/// A rule that changes here changes there, except for [opened]: there the
+/// errand's own page takes the place of the conversation, which ends this.
 class PostedErrand {
   PostedErrand(this.requests);
 
@@ -36,8 +37,17 @@ class PostedErrand {
   String _createKey = newIdempotencyKey();
   Future<SentErrand>? _tap;
 
+  /// See [opened]. Their ids, because the errand may not be known here yet: the
+  /// answer that it is written can be the one that got lost.
+  final Set<String> _opened = <String>{};
+
   /// Whether exactly this is written and only has to be posted.
   bool has(CreateRequestInput input) => _find(input) != null;
+
+  /// The errand's own page opens over this one. Live there, it is posted for
+  /// the customer, whatever became of the tap here, and it stays. A draft is
+  /// still replaced.
+  void opened(String id) => _opened.add(id);
 
   /// Writes it as a draft, for [business] or as a personal one.
   Future<SentErrand> write(
@@ -188,8 +198,10 @@ class PostedErrand {
     }
   }
 
-  /// Cancels the others, unless a provider answered to them. When the server
-  /// cannot be reached this fails, for the customer to try again.
+  /// Cancels the others, except those a provider answered to and live ones the
+  /// customer has [opened]. It looks first: an offer that comes between the
+  /// look and the cancel is cancelled with its errand. When the server cannot
+  /// be reached this fails, for the customer to try again.
   Future<void> _takeBackAllBut(_WrittenErrand? kept) async {
     final others = _written.where((errand) => errand != kept).toList();
     if (others.isEmpty) return;
@@ -199,7 +211,8 @@ class PostedErrand {
           .where((job) => job.id == errand.id)
           .firstOrNull
           ?.status;
-      if (status == JobStatus.draft || status == JobStatus.published) {
+      if (status == JobStatus.draft ||
+          (status == JobStatus.published && !_opened.contains(errand.id))) {
         // Whatever comes of the cancel, it is not posted from here any more.
         errand.says = null;
         try {

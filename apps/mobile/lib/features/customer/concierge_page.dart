@@ -169,7 +169,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     if (draft == null || _publishing) return;
     final posted = _postedIds[message.id];
     if (posted != null) {
-      unawaited(context.push(AppRoutes.customerRequestDetailPath(posted)));
+      _openErrand(posted);
       return;
     }
     final l10n = AppLocalizations.of(context);
@@ -199,7 +199,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
       _postedIds[message.id] = id;
       if (mounted) {
         showSToast(context, l10n.conciergePosted);
-        unawaited(context.push(AppRoutes.customerRequestDetailPath(id)));
+        _openErrand(id);
       }
     } on Object catch (error) {
       if (mounted) {
@@ -212,6 +212,14 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
+  }
+
+  /// Opens an errand's own page, and the conversation stays underneath. The
+  /// only way there from here, because [_errand] has to hear of it: one that is
+  /// seen live there is not taken back for the next card's.
+  void _openErrand(String id) {
+    _errand.opened(id);
+    unawaited(context.push(AppRoutes.customerRequestDetailPath(id)));
   }
 
   /// Posts a request that is written already ([ConciergeDraft.requestId]).
@@ -369,9 +377,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
           'request',
           Icons.receipt_long_rounded,
           l10n.conciergeOpenRequest,
-          () => unawaited(
-            context.push(AppRoutes.customerRequestDetailPath(target)),
-          ),
+          () => _openErrand(target),
         ),
       ],
       ConciergeProposedAction.openRequests ||
@@ -423,11 +429,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
             'offers',
             Icons.compare_arrows_rounded,
             l10n.conciergeViewOffers,
-            () => unawaited(
-              context.push(
-                AppRoutes.customerRequestDetailPath(draft!.requestId!),
-              ),
-            ),
+            () => _openErrand(draft!.requestId!),
           ),
         ],
       _ => const <Widget>[],

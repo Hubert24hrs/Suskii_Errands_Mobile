@@ -18,13 +18,17 @@ const Set<JobStatus> _cancellable = <JobStatus>{
   JobStatus.agreed,
 };
 
+/// What a server on the way answers with when it gets no answer itself. None of
+/// them is a code of the database, whose refusals begin with 22 and 23.
+const List<String> _onTheWay = <String>['520', '522', '523'];
+
 /// What the page gets instead of the answer to a call that was done.
 final Map<String, Object> _answerLost = <String, Object>{
   'unheard': const AppError(ErrorCodes.network),
-  // By a server on the way, whose status is no code of the database.
-  'cut off': mapSupabaseError(
-    const PostgrestException(message: '<html>520</html>', code: '520'),
-  ),
+  for (final status in _onTheWay)
+    status: mapSupabaseError(
+      PostgrestException(message: '<html>$status</html>', code: status),
+    ),
   // The errand could not be read back: the session ended, or it was refused.
   'unread': const AppError(ErrorCodes.unauthenticated),
   'hidden': const AppError(ErrorCodes.permissionDenied),
@@ -540,9 +544,10 @@ final Map<String, List<_Tap>> _first = <String, List<_Tap>>{
   'written, and the answer lost': <_Tap>[
     _tap(_shown, <Object, String>{'create': 'unheard'}),
   ],
-  'written, and cut off on the way back': <_Tap>[
-    _tap(_shown, <Object, String>{'create': 'cut off'}),
-  ],
+  for (final status in _onTheWay)
+    'written, and a server on the way answers $status': <_Tap>[
+      _tap(_shown, <Object, String>{'create': status}),
+    ],
   'written, and not read back': <_Tap>[
     _tap(_shown, <Object, String>{'create': 'unread'}),
   ],
@@ -937,6 +942,73 @@ void main() {
     );
     expect(await _post(errand, _shown.input), first.id);
     expect(server.open, <_Errand>[first]);
+  });
+
+  // Only in the app: on the website the way to that page leads out of the
+  // conversation, which is forgotten then.
+  test('live, and its own page opened from the conversation: it stays when '
+      'something else is posted', () async {
+    for (final (wrong, postedThere) in <(Map<Object, String>, bool)>[
+      // The page knows its id, and the class does not yet.
+      (<Object, String>{'create': 'unheard'}, true),
+      (<Object, String>{'publish': 'lost'}, true),
+      (<Object, String>{'publish': 'unheard'}, false),
+    ]) {
+      for (final when in _when) {
+        for (final next in _changed) {
+          final (server, errand) = await _afterFirst(_at(when, _shown), wrong);
+          final first = server.errands.single;
+          errand.opened(first.id);
+          if (postedThere) first.status = JobStatus.published;
+          // Another try fails in between, and it is still known.
+          server.wrong = <Object, String>{'publish': 'lost'};
+          await expectLater(
+            _post(errand, _at(when, next).input),
+            throwsA(_code(ErrorCodes.network)),
+          );
+          await _post(errand, _at(when, next).input);
+          expect(server.errands.map((e) => (e.status, e.input)), <Object>[
+            (JobStatus.published, _at(when, _shown).input),
+            (JobStatus.published, _at(when, next).input),
+          ], reason: '$wrong, $when');
+        }
+      }
+    }
+  });
+
+  test('live, and its own page opened from the conversation: asked for again '
+      'as it was, it opens and is not written twice', () async {
+    for (final wrong in _failures) {
+      final (server, errand) = await _afterFirst(_shown, wrong);
+      if (server.errands.isEmpty) continue;
+      final first = server.errands.single..status = JobStatus.published;
+      errand.opened(first.id);
+      expect(await _post(errand, _shown.input), first.id);
+      expect(server.errands, <_Errand>[first]);
+    }
+  });
+
+  // With a time it would post itself, and without one it would stay behind.
+  test('a draft whose own page was only looked at is replaced like any '
+      'other', () async {
+    for (final wrong in <Map<Object, String>>[
+      <Object, String>{'create': 'unheard'},
+      <Object, String>{'publish': 'lost'},
+    ]) {
+      for (final when in _when) {
+        for (final next in _changed) {
+          final (server, errand) = await _afterFirst(_at(when, _shown), wrong);
+          errand.opened(server.errands.single.id);
+          final shown = _at(when, next);
+          _onlyThat(
+            server,
+            shown,
+            await _post(errand, shown.input),
+            reason: '$wrong, $when',
+          );
+        }
+      }
+    }
   });
 
   test('an errand that is replaced is cancelled for that reason, unless it '
@@ -1465,6 +1537,11 @@ void main() {
       '$folder/request_detail_page.dart': 1,
       '$folder/concierge_page.dart': 1,
     });
+    // An errand seen live on its own page stays, so the conversation has one
+    // way there, which tells [PostedErrand.opened].
+    final conversation = files['$folder/concierge_page.dart']!;
+    expect('customerRequestDetailPath('.allMatches(conversation), hasLength(1));
+    expect('_errand.opened('.allMatches(conversation), hasLength(1));
     // A field of the page's own State, which outlives the cards on it.
     final held = RegExp(
       r'State<(?:ConciergePage|CreateRequestPage)> \{\n(?:(?!\n\}\n)[^])*?'
