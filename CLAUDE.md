@@ -69,39 +69,32 @@ Kimi edits **this same working tree at the same time**. Untracked files that are
 
 Phases 0 and 1 produce documents only. Spike code is throwaway: `spike/*` branches, under `spikes/`, never in `apps/`, `supabase/` or `services/`. From Phase 2, `supabase/` holds production code — see `supabase/README.md` for its rules.
 
-## Start here next session (as of 2027-01-01)
+## Start here next session (as of 2027-01-02)
 
-**2026-12-31, 12:41 UTC: version 1.6.1 (build 40, `8c925ca3`) is public** in Nigeria and Rwanda, for all users. The
-server and the customer website run `13160893`. The server's next update, `e9f1796a`, was started on 31 December at
-16:22 UTC and waits for the owner's approval on GitHub: the alert for a new errand says that it is one (#297,
-ADR-0078), and Ask Suskii knows the day and the time (#298). **Look first whether it went through**
-(`gh run list --workflow deploy-production.yaml`).
+**1.6.1 (build 40) is what people have, in Nigeria and Rwanda, since 31 December. 1.7 is next, and it goes in two steps
+(OD-110).** 1.7 is the new logo and the blue colours, the provider's ID in one form (ADR-0070), one errand for one form,
+and clear words where the app said "Something went wrong". 1.8 is the hint about a dark or blurred photo (ADR-0073), the
+tick that follows the compared photo on the staff page (ADR-0072), an errand at home ordered from abroad (ADR-0074, its
+paper still to be written) and a selfie of every provider (ADR-0077). Tag along (ADR-0071) is on the server and stays
+switched off until the owner names the day (OD-108).
 
-**On `main` since 1 January and next for the live server:** nobody pays for a provider who may not work any more
-(#300). The owner's yes for that update is given; it goes out once staging has run it with a payment on the test page.
+**What runs where on 2 January 2027.** The live server: `dc9f0e72` since 15:43 UTC, with every server part of 1.7, the
+rule that an errand somebody has answered is never replaced (`20261231211000`), what Ask Suskii knows about the ID form,
+and the emails with the logo. `kyc.id_details` and `meet.tag_along` are off. The three websites: `dc9f0e72` since 15:46 UTC,
+with the ID in one form for the provider and for the officer. The payment page shows the logo (`FLW_LOGO_URL`).
 
-**The order of the merges the owner said yes to on 1 January, and why:** this one (#296); a call that asks for the
-microphone before it rings (#294, app only, tried on a phone on 31 December); Meet selfies on the staff dashboard
-(#292) after the server updates above, because it brings a daily alarm for selfies nobody has looked at, so the waiting
-ones are decided first; the new logo and the blue colours (#290, ADR-0069) **last**, after the repairs of the websites
-are live, so that the websites, the emails, the app and its icon change on the same day. The public website goes online
-before the email templates that show the logo.
+**The order from here, each step on the owner's yes:** (1) the app on a phone, in front of the owner; (2) build 41 to Google
+Play (`environment=prod`, `platforms=android`, `build_number=41`); (3) *Publish*, by the owner. **Never the app before the
+staff page**: its form sends somebody whose new ID has another number to *Help & support*, and only the new staff page asks
+for the whole ID in one press.
 
-**Waiting as drafts, each merge its own yes of the owner:** the websites on Next.js 16 (#293, ADR-0076: **the sites
-leave Next.js 15 before 31 January 2027**, when its security repairs end), the server half of the ID in one form (#295,
-ADR-0070, after #290), an errand at home ordered from abroad (#299, ADR-0074, server half), well lit and sharp pictures
-(#301, ADR-0073, server half).
+**People, not machines:** every provider's ID is looked at by a person, number and photo together, several times a day
+(RB-05). Automatic checks by a company (ADR-0075) wait for a company with a licence, its contract and its key. The email
+that tells a provider the answer (ADR-0079) is silent until the owner sets its key (`supabase/tools/set_resend_key.py`).
 
-**Being built for 1.7, from the owner's brief of 30 December:** the ID form in the app, on the website and in the
-console; "Tag along" in Meet's events (ADR-0071; paying, verified members only, and nobody pays anybody for their
-company); the tick that follows the compared photo (ADR-0072); the app and website halves of #299 and #301; a selfie of
-every provider, compared with the photo on the ID by a person (ADR-0077). Automatic checks of an ID or a selfie by a company come after that (ADR-0075) and
-stay with a person until a company is chosen and its licence is confirmed. Numbers for migrations, tests and ADRs are
-given out per branch, no branch restates a function another branch restates, and `HANDOFF.md` is written by whoever
-merges.
-
-**Dates:** the websites off Next.js 15 by 31 January 2027; the location declaration in Play by 27 January 2027; the
-previous backend is asked about again about 23 January (OD-92).
+**Dates:** the location declaration in Play by 27 January 2027 (`docs/store/play-console-location-declaration.md`; no
+form was open on 2 January); the previous backend is asked about again about 23 January (OD-92); a plan for Rwanda's new
+ID cards by the end of February (R-39: the old ones end on 15 June).
 
 **2026-12-30: the first people on 1.6.0 met three faults that stop somebody for good**
 (`docs/audit/AUDIT-2026-12-22.md`, *What the first people met, 30 December*). (1) **A phone whose clock is an hour or

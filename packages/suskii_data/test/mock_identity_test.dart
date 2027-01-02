@@ -651,10 +651,13 @@ void main() {
         onFile(),
         'nin 18600000006; inReview x1; inReview x1 front.jpg; Ngozi Eze 1990',
       );
-      expect(
-        profile().toString(),
-        isNot(matches('Ngozi|Eze|1990|18600000006')),
+      // Without the time of day: its fraction of a second can read 1990 too.
+      final shown = profile().toString().replaceAll(
+        RegExp(r'\d\d:\d\d:\d\d\.\d+'),
+        '',
       );
+      expect(shown, contains('submittedAt: '));
+      expect(shown, isNot(matches('Ngozi|Eze|1990|18600000006')));
     });
 
     test('a correction is for an officer, and the photo stays', () async {
