@@ -84,6 +84,12 @@ class PostedErrand {
     RequestBusinessDetails? business,
   ) async {
     final errand = await _ready(input, business);
+    // What was a draft on its own page is posted from here now. Should the
+    // answer get lost, the customer has not seen it live.
+    if (_opened.contains(errand.id) &&
+        (await _active(errand.id))?.status == JobStatus.draft) {
+      _opened.remove(errand.id);
+    }
     JobRequest? job;
     try {
       job = await errand.publish(requests);

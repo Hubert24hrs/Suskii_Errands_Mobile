@@ -988,6 +988,58 @@ void main() {
     }
   });
 
+  // The customer is told that it did not go out, and corrects it.
+  test('looked at as a draft, and then posted from the conversation with its '
+      'answer lost: corrected, it is replaced', () async {
+    for (final when in _when) {
+      for (final next in _changed) {
+        final shown = _at(when, _shown).input;
+        final (server, errand) = await _afterFirst(
+          _at(when, _shown),
+          <Object, String>{'publish': 'lost'},
+        );
+        errand.opened(server.errands.single.id);
+        server.wrong = <Object, String>{'publish': 'unheard'};
+        await expectLater(
+          _post(errand, shown),
+          throwsA(_code(ErrorCodes.network)),
+        );
+        expect(server.live, hasLength(1));
+        final corrected = _at(when, next);
+        _onlyThat(
+          server,
+          corrected,
+          await _post(errand, corrected.input),
+          reason: when,
+        );
+      }
+    }
+  });
+
+  test('posted on its own page, and tried from the conversation once more with '
+      'the connection lost: it stays when something else is posted', () async {
+    for (final wrong in <Map<Object, String>>[
+      <Object, String>{'read': 'lost'},
+      <Object, String>{'publish': 'lost'},
+    ]) {
+      final (server, errand) = await _afterFirst(_shown, <Object, String>{
+        'publish': 'lost',
+      });
+      final first = server.errands.single..status = JobStatus.published;
+      errand.opened(first.id);
+      server.wrong = Map<Object, String>.of(wrong);
+      await expectLater(
+        _post(errand, _shown.input),
+        throwsA(_code(ErrorCodes.network)),
+      );
+      await _post(errand, _another.input);
+      expect(server.open.map((e) => (e.status, e.input)), <Object>[
+        (JobStatus.published, _shown.input),
+        (JobStatus.published, _another.input),
+      ], reason: '$wrong');
+    }
+  });
+
   // With a time it would post itself, and without one it would stay behind.
   test('a draft whose own page was only looked at is replaced like any '
       'other', () async {
