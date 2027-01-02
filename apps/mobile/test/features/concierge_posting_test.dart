@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -264,6 +265,26 @@ void main() {
     await press(tester);
     expect(line.open, hasLength(1));
     expect(line.written.last.scheduledAt, isNotNull);
+    await app.dispose(tester);
+  });
+
+  testWidgets('a time that has passed while the phone slept is not sent, and '
+      'the errand that is live stays', (tester) async {
+    final (app, suskii, line, _) = await openConversation(tester, _errand());
+    line.loseAnswer = 'publish';
+    await press(tester);
+    line.takeCalls();
+
+    await answer(
+      tester,
+      suskii,
+      _errand(scheduledAt: clock.now().toUtc().add(const Duration(hours: 1))),
+    );
+    await sleep(tester, const Duration(hours: 2));
+    await press(tester);
+    expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+    expect(line.takeCalls(), isEmpty);
+    expect(find.text(l10n.createSchedulePast), findsOneWidget);
     await app.dispose(tester);
   });
 

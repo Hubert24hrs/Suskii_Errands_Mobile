@@ -10,6 +10,7 @@ import 'provider_standing.dart';
 import 'providers.dart';
 import 'push_notifications.dart';
 import 'router.dart';
+import 'server_clock_scope.dart';
 
 class SuskiiApp extends ConsumerWidget {
   const SuskiiApp({super.key});
@@ -33,30 +34,32 @@ class SuskiiApp extends ConsumerWidget {
       child: ProviderStandingScope(
         child: FirstCountryScope(
           child: MeetBillingScope(
-            child: MaterialApp.router(
-              onGenerateTitle: (context) =>
-                  AppLocalizations.of(context).appName,
-              theme: SAppTheme.light(doodle: true),
-              darkTheme: SAppTheme.dark(doodle: true),
-              themeMode: themeMode,
-              // Each page carries the wallpaper in its transition; this is the
-              // one behind pages that open without a transition of their own.
-              // The phone's clock follows the theme on pages without a top bar.
-              builder: (context, child) =>
-                  AnnotatedRegion<SystemUiOverlayStyle>(
-                    value: SAppTheme.statusBar(Theme.of(context).brightness),
-                    child: SHolidayScope(
-                      hat: hat,
-                      child: SDoodleBackground(
-                        child: child ?? const SizedBox.shrink(),
+            child: ServerClockScope(
+              child: MaterialApp.router(
+                onGenerateTitle: (context) =>
+                    AppLocalizations.of(context).appName,
+                theme: SAppTheme.light(doodle: true),
+                darkTheme: SAppTheme.dark(doodle: true),
+                themeMode: themeMode,
+                // Each page carries the wallpaper in its transition; this is the
+                // one behind pages that open without a transition of their own.
+                // The phone's clock follows the theme on pages without a top bar.
+                builder: (context, child) =>
+                    AnnotatedRegion<SystemUiOverlayStyle>(
+                      value: SAppTheme.statusBar(Theme.of(context).brightness),
+                      child: SHolidayScope(
+                        hat: hat,
+                        child: SDoodleBackground(
+                          child: child ?? const SizedBox.shrink(),
+                        ),
                       ),
                     ),
-                  ),
-              locale: locale,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              routerConfig: router,
-              debugShowCheckedModeBanner: false,
+                locale: locale,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                routerConfig: router,
+                debugShowCheckedModeBanner: false,
+              ),
             ),
           ),
         ),
