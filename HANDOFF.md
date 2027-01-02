@@ -5,6 +5,23 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2027-01-02 — Claude Code — 1.7 goes out in two steps
+
+**The owner answered OD-110.** 1.7 has the new logo with the blue colours (ADR-0069, #290), the provider's ID in one form
+(ADR-0070, #313), one errand for one form and clear words (#314). 1.8 has the hints for photos, the tick that follows the
+compared photo, an errand at home ordered from abroad and the selfie of every provider. The single parts are described at
+the end of this file, under 1 and 2 January.
+
+**The server has every server part of both steps** since 08:13 UTC (`d1e78d34`, then `dc9f0e72` at 15:43 UTC with the rule
+about a replaced errand, the assistant's facts and the emails' logo), switched off where a country's law or the lawyer
+decides (`kyc.id_details`, `meet.tag_along`: OD-108, OD-111). Released apps keep working with it: `submit_identity` is new,
+`submit_identity_document` and `submit_kyc_step` stand. **The website and the staff page have the ID form** since 15:46 UTC.
+**The app is next**, build 41, once the owner has seen it on a phone.
+
+**A test that looked for a birth year met it in the clock.** `mock_identity_test.dart` searched the whole profile for
+`1990`, and the fraction of a second read `971990` once, on `main`, an hour after the same test had passed on the pull
+request. It takes the time of day out first now. Look for a number in a text with a time in it the same way.
+
 ## 2027-01-01 — Claude Code — 1.6.1 is public; three server repairs; two tests that broke on the first days of a month
 
 **Version 1.6.1 (build 40) is public** in Nigeria and Rwanda since 31 December, 12:41 UTC.

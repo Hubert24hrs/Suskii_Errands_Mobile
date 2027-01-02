@@ -78,15 +78,15 @@ tick that follows the compared photo on the staff page (ADR-0072), an errand at 
 paper still to be written) and a selfie of every provider (ADR-0077). Tag along (ADR-0071) is on the server and stays
 switched off until the owner names the day (OD-108).
 
-**What runs where on 2 January 2027.** The live server: `d1e78d34` since 08:13 UTC, with every server part of 1.7, and
-`kyc.id_details` and `meet.tag_along` off. The three websites: `bc0df134` since 08:33 UTC, on Next.js 16 (ADR-0076), with
-the new logo. The payment page shows the logo (`FLW_LOGO_URL`).
+**What runs where on 2 January 2027.** The live server: `dc9f0e72` since 15:43 UTC, with every server part of 1.7, the
+rule that an errand somebody has answered is never replaced (`20261231211000`), what Ask Suskii knows about the ID form,
+and the emails with the logo. `kyc.id_details` and `meet.tag_along` are off. The three websites: `dc9f0e72` since 15:46 UTC,
+with the ID in one form for the provider and for the officer. The payment page shows the logo (`FLW_LOGO_URL`).
 
-**The order from here, each step on the owner's yes:** (1) the customer website and the staff page with the ID form,
-together, because a provider who is refused sends the whole ID again; (2) the small server update with them:
-`20261231211000` (an errand somebody has answered is never replaced), what Ask Suskii knows about the ID form, and the
-emails with the logo; (3) the app on a phone, in front of the owner; (4) build 41 to Google Play. **The app goes to the
-stores only after the staff page**: its form sends somebody whose new ID has another number to *Help & support*.
+**The order from here, each step on the owner's yes:** (1) the app on a phone, in front of the owner; (2) build 41 to Google
+Play (`environment=prod`, `platforms=android`, `build_number=41`); (3) *Publish*, by the owner. **Never the app before the
+staff page**: its form sends somebody whose new ID has another number to *Help & support*, and only the new staff page asks
+for the whole ID in one press.
 
 **People, not machines:** every provider's ID is looked at by a person, number and photo together, several times a day
 (RB-05). Automatic checks by a company (ADR-0075) wait for a company with a licence, its contract and its key. The email
