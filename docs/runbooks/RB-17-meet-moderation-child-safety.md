@@ -60,7 +60,9 @@ The console's Meet queues are ordered by priority, then by `sla_due_at`:
 | 5 | Text holds (bio, prompts, chat holds for `sexual`) | 48 hours |
 
 "Asking for money or gifts" reports are priority 2 with a 24-hour SLA; an upheld one means a
-suspension of at least 30 days, and a repeat goes to a permanent-ban request (design §8.8).
+suspension of at least 30 days, and a repeat goes to a permanent-ban request (design §8.8). One about a
+Tag along can also end with the content taken down and no suspension, the first time and every time after
+it: see the table in section 10.
 
 **The alarm.** The `meet-health` job (every 15 minutes) records `meet_moderation_sla` through
 `private.record_health_check`: `warn` when any item passes its `sla_due_at`, `fail` when a

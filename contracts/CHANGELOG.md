@@ -9,8 +9,10 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 **MINOR**: the parts of version 1.7 together (2027-01-01, `20261231210100`). No argument and no shape changes, except
 for one list more in the copy of somebody's data, which no app reads.
 - **`reopen_kyc_step`** answers `ERR_ILLEGAL_TRANSITION` with the detail `suspended` for an ID number whose provider is
-  suspended. Nothing is changed by the call, and the same one goes through once the suspension is over. The photo of the
-  ID and every other step can be taken back at any time, as before.
+  suspended, to everybody but a super admin. Nothing is changed by the call, and the same one goes through once the
+  suspension is over. The photo of the ID and every other step can be taken back at any time, as before.
+- **`kyc_decided_steps`** also has approvals that are older than 90 days, while their provider is suspended and for 90
+  days after that. The newest still come first, so these are at the end. A refusal leaves after 90 days, as before.
 - **`meet_tag_along_count`** is null for a member whose plan includes Tag along and whose selfie was approved, also while
   another main photo keeps the tick away. Somebody without the approval or without the plan reads the number.
 - **`admin_meet_decide_verification`**: `not_same_person` also ends what the member had agreed in a Tag along, for both,
