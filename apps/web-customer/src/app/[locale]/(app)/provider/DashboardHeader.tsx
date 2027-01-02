@@ -13,8 +13,14 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { SERVED_COUNTRIES } from '@/lib/deviceCountry';
 import { formatMoney } from '@/lib/money';
-import { providerToolsRepository, userRepository, walletRepository } from '@/lib/repositories';
+import {
+  providerRepository,
+  providerToolsRepository,
+  userRepository,
+  walletRepository,
+} from '@/lib/repositories';
 import type { AppUser, GoalPeriod, TrustLevel } from '@/mocks/types';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { WithdrawalModal } from '../wallet/WithdrawalModal';
 import { card, fill, labelClass, mutedText } from './_shared';
 
@@ -71,6 +77,8 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
     queryKey: ['provider', 'goal'],
     queryFn: async () => (await providerToolsRepository.getEarningsGoal()) ?? null,
   });
+  // The standing the server has now: staff can take an approval back.
+  const home = useQuery({ queryKey: ['provider', 'home'], queryFn: () => providerRepository.getHomeSummary() });
 
   const user = profile.data;
   const summary = wallet.data;
@@ -123,6 +131,11 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
         </Link>
       </div>
 
+      {home.data?.verificationStatus === 'verified' ? (
+        <div className="flex flex-wrap items-center gap-x-sm gap-y-xs">
+          <VerifiedBadge dict={dict} />
+        </div>
+      ) : null}
       {user ? (
         <p className={labelClass} data-testid="dashboard-tier">
           {fill(t.trustTier, { tier: TIERS[user.trustLevel], level: dict.offers.trustLevels[user.trustLevel] })}

@@ -94,6 +94,19 @@ kyc:
       [S] NIDA often issues a new NIN on correction or replacement (Auditor General 2025), so one
       person can hold several. [S] The Single Digital ID replaces it: numbers issued from Oct 2026,
       old cards invalid from June 2027; format VERIFY-IN-RESEARCH.
+    single_digital_id: >-   # read 2026-12-30
+      [V] Law N° 029/2023 (Official Gazette of 15 June 2023, minict.gov.rw): registration and cards of the old
+      system go on for at most four years, so until 15 June 2027 (Art. 38(2)). [S] The government names June 2027
+      for the cards themselves (allafrica.com, 26 March 2026). [V] The new number is random, unique and
+      permanent, the card may be physical or digital, and its holder may show a token in place of the number,
+      also more than one (Art. 2 and 19). No length is published [S], so none is asked for (ADR-0070). [S]
+      Registration runs again from 17 November 2026 to 16 January 2027 (igihe.com); foreigners and refugees
+      register too (allafrica.com, 18 March 2026). What providers need before that June: R-39.
+    one_register: >-   # read 2026-12-30
+      [S] The cards of citizens, of foreign residents and of refugees come from one agency and one series of
+      numbers (World Bank, ID4D diagnostic, data of 2016). Built as one kind for "one identity, one account"
+      (private.id_register, ADR-0070). [V] A foreigner gets the card once their residence permit is approved
+      (migration.gov.rw, undated).
     police_clearance:   # not asked by default since ADR-0063 (2026-12-21); kept for a configured kyc_steps_provider
       document_name: Criminal Record Certificate          # [V] or the RIB Criminal Investigation Clearance Certificate
       issuer: National Public Prosecution Authority (NPPA), via IremboGov
@@ -165,6 +178,8 @@ _status:
   payments.mode: verified             # owner decision, ADR-0051 (2026-12-15), superseding ADR-0025 / ADR-0029
   payments.enabled_methods: assumption
   kyc.customer.accepted_id_types: assumption
+  kyc.provider.single_digital_id: verified       # the law; the end of the cards themselves is secondary
+  kyc.provider.one_register: secondary
   kyc.provider.police_clearance: verified
   vehicles: assumption
   phone: verified

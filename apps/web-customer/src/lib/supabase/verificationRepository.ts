@@ -87,20 +87,14 @@ export class SupabaseVerificationRepository {
     return (await this.getCustomerVerification()) ?? this.fallback('in_progress');
   }
 
-  /** On-device liveness stand-in (Smile ID SDK plugs in later) — same role
-   * as the mobile IdentityVerificationAdapter, which stays mock over Supabase
-   * too. The outcome never reaches the server: the only submission path is
-   * submitIdLookup, which is feature-unavailable below, so no client-decided
-   * verdict is ever submitted (CR-20260923-09). */
+  /** No company checks a face for Suskii yet (CR-20260923-09). The page does not offer it
+   * (`faceCheckAvailable`), and nothing here answers in its place. */
   async startLivenessSession(): Promise<LivenessSession> {
-    return {
-      sessionId: `liveness-${Date.now()}`,
-      expiresAt: new Date(Date.now() + 10 * 60_000),
-    };
+    throw new AppError(ErrorCodes.featureUnavailable);
   }
 
   async captureLiveness(_sessionId: string): Promise<LivenessResult> {
-    return { outcome: 'success' };
+    throw new AppError(ErrorCodes.featureUnavailable);
   }
 
   async submitIdLookup(

@@ -82,6 +82,7 @@ export class MockBootstrapRepository extends MockRepo {
       // A real server does not send this one, so it is off there; the mock makes a link, so here
       // the button has one to show.
       trip_share: true,
+      'kyc.id_details': this.behavior.idDetailsAsked,
     };
     for (const name of switchesOff()) delete featureFlags[name];
     return {

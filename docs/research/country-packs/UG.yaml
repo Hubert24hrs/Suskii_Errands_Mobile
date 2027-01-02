@@ -61,6 +61,11 @@ payments:
   funds_holding_model: gateway_merchant_balance_with_collection_agent_terms   # National Payment Systems Act 2020 — counsel (OD-12)
 kyc:
   vendor_routing: { primary: smile_id, fallback: null }
+  id_kinds_note: >-   # read 2026-12-30
+    Foreign residents have had an Alien ID since 20 August 2026. It runs as long as the stay; diplomats, their
+    families and refugees are exempt [V: govinfohub.go.ug, 21 August 2026]. The form of its number: not found.
+    It joins the list before Uganda opens (RB-08, The ID form in a new country). A national ID number has 14
+    letters and digits [S].
   customer:
     accepted_id_types: [NATIONAL_ID, PASSPORT]
     facial_verification: biometric_kyc_against_id_authority
@@ -131,6 +136,7 @@ _status:
   payments.collection_routing: verified   # FW UG pricing [P11]
   payments.payout_rails: verified
   payments.funds_holding_model: assumption
+  kyc.id_kinds_note: verified             # the Alien ID; the national number as tagged
   kyc.customer.accepted_id_types: secondary
   kyc.provider.police_clearance: secondary
   vehicles: assumption

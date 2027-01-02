@@ -35,6 +35,15 @@ class MockBehavior {
   /// session flips from in-review to its outcome.
   Duration kycReviewDelay;
 
+  /// The server's switch `kyc.id_details`: the ID form asks for the name and
+  /// the birth date as printed on the ID.
+  bool idDetailsAsked = false;
+
+  /// When true, the server does what the next keyed call asks and its answer
+  /// is lost on the way, so the app sees a network error. The same call with
+  /// the same key is then answered as if nothing had happened.
+  bool loseNextAnswer = false;
+
   /// Skew of the simulated server clock vs the device clock (bootstrap
   /// `serverTime`). Non-zero by default to prove the ServerClock mechanism.
   Duration serverClockSkew = const Duration(seconds: 7);

@@ -1,8 +1,15 @@
-// What a person typed for a verification step, as `get_kyc_step_payload` returns it: one flat
-// JSON object (the ID type and number for `government_id`; an address, a guarantor or a
-// description for the answer steps). Pure and import-free at runtime, so `node --test` loads it.
+// What a person sent for a verification step, as `get_kyc_step_payload` returns it: for the two
+// steps of an ID everything that is on file about that ID, and for the steps that are answered in
+// words one flat JSON object (an address, a guarantor, a description). Pure and import-free at
+// runtime, so `node --test` loads it.
 
 import type {
+  DecidedStep,
+  IdCase,
+  IdDetails,
+  IdHalf,
+  IdPhoto,
+  KycStepStatus,
   OpenedDocument,
   StepDetailField,
   VerificationKind,
@@ -45,14 +52,12 @@ export function tabOf(
   };
 }
 
-/** The steps whose answer is typed and not uploaded, so only this read shows it. */
-const TYPED_STEPS = new Set(['government_id', 'address', 'guarantor', 'credentials']);
+/** The steps whose answer is typed and not uploaded, so only this read shows it. An ID number is not
+ * among them: it is read together with its photo (`mapIdPayload`). */
+const TYPED_STEPS = new Set(['address', 'guarantor', 'credentials']);
 
 /** The order a reviewer reads them in. A key not listed follows, alphabetically. */
 const FIELD_ORDER = [
-  'id_type',
-  'id_number',
-  'issuing_country',
   'name',
   'phone_e164',
   'relationship',
@@ -68,7 +73,7 @@ export function stepHasTypedDetails(stepKind: string | undefined): boolean {
   return stepKind !== undefined && TYPED_STEPS.has(stepKind);
 }
 
-/** Null when nothing is on file: the step was never answered, or its number was let go. */
+/** Null when nothing is on file: the step was never answered. */
 export function mapStepDetails(payload: unknown): StepDetailField[] | null {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const fields: StepDetailField[] = [];
@@ -86,31 +91,113 @@ export function mapStepDetails(payload: unknown): StepDetailField[] | null {
   return fields.length > 0 ? fields : null;
 }
 
-/**
- * A typed ID number has no upload of its own. The photograph it is checked against belongs to
- * the same person's `id_document_capture` step, so the number's item carries those documents and
- * the officer sees both in one place.
- */
-export function withSiblingDocuments(items: VerificationQueueItem[]): VerificationQueueItem[] {
-  const captured = new Map<string, string[]>();
-  for (const item of items) {
-    if (item.stepKind === 'id_document_capture' && (item.uploadRefs?.length ?? 0) > 0) {
-      captured.set(item.subjectId, item.uploadRefs ?? []);
-    }
-  }
-  return items.map((item) =>
-    item.stepKind === 'government_id' &&
-    (item.uploadRefs?.length ?? 0) === 0 &&
-    captured.has(item.subjectId)
-      ? { ...item, uploadRefs: captured.get(item.subjectId) }
-      : item,
-  );
+// ---------------------------------------------------------------------------
+// One person's ID
+// ---------------------------------------------------------------------------
+
+type Row = Record<string, unknown>;
+
+const rowOf = (value: unknown): Row | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : undefined;
+
+const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() !== '' ? value : undefined;
+
+const dateOf = (value: unknown): Date | undefined => {
+  const text = textOf(value);
+  return text === undefined ? undefined : new Date(text);
+};
+
+const STATUSES: readonly string[] = [
+  'not_started',
+  'consent_pending',
+  'in_progress',
+  'in_review',
+  'verified',
+  'rejected',
+  'expired',
+] satisfies KycStepStatus[];
+
+function mapHalf(value: unknown): IdHalf | null {
+  const row = rowOf(value);
+  const stepId = textOf(row?.['step_id']);
+  if (row === undefined || stepId === undefined) return null;
+  const status = String(row['status']);
+  return {
+    stepId,
+    status: STATUSES.includes(status) ? (status as KycStepStatus) : 'not_started',
+    reasonKey: textOf(row['reason_key']),
+    submittedAt: dateOf(row['submitted_at']),
+    // As it came. A Date would cut its microseconds, and then no approval could be taken back.
+    reviewedAt: textOf(row['reviewed_at']),
+  };
+}
+
+function mapPhoto(value: unknown): IdPhoto | null {
+  const half = mapHalf(value);
+  if (half === null) return null;
+  const refs = rowOf(value)?.['upload_refs'];
+  const named = Array.isArray(refs) ? refs.filter((ref): ref is string => textOf(ref) !== undefined) : [];
+  return { ...half, uploadRefs: [...new Set(named)] };
 }
 
 /**
- * The live queue first, then what was decided in this tab. A row that is back in the queue was
- * sent again, so it always wins over the decision remembered for it, and that decision is let go
- * once the new submission has been seen.
+ * What the server answers for either step of an ID. Null when there is nothing to show: that is the
+ * answer for the number's step once its number was let go.
+ */
+export function mapIdPayload(
+  payload: unknown,
+  personId: string,
+): { idCase: IdCase; details: IdDetails | null } | null {
+  const row = rowOf(payload);
+  if (row === undefined) return null;
+  const idNumber = textOf(row['id_number']);
+  return {
+    idCase: {
+      personId,
+      number: mapHalf(row['number']),
+      photo: mapPhoto(row['photo']),
+      numberOnFile: idNumber !== undefined,
+      numberOnAnotherAccount: row['number_on_another_account'] === true,
+    },
+    details:
+      idNumber === undefined
+        ? null
+        : {
+            idType: textOf(row['id_type']) ?? '',
+            idNumber,
+            issuingCountry: textOf(row['issuing_country'])?.trim() ?? '',
+            issuingCountryGiven: row['issuing_country_given'] === true,
+            firstName: textOf(row['first_name']),
+            lastName: textOf(row['last_name']),
+            dateOfBirth: textOf(row['date_of_birth']),
+          },
+  };
+}
+
+/** A row of `kyc_decided_steps`. */
+export function mapDecidedStep(row: Row): DecidedStep {
+  return {
+    stepId: String(row['step_id']),
+    personId: String(row['user_id']),
+    personName: textOf(row['person_name']),
+    country: textOf(row['country_code'])?.trim() ?? '',
+    stepKind: String(row['kind']),
+    decision: row['decision'] === 'approved' ? 'approved' : 'rejected',
+    reasonKey: textOf(row['reason_key']),
+    reviewerName: textOf(row['reviewer_name']),
+    reviewedAt: String(row['reviewed_at']),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The queue
+// ---------------------------------------------------------------------------
+
+/**
+ * The live queue first, then the businesses that were decided in this tab. A row that is back in the
+ * queue was sent again, so it always wins over the decision remembered for it, and that decision is
+ * let go once the new submission has been seen.
  */
 export function withRememberedDecisions(
   live: VerificationQueueItem[],

@@ -1,7 +1,8 @@
 // Provider-mode mock repositories, mirroring the Dart mock layer
 // (packages/suskii_data/lib/src/mock/mock_repositories.dart): the feed, the
-// provider's offers and jobs, job execution, KYC, provider tools and the
-// business console. The server decides; these simulate its answers.
+// provider's offers and jobs, job execution, provider tools and the business
+// console. The server decides; these simulate its answers. A provider's
+// documents are in providerKyc.ts.
 
 import { AppError, ErrorCodes } from '../errors';
 import type { MockBehavior } from '../behavior';
@@ -19,23 +20,18 @@ import {
   type JobEarnings,
   type JobRequest,
   type JobStatus,
-  type KycStepInput,
-  type KycStepKind,
   type Money,
   type Offer,
   type OfferRequest,
   type OrgInvitation,
   type OrgMember,
   type Organization,
-  type PayoutAccountResult,
   type PinVerificationResult,
   type PlaceRef,
   type Proof,
   type ProofKind,
   type ProviderHomeSummary,
   type ProviderInsights,
-  type ProviderKycProfile,
-  type ProviderOnboardingInput,
   type UnpaidJob,
   type UploadBucket,
   type Vehicle,
@@ -481,136 +477,9 @@ export class MockMediaUploadRepository extends MockRepo {
     const jobScoped = options.bucket === 'job-proofs' || options.bucket === 'receipts';
     if (jobScoped && !options.requestId) throw new AppError(ErrorCodes.invalidArgument);
     const folder = jobScoped ? options.requestId! : this.currentUser.id;
-    return `${folder}/${mockId('file')}`;
-  }
-}
-
-const KYC_STEPS: readonly KycStepKind[] = [
-  'government_id',
-  'provider_facial',
-  'id_document_capture',
-  'police_clearance',
-  'address',
-  'guarantor',
-  'payout_account',
-  'vehicle_documents',
-  'credentials',
-];
-
-/** What Nigeria and Rwanda ask for (ADR-0063). */
-const REQUIRED_STEPS = new Set<KycStepKind>(['government_id', 'id_document_capture']);
-
-export class MockProviderKycRepository extends MockRepo {
-  constructor(db: MockDatabase, behavior: MockBehavior) {
-    super(db, behavior);
-  }
-
-  private profile(): ProviderKycProfile {
-    const me = this.currentUser.id;
-    const existing = this.db.kycProfiles[me];
-    if (existing) return existing;
-    const created: ProviderKycProfile = {
-      userId: me,
-      kind: 'individual',
-      serviceCategoryIds: [],
-      serviceAreaIds: [],
-      overallStatus: 'not_started',
-      steps: KYC_STEPS.map((kind) => ({
-        kind,
-        status: 'not_started',
-        required: REQUIRED_STEPS.has(kind),
-        attemptCount: 0,
-      })),
-    };
-    this.db.kycProfiles[me] = created;
-    return created;
-  }
-
-  async getKycProfile(): Promise<ProviderKycProfile> {
-    await this.gate();
-    return this.profile();
-  }
-
-  async saveOnboarding(input: ProviderOnboardingInput, idempotencyKey: string): Promise<ProviderKycProfile> {
-    await this.gate();
-    return this.idempotent('saveOnboarding', idempotencyKey, JSON.stringify(input), () => {
-      if (input.serviceCategoryIds.length === 0) throw new AppError(ErrorCodes.invalidArgument);
-      const codes = new Set(
-        (this.db.countryPacks[this.currentUser.countryCode]?.serviceAreas ?? []).map((a) => a.code),
-      );
-      if (input.serviceAreaIds.some((code) => !codes.has(code))) {
-        throw new AppError(ErrorCodes.cityNotFound);
-      }
-      const known = new Set(this.db.categories.map((c) => c.id));
-      if (input.serviceCategoryIds.some((id) => !known.has(id))) throw new AppError(ErrorCodes.categoryNotFound);
-      const saved = this.profile();
-      const updated: ProviderKycProfile = {
-        ...saved,
-        serviceCategoryIds: [...input.serviceCategoryIds],
-        serviceAreaIds: [...input.serviceAreaIds],
-      };
-      this.db.kycProfiles[updated.userId] = updated;
-      const me = this.currentUser;
-      if (me.providerVerification === 'unverified') {
-        this.db.users[me.id] = { ...me, providerStatus: 'pending_verification' };
-      }
-      // As the server: the services and areas are written by then, no vehicle leaves the old one,
-      // and an approved provider's is not theirs to change.
-      if (input.vehicleType === undefined || input.vehicleType === saved.vehicleType) return updated;
-      if (saved.overallStatus === 'verified') throw new AppError(ErrorCodes.invalidArgument);
-      return (this.db.kycProfiles[updated.userId] = { ...updated, vehicleType: input.vehicleType });
-    });
-  }
-
-  async submitStep(input: KycStepInput, idempotencyKey: string): Promise<ProviderKycProfile> {
-    await this.gate();
-    return this.idempotent(`submitKycStep:${input.kind}`, idempotencyKey, JSON.stringify(input), () => {
-      if (input.kind === 'provider_facial' && this.behavior.failLiveness) {
-        throw new AppError(ErrorCodes.verificationFailed);
-      }
-      const profile = this.profile();
-      const steps = profile.steps.map((s) =>
-        s.kind === input.kind
-          ? { ...s, status: 'in_review' as const, attemptCount: s.attemptCount + 1, submittedAt: this.now() }
-          : s,
-      );
-      const updated: ProviderKycProfile = {
-        ...profile,
-        steps,
-        overallStatus: profile.overallStatus === 'not_started' ? 'in_progress' : profile.overallStatus,
-      };
-      this.db.kycProfiles[updated.userId] = updated;
-      return updated;
-    });
-  }
-
-  /** The name lookup is the gateway's, server-side; the mock answers with the verified name. */
-  async resolvePayoutAccount(input: { bankCode: string; accountNumber: string }): Promise<PayoutAccountResult> {
-    await this.gate();
-    if (!/^\d{10}$/.test(input.accountNumber)) throw new AppError(ErrorCodes.invalidArgument);
-    return {
-      bankCode: input.bankCode,
-      maskedAccountNumber: `••••••${input.accountNumber.slice(-4)}`,
-      resolvedName: this.currentUser.displayName.toUpperCase(),
-      nameMatch: true,
-    };
-  }
-
-  async submitForReview(idempotencyKey: string): Promise<ProviderKycProfile> {
-    await this.gate();
-    return this.idempotent('submitKycForReview', idempotencyKey, '', () => {
-      const profile = this.profile();
-      if (profile.steps.some((s) => s.required && s.status !== 'in_review' && s.status !== 'verified')) {
-        throw new AppError(ErrorCodes.kycIncomplete);
-      }
-      const updated: ProviderKycProfile = {
-        ...profile,
-        overallStatus: profile.overallStatus === 'verified' ? 'verified' : 'in_review',
-        submittedForReviewAt: this.now(),
-      };
-      this.db.kycProfiles[updated.userId] = updated;
-      return updated;
-    });
+    const path = `${folder}/${mockId('file')}`;
+    this.db.uploads.add(path);
+    return path;
   }
 }
 

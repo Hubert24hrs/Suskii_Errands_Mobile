@@ -29,6 +29,7 @@ import { PERMISSIONS, type AdminAction } from './permissions';
  */
 const SENSITIVE: ReadonlySet<AdminAction> = new Set([
   'verification.view_document',
+  'verification.take_back',
   'payments.approve',
   'disputes.resolve',
   'config.propose',

@@ -9,6 +9,7 @@ import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
 import '../support/harness.dart';
+import '../support/kyc.dart';
 
 final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -16,13 +17,6 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 /// locked, until it was restarted or the sign in renewed itself.
 void main() {
   late _CountingBootstrap bootstrap;
-
-  void standing(TestApp app, VerificationStatus status) {
-    final me = app.behavior.currentUserId;
-    app.database.users[me] = app.database.users[me]!.copyWith(
-      providerVerification: status,
-    );
-  }
 
   Future<TestApp> onProfile(
     WidgetTester tester,
@@ -39,7 +33,7 @@ void main() {
         ),
       ],
     );
-    standing(app, status);
+    setStanding(app, status);
     await signInThroughUi(tester);
     app.container.read(routerProvider).go(AppRoutes.customerProfile);
     await settle(tester);
@@ -79,11 +73,13 @@ void main() {
     final app = await onProfile(tester, VerificationStatus.inReview);
     expect(find.text(l10n.modeProviderLocked), findsOneWidget);
     expect(find.text(l10n.modeSwitchToProvider), findsNothing);
+    expect(statusOnProfile('Pending'), findsOneWidget);
 
-    standing(app, VerificationStatus.verified);
+    setStanding(app, VerificationStatus.verified);
     await notice(tester, app);
     expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
     expect(find.text(l10n.modeProviderLocked), findsNothing);
+    expect(statusOnProfile('Verified'), findsOneWidget);
 
     // The switch it offers opens the provider's own pages, not the form.
     await tester.tap(find.text(l10n.modeSwitchToProvider));
@@ -101,7 +97,7 @@ void main() {
 
   testWidgets('and so does coming back to the app', (tester) async {
     final app = await onProfile(tester, VerificationStatus.inReview);
-    standing(app, VerificationStatus.verified);
+    setStanding(app, VerificationStatus.verified);
     await comeBack(tester);
     expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
     await app.dispose(tester);
@@ -124,20 +120,39 @@ void main() {
     await app.dispose(tester);
   });
 
-  for (final (String who, VerificationStatus status)
-      in <(String, VerificationStatus)>[
-        ('a verified provider', VerificationStatus.verified),
-        ('somebody who only orders', VerificationStatus.unverified),
-      ]) {
-    testWidgets('$who is not asked about', (tester) async {
-      final app = await onProfile(tester, status);
-      final before = bootstrap.calls;
-      await comeBack(tester);
-      await notice(tester, app);
-      expect(bootstrap.calls, before);
-      await app.dispose(tester);
-    });
-  }
+  testWidgets('somebody who only orders is not asked about', (tester) async {
+    final app = await onProfile(tester, VerificationStatus.unverified);
+    final before = bootstrap.calls;
+    await comeBack(tester);
+    await notice(tester, app);
+    expect(bootstrap.calls, before);
+    await app.dispose(tester);
+  });
+
+  // Staff can take an approval back, and Profile went on saying "Verified".
+  testWidgets('a verified provider is asked about when they come back, and '
+      'not each time', (tester) async {
+    final app = await onProfile(tester, VerificationStatus.verified);
+    expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
+    final before = bootstrap.calls;
+    await notice(tester, app);
+    expect(bootstrap.calls, before);
+    await comeBack(tester);
+    expect(bootstrap.calls, before + 1);
+    setStanding(app, VerificationStatus.rejected);
+    await comeBack(tester);
+    expect(bootstrap.calls, before + 1);
+    expect(find.text(l10n.modeSwitchToProvider), findsOneWidget);
+    expect(statusOnProfile('Verified'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 5));
+    await comeBack(tester);
+    expect(statusOnProfile('Rejected'), findsOneWidget);
+    expect(find.text(l10n.modeProviderLocked), findsOneWidget);
+    expect(find.text(l10n.modeSwitchToProvider), findsNothing);
+    expect(app.container.read(sessionUserIdProvider), 'user-ada');
+    await app.dispose(tester);
+  });
 
   testWidgets('coming back with no network leaves the person where they were', (
     tester,
@@ -155,7 +170,7 @@ void main() {
 
     // And the next time there is one, it is asked again.
     app.behavior.offline = false;
-    standing(app, VerificationStatus.verified);
+    setStanding(app, VerificationStatus.verified);
     await comeBack(tester);
     app.container.read(routerProvider).go(AppRoutes.customerProfile);
     await settle(tester);

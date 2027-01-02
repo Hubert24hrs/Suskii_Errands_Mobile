@@ -65,6 +65,16 @@ class CheckScreenParityTest(unittest.TestCase):
         code, lines = self.run_cli()
         self.assertEqual(code, 0, lines)
 
+    def test_a_repository_kept_in_a_field_is_followed(self):
+        self.app("class Sent {\n"
+                 "  Sent({required RequestRepository requests}) : _requests = requests;\n"
+                 "  final RequestRepository _requests;\n"
+                 "  Future<void> go(Input input) => _requests.createRequest(input);\n"
+                 "}\n", "b")
+        self.website("export const G = () => requestRepository.createRequest(i);\n", "B")
+        code, lines = self.run_cli()
+        self.assertEqual(code, 0, lines)
+
     def test_a_website_class_is_followed_when_a_page_hands_it_the_repository(self):
         self.app("f(ref) => ref.read(requestRepositoryProvider).createRequest(i);\n", "b")
         write(self.root, "apps/web-customer/src/lib/draft.ts",

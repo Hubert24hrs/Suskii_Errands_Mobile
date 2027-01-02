@@ -70,6 +70,20 @@ test('ratings, jobs and a level above the first one read as words', () => {
   );
 });
 
+// "Award the Verified badge only after successful verification" (owner, 2026-12-30).
+test('the badge is there for a clear yes of the server and for nothing else', () => {
+  const badge = (card) => offerFromRow(row, card).providerVerified;
+  assert.equal(badge({ ...newcomer, verified: true }), true);
+  for (const said of [false, null, undefined, 'true', 1, 'yes']) assert.equal(badge({ ...newcomer, verified: said }), false, String(said));
+  assert.equal(badge(null), false);
+  // A level is no badge, and the word does not stand there twice.
+  assert.equal(badge({ ...newcomer, trust_level: 'verified' }), false);
+  const experienced = { ...newcomer, trust_level: 'verified', jobs_completed: 3 };
+  assert.equal(record(experienced), 'Verified · 3 jobs done');
+  assert.equal(record({ ...experienced, verified: true }), '3 jobs done');
+  assert.equal(record({ ...experienced, trust_level: 'elite', verified: true }), 'Elite · 3 jobs done');
+});
+
 test('a card that could not be read claims nothing, not even that somebody is new', () => {
   assert.equal(record(null), '');
   assert.equal(offerFromRow(row, null).providerJobsCompleted, undefined);

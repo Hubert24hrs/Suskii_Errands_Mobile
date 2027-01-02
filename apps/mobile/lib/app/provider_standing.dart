@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import 'provider_kyc.dart';
 import 'providers.dart';
 
 /// Asks the server how the account's provider verification stands, and has
@@ -90,9 +92,21 @@ final _applicantProvider = Provider<String?>((ref) {
   return applied ? me.id : null;
 });
 
+/// Whether the signed-in person is approved, as far as the app knows.
+final _approvedProvider = Provider<bool>((ref) {
+  if (ref.watch(sessionUserIdProvider) == null) return false;
+  final me =
+      ref.watch(authStateProvider).value?.user ??
+      ref.watch(bootstrapProvider).value?.user;
+  return me?.providerVerification == VerificationStatus.verified;
+});
+
 /// Opens provider mode in the running app once staff have approved the
 /// person: when the notice arrives, and when they come back to the app, which
 /// is where a notice shown by the phone brings them.
+///
+/// Somebody approved is asked about when they come back, and not each time:
+/// staff can take an approval back.
 class ProviderStandingScope extends ConsumerStatefulWidget {
   const ProviderStandingScope({required this.child, super.key});
 
@@ -107,12 +121,21 @@ class _ProviderStandingScopeState extends ConsumerState<ProviderStandingScope> {
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<AppNotification>? _notices;
 
+  /// When somebody approved was last asked about, and how often that is done
+  /// at most.
+  DateTime? _askedAt;
+  static const Duration _seldom = Duration(minutes: 5);
+
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
       onResume: () {
-        if (ref.read(_applicantProvider) != null) _refresh();
+        if (ref.read(_applicantProvider) != null) {
+          _refresh();
+        } else if (ref.read(_approvedProvider)) {
+          _askNowAndThen();
+        }
       },
     );
     ref.listenManual(
@@ -137,7 +160,21 @@ class _ProviderStandingScopeState extends ConsumerState<ProviderStandingScope> {
         }, onError: (Object _) {});
   }
 
-  void _refresh() => unawaited(ref.read(providerStandingProvider).refresh());
+  void _askNowAndThen() {
+    final now = clock.now();
+    final last = _askedAt;
+    if (last != null && now.difference(last) < _seldom) return;
+    _askedAt = now;
+    unawaited(ref.read(providerStandingProvider).refresh());
+  }
+
+  void _refresh() {
+    // The page of the documents too, where it is the one that is open.
+    ref
+      ..invalidate(providerKycProfileProvider)
+      ..invalidate(providerKycGlanceProvider);
+    unawaited(ref.read(providerStandingProvider).refresh());
+  }
 
   @override
   void dispose() {

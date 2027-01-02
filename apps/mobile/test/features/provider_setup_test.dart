@@ -209,6 +209,8 @@ void main() {
     final app = await signedIn(tester);
     final db = app.database;
     final me = app.behavior.currentUserId;
+    // Nothing was sent yet.
+    db.kycProfiles.remove(me);
     final status = find.widgetWithText(ListTile, l10n.providerStatusLabel);
     for (final (ProviderStatus stand, String words, String page)
         in <(ProviderStatus, String, String)>[
@@ -219,7 +221,8 @@ void main() {
           ),
           (
             ProviderStatus.pendingVerification,
-            l10n.providerStatusPendingVerification,
+            // The words of the page it leads to.
+            l10n.kycStatusNotStarted,
             AppRoutes.providerKyc,
           ),
         ]) {

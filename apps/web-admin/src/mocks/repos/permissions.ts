@@ -39,6 +39,7 @@ export type AdminAction =
   | 'verification.claim'
   | 'verification.review'
   | 'verification.view_document'
+  | 'verification.take_back'
   | 'payments.approve'
   | 'jobs.stalled'
   | 'jobs.contact'
@@ -124,6 +125,8 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   'verification.claim': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
   'verification.review': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
   'verification.view_document': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
+  // reopen_kyc_step: whoever may decide a step may take the decision back, with a fresh code.
+  'verification.take_back': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
   'payments.approve': ['super_admin', 'finance_officer'],
   // staff_stalled_jobs, staff_check_stalled_job and staff_open_dispute (ADR-0056). A country
   // admin passes as a support agent there (private.has_admin_role), inside its countries.

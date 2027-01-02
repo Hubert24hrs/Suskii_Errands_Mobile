@@ -25,4 +25,9 @@ extension FeatureSwitches on AppBootstrap {
   /// website): it hands back no link before then, so the button could only say
   /// the feature is not available (RB-08, 20261220170000).
   bool get tripShareOn => featureFlags['trip_share'] ?? false;
+
+  /// The name and the birth date as printed on the ID, beside its number in
+  /// the ID form. While it is off the form does not ask for them, and the
+  /// server keeps nothing that is sent for them (ADR-0070).
+  bool get idDetailsOn => featureFlags['kyc.id_details'] ?? false;
 }

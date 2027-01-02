@@ -305,14 +305,25 @@ test('RB-13 says which switches the app and the website read, and which nothing 
     const part = head.slice(head.indexOf(from), head.indexOf(to, head.indexOf(from)));
     return [...part.matchAll(/`([^`]+)`/g)].map(([, key]) => key);
   };
-  const hides = listed('four switches hide what they name:', '(*Known switches*');
+  const hides = listed('five switches hide what they name:', '(*Known switches*');
   const nothing = listed('Three switches change nothing on any device yet:', '**Nor');
-  assert.equal(hides.length, 4);
+  assert.equal(hides.length, 5);
   assert.equal(nothing.length, 3);
   for (const key of [...appReads, ...websiteReads]) {
     assert.ok(hides.includes(key), `${key} hides something on a device`);
     assert.ok(!nothing.includes(key), `${key} does something on a device`);
   }
+});
+
+test('RB-05 names the way back from an approval by the words on the page', () => {
+  const text = paragraph(runbook('RB-05'), '**An approval can be taken back**');
+  const { takeBack, tabs } = dict.verification;
+  for (const words of [dict.nav.verification, tabs.decided, takeBack.cta]) assert.ok(text.includes(words), words);
+  // What the dialog promises about money is true from this migration on, and its function is newer.
+  const migrations = readdirSync(new URL('../../../supabase/migrations/', import.meta.url)).sort();
+  const at = (words) => migrations.findIndex((file) => file.includes(words));
+  assert.ok(at(text.match(/`(\d{14})`/)[1]) >= 0);
+  assert.ok(at('pay_only_an_active_provider') < at('approval_taken_back'));
 });
 
 test('the copies of personal data have a weekly step, as their card says', () => {

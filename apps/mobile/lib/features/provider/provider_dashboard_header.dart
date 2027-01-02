@@ -12,6 +12,7 @@ import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 import '../customer/wallet_page.dart';
+import '../shared/verified_badge.dart';
 
 /// The account header of the provider dashboard, laid out after the
 /// sportsbook account panels the owner pointed at (2026-10-24): who you are
@@ -40,6 +41,11 @@ class _ProviderDashboardHeaderState
     final user =
         ref.watch(authStateProvider).value?.user ??
         ref.watch(bootstrapProvider).value?.user;
+    // The summary is read on every visit, and an approval can be taken back
+    // while the app goes on with the profile it was started with.
+    final standing =
+        ref.watch(providerHomeProvider).value?.verificationStatus ??
+        user?.providerVerification;
     final wallet = ref.watch(walletSummaryProvider).value;
     final goal = ref.watch(earningsGoalProvider).value;
     final onSuccess = _onColor(palette.success);
@@ -60,31 +66,42 @@ class _ProviderDashboardHeaderState
             Row(
               children: <Widget>[
                 Expanded(
-                  child: Semantics(
-                    button: true,
-                    label: l10n.providerDashAccount,
-                    child: InkWell(
-                      key: const ValueKey<String>('providerDash.account'),
-                      borderRadius: SRadius.borderSm,
-                      onTap: () => context.go(AppRoutes.providerProfile),
-                      child: Row(
-                        children: <Widget>[
-                          _TierAvatar(
-                            name: user?.displayName,
-                            tier: _tierNumeral(user?.trustLevel),
+                  // Below the name where there is no room beside it.
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: SSpacing.sm,
+                    runSpacing: SSpacing.xs,
+                    children: <Widget>[
+                      Semantics(
+                        button: true,
+                        label: l10n.providerDashAccount,
+                        child: InkWell(
+                          key: const ValueKey<String>('providerDash.account'),
+                          borderRadius: SRadius.borderSm,
+                          onTap: () => context.go(AppRoutes.providerProfile),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              _TierAvatar(
+                                name: user?.displayName,
+                                tier: _tierNumeral(user?.trustLevel),
+                              ),
+                              const SizedBox(width: SSpacing.md),
+                              Flexible(
+                                child: Text(
+                                  _accountLabel(l10n, user),
+                                  style: theme.textTheme.titleMedium,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right_rounded),
+                            ],
                           ),
-                          const SizedBox(width: SSpacing.md),
-                          Flexible(
-                            child: Text(
-                              _accountLabel(l10n, user),
-                              style: theme.textTheme.titleMedium,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right_rounded),
-                        ],
+                        ),
                       ),
-                    ),
+                      if (standing == VerificationStatus.verified)
+                        const VerifiedBadge(),
+                    ],
                   ),
                 ),
                 IconButton(

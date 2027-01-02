@@ -40,6 +40,8 @@ test('a refusal says what was wrong, not to try again', () => {
     'ERR_FORCE_UPDATE_REQUIRED',
     'ERR_MEET_UNAVAILABLE',
     'ERR_MEET_SUSPENDED',
+    'ERR_PAYOUT_ACCOUNT_ON_HOLD',
+    'ERR_REAUTH_REQUIRED',
   ]) {
     assert.ok(code in en.errors, `${code} has no words`);
     assert.notEqual(says(raised(code)), GENERAL, code);

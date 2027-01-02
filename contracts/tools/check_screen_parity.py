@@ -119,8 +119,9 @@ def app_calls(root: Path) -> set[tuple[str, str]]:
             for c in re.finditer(r"\b" + held + r"\s*[?!]?\s*\.\s*(\w+)\s*\(", text):
                 calls.add((_norm(m.group(2)), c.group(1)))
         # RequestRepository requests, … requests.method(   a helper in another file that is handed
-        # the repository, such as the draft behind the request form (RequestDraft)
-        for m in re.finditer(r"\b(\w+Repository)\s+(\w+)\s*[,)]", text):
+        # the repository, such as the draft behind the request form (RequestDraft), or that keeps it
+        # in a field: final ProviderKycRepository _kyc;   (SentIdentity)
+        for m in re.finditer(r"\b(\w+Repository)\s+(\w+)\s*[,);]", text):
             for c in re.finditer(r"\b" + re.escape(m.group(2)) + r"\s*\.\s*(\w+)\s*\(", text):
                 calls.add((_norm(m.group(1)), c.group(1)))
         # The auth page holds the auth repository as `auth`; verification goes through `adapter`.

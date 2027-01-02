@@ -350,6 +350,115 @@ export interface OpenedDocument {
 }
 
 // ---------------------------------------------------------------------------
+// One person's ID (20261230210400_officer_sees_the_whole_id.sql)
+// ---------------------------------------------------------------------------
+
+/** An ID is two steps on the server: the number somebody typed (`government_id`) and the photo they
+ * took of it (`id_document_capture`). Each is decided by itself. */
+export type IdHalfName = 'number' | 'photo';
+
+/** `public.kyc_step_status`. */
+export type KycStepStatus =
+  | 'not_started'
+  | 'consent_pending'
+  | 'in_progress'
+  | 'in_review'
+  | 'verified'
+  | 'rejected'
+  | 'expired';
+
+export interface IdHalf {
+  stepId: string;
+  status: KycStepStatus;
+  /** Why it was refused, as the server's key (`kycRejectMismatch`). */
+  reasonKey?: string;
+  submittedAt?: Date;
+  /**
+   * When it was decided, as the text the server wrote and never as a Date: it has microseconds,
+   * which a Date cuts, and it names the approval that is taken back (`reopen_kyc_step`). Missing for
+   * an approval given a moment ago, until it has been read.
+   */
+  reviewedAt?: string;
+}
+
+export interface IdPhoto extends IdHalf {
+  /** The files behind it in `kyc-docs`, each once. */
+  uploadRefs: string[];
+}
+
+/** What is on file about somebody's ID. The server writes down that it was opened before it answers,
+ * so it is read once for each opening. It lives in the page and nowhere else. */
+export interface IdDetails {
+  idType: string;
+  idNumber: string;
+  /** Two letters. */
+  issuingCountry: string;
+  /** False where nobody named a country, and it is then only the one of the account. */
+  issuingCountryGiven: boolean;
+  /** As printed on the ID. Missing where the person was not asked. */
+  firstName?: string;
+  lastName?: string;
+  /** `YYYY-MM-DD`. */
+  dateOfBirth?: string;
+}
+
+/** How one person's ID stands, without what is on it. */
+export interface IdCase {
+  personId: string;
+  /** Null for a half that was never sent. */
+  number: IdHalf | null;
+  photo: IdPhoto | null;
+  /** Whether the number itself is there. A refused one is not kept. */
+  numberOnFile: boolean;
+  /** The same number is on file for another account, under another country. */
+  numberOnAnotherAccount: boolean;
+  /** Until when they are suspended as a provider, as it was when this was read. */
+  suspendedUntil?: Date;
+}
+
+/** The two steps of one ID, as far as a list knows them. */
+export interface IdStepIds {
+  number?: string;
+  photo?: string;
+}
+
+/** One opening of an ID. */
+export interface OpenedId {
+  idCase: IdCase;
+  details: IdDetails | null;
+  /** The first of the photo's files. */
+  file: OpenedFile | null;
+  /** Why that file did not come, when there is one. What the person typed is there all the same. */
+  fileError?: unknown;
+}
+
+export interface OpenedFile {
+  uploadRef: string;
+  /** The file itself and never its link, so the browser keeps no copy of it. */
+  blob: Blob;
+}
+
+/** The last decision on one step (`kyc_decided_steps`): out of the last 90 days, and older approvals of
+ * a provider who is suspended or was until lately. */
+export interface DecidedStep {
+  stepId: string;
+  personId: string;
+  personName?: string;
+  country: string;
+  /** The server's step kind (`government_id`, `address`, …). */
+  stepKind: string;
+  decision: 'approved' | 'rejected';
+  /** The server's key for the reason of a refusal. */
+  reasonKey?: string;
+  /** Who decided. Missing where no member of staff did. */
+  reviewerName?: string;
+  /** As the server wrote it, see `IdHalf.reviewedAt`. It also says where the next page begins. */
+  reviewedAt: string;
+  /** Of an approved ID number: until when its provider is suspended. */
+  suspendedUntil?: Date;
+}
+
+// ---------------------------------------------------------------------------
 // Meet photo verification (20261126120800_meet_v5_verification.sql)
 // ---------------------------------------------------------------------------
 

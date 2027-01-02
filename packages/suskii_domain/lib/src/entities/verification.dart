@@ -20,6 +20,12 @@ abstract class KycStep with _$KycStep {
     /// Whether the person's country asks for it. One filed before the
     /// country stopped asking is still listed.
     @Default(true) bool isRequired,
+
+    /// The kind of ID on file, in the pack's word for it (`nin`,
+    /// `passport`). Only on [KycStepKind.governmentId], and only while a
+    /// number is on file: the server takes a refused one off. Never the
+    /// number itself.
+    String? idType,
   }) = _KycStep;
 
   factory KycStep.fromJson(Map<String, dynamic> json) =>
@@ -97,9 +103,36 @@ abstract class PoliceClearanceInput with _$PoliceClearanceInput {
   }) = _PoliceClearanceInput;
 }
 
-/// Government-ID lookup (`idType` is a kind the country pack offers, under
-/// its name there: `nin`, `national_id`, `ghana_card`) and ID document
-/// capture (add [uploadRef]).
+/// The ID in one form: which ID it is, its number, and the path of its photo
+/// after the upload. Without [photoPath] the photo on file stays, which the
+/// server allows while that photo waits or is approved (`idStateOf`).
+///
+/// [issuingCountry] is the two letters of the country that issued a passport
+/// or a driver's licence. The names and the birth date are as printed on the
+/// ID, and are asked for only while the server's switch `kyc.id_details` is
+/// on.
+@_stepInput
+abstract class IdentityInput with _$IdentityInput {
+  const factory IdentityInput({
+    required String idType,
+    required String idNumber,
+    String? photoPath,
+    String? issuingCountry,
+    String? firstName,
+    String? lastName,
+    DateTime? dateOfBirth,
+  }) = _IdentityInput;
+}
+
+/// The photo alone, for the number that is on file.
+@_stepInput
+abstract class IdPhotoInput with _$IdPhotoInput {
+  const factory IdPhotoInput({required String uploadRef}) = _IdPhotoInput;
+}
+
+/// The number of an ID by itself, for a country that does not ask for its
+/// photo (`idType` is a kind the country pack offers, under its name there:
+/// `nin`, `national_id`, `ghana_card`). With [uploadRef] the photo.
 @_stepInput
 abstract class IdDocumentInput with _$IdDocumentInput {
   const factory IdDocumentInput({

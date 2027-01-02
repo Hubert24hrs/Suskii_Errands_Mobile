@@ -58,6 +58,13 @@
 // words a member can use. A block ends both people's places at each other's meet-ups, and Meet being
 // suspended calls off the ones a person hosts. Fold these into the source too; help_test.ts fails if
 // the old wording returns.
+// 2026-12-30 (ADR-0070, written on 1 January): a provider sends the ID in one form. Apps that are
+// installed go on showing one tile for the number and one for the photo, and everybody reads the same
+// facts, so a fact about the form goes by what is on the page and by no version, and gives the old and the
+// new word where they differ. Nigeria takes three kinds of ID and Rwanda five. Nobody is asked for a face
+// check and no machine checks an ID. The form may ask for names and the birth date, which is true while the
+// switch kyc.id_details is off and when it goes on. Fold these into the source too; help_test.ts guards
+// them, the status names included.
 // 2026-12-23 and 2026-12-25: the website has the chat but no calls, photos or location, and its
 // button reads Show PIN; a provider's list and first status as version 1.6.1 shows them; and how to
 // change the way to pay on the checkout, with when not to pay again (ADR-0068). Trip sharing is on in
@@ -277,7 +284,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Your provider status is one of Not registered, Finish your verification (version 1.6.0 of the app calls it Verification in progress), Awaiting approval, Approved, Not approved or Suspended.",
+      "Your provider status, in your Profile, is one of Not registered, Not started, Your photo is missing, Your ID number is missing, Finish your verification, Pending, Verified, Rejected, Expired or Suspended. Older versions of the app say Awaiting approval for Pending, Approved for Verified and Not approved for Rejected, and while anything is missing they say only Finish your verification or Verification in progress.",
     "w": "provider",
     "l": false,
   },
@@ -884,7 +891,15 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "Each offer shows the provider's name (with their initial, not a photo), the price and their trust level. A provider without jobs yet is shown as new on Suskii. For the others you see how many jobs they have done, the share of jobs they complete and, once they have ratings, their stars. It also shows how far away they are in half-kilometre steps when their location is recent, the offer's countdown, any message, and the negotiation round. It never shows their phone number, address or email.",
+      "Each offer shows the provider's name (with their initial, not a photo), the price and, where your version has it, the word Verified for a provider whose ID Suskii has checked. A provider without jobs yet is shown as new on Suskii. For the others you see how many jobs they have done, the share of jobs they complete and, once they have ratings, their stars. It also shows how far away they are in half-kilometre steps when their location is recent, the offer's countdown, any message, and the negotiation round. It never shows their phone number, address or email.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "offers",
+    "s":
+      "The green badge Verified, a shield with a check mark, beside a provider's name means that Suskii has checked this provider's ID. It stands on their offers and on the page of your errand. An older version of the app does not show it, but there too only a provider whose ID was checked can send you an offer. It does not say how well somebody works: for that, look at their ratings and the jobs they have done.",
     "w": "customer",
     "l": false,
   },
@@ -1469,7 +1484,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "Your ID number is stored encrypted and your document photos go to private storage the app can only upload to, so neither can be viewed again from the app; an ID number can belong to only one Suskii account.",
+      "Who sees your ID: only the people at Suskii who check IDs, and every look is written down first. To keep it safe, its number is stored encrypted and the photo goes to private storage that the app and the website can only upload to, so neither can be viewed again there. An ID number can belong to only one Suskii account.",
     "w": "provider",
     "l": false,
   },
@@ -1501,7 +1516,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "Once every required step is done you submit for review; a Verification Officer checks your documents by hand (the face check's result comes from the automated check itself), and a rejected step comes back with a reason so you can fix it and send it again.",
+      "Once Suskii has the number and the photo of your ID, a person, a Verification Officer, checks them by hand. If your app shows a 'Submit for review' button after you have sent both, tap it; if there is none, you have nothing more to do. Suskii does not promise how long the check takes. The answer stands on your verification page.",
     "w": "provider",
     "l": false,
   },
@@ -2069,6 +2084,94 @@ export const FACTS: Fact[] = [
   {
     "a": "provider",
     "t": "provider_start",
+    "s":
+      "To get verified as a provider, send your ID on your verification page for Suskii to verify. In the app tap Provider status in your Profile, on the website open Verification under Work as a provider. If you see one card called 'Your ID', choose the type of ID there, type its number, add a photo of it and tap Send. If you see two parts instead, such as 'Government ID' and 'ID document photo', fill in both: the number goes into the first and the photo into the second.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "If you sent only the number of your ID, such as your NIN, or only the photo, nobody can check it yet and you are not verified, because Suskii compares the two. Your verification page asks for the missing half: it says 'Your photo is missing' or 'Your ID number is missing', or offers it as the next step. What you sent already stays, so send only the missing half.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "What to photograph for your ID: for a NIN your National ID card or NIN slip, for a passport the page with your photo, for a driver's licence or another card its front. Type the number as it is printed. For a NIN that is its 11 digits, not the document number on the card. Spaces and dashes make no difference. Send an ID that is still valid, because one that has expired is refused.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "If another country issued your passport or driver's licence, tap Change beside 'Issued by' in the ID form and choose that country. If your form does not show 'Issued by', send the ID all the same.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "In Nigeria you can no longer send a BVN or a voter's card as your ID, but one you sent before still counts: add its photo if that is missing, and an approval you have stays. Only if it is refused do you send a NIN, an international passport or a driver's licence instead.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "The ID form may also ask for your first name, your surname and your date of birth. Type them exactly as they are printed on your ID, because the person who checks it compares them with the photo. If your form does not ask for them, nothing is missing.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "On your verification page, Pending means that Suskii has your ID and somebody will look at it, Verified that it was approved, and Rejected that something has to be sent again. The reason stands beside it. An older version of the app says In review in place of Pending.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "If your ID was refused, your status is Rejected, and your verification page says why and asks only for what has to be sent again: the number, the photo or both. Where the page offers 'Use another ID', you can also send a different one that your country accepts, with its number and its photo.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "If you were verified and no longer are, Suskii may have taken the approval of your ID back, for example because the ID has expired or does not match. Nothing ends by itself on the date that is printed on it. Your verification page says why and what to send again, and you get no new jobs until that is approved. A job that is already paid for can still be finished. One that was agreed but not paid for yet can no longer be paid, and a customer who pays all the same gets everything back.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "If your approved ID has expired and your new one has another number, for example a new passport, write to Help & support before you send it, and do not put the number in the message. You cannot change an approved number yourself: Suskii takes the old approval back first, and then your verification page asks for the whole new ID.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "You can send your ID up to 10 times a day. If you are told that you sent it several times today, try again tomorrow.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
     "s": "Your service area is one of Nigeria's 36 states or the FCT, or one of Rwanda's 30 districts.",
     "w": "provider",
     "l": false,
@@ -2099,7 +2202,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "not_available",
     "s":
-      "Not available yet: Automatic lookup of an ID against a government database (NIN, BVN or Rwandan NID): numbers are sealed and a person reviews them.",
+      "Not available yet: An automatic check of an ID, such as looking up a NIN or a Rwandan national ID number in a government database. A person at Suskii looks at every ID.",
     "w": "everyone",
     "l": false,
   },

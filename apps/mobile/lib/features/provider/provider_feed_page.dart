@@ -33,6 +33,15 @@ class ProviderFeedPage extends ConsumerStatefulWidget {
 class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
   bool _toggling = false;
 
+  /// Whether an errand posted nearby will sound on this phone: for somebody
+  /// verified, online or not (ADR-0059), unless the phone or the switch in
+  /// Settings says no.
+  bool _hearsOfErrands() =>
+      ref.watch(providerHomeProvider).value?.verificationStatus ==
+          VerificationStatus.verified &&
+      ref.watch(phoneNotificationsProvider).value == true &&
+      ref.watch(notificationPrefsProvider).value?.push == true;
+
   Future<void> _setOnline(bool online) async {
     setState(() => _toggling = true);
     try {
@@ -290,6 +299,7 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
                   return SEmptyState(
                     icon: Icons.explore_outlined,
                     title: l10n.feedNearbyEmpty,
+                    message: _hearsOfErrands() ? l10n.feedAlertsOn : null,
                   );
                 }
                 return Column(

@@ -156,6 +156,13 @@ Unchanged: nothing is shared, nothing else is ephemeral, data is encrypted in tr
 at `https://suskiierrand.com/en/delete-account`. The listing shows "No data shared with third parties"
 and links the privacy policy at `/en/legal/privacy`.
 
+**From app 1.7, the ID in one form (ADR-0070, 2026-12-30).** With the switch `kyc.id_details` off, as it
+arrives, no answer changes: the kind, the number and the country of an ID are *Other info*, its picture is
+*Photos*. **Before that switch goes on**, and after the privacy policy says it:
+
+- **Name** gains *Fraud prevention, security and compliance*: an officer compares the name printed on the ID.
+- **Other info** already covers a date of birth. Its reason here gains the one on a provider's ID.
+
 ## Overview answers
 
 | Question | Draft answer | Basis |
@@ -192,7 +199,7 @@ the user asked for it to be sent (which Play also excludes):
 | Personal info → Phone number | Yes, never to sign in. From build 38 every account's own mobile number, typed at sign-up (OD-79, `private.contact_phones`, encrypted); also a business's contact phone, an on-site contact, a provider's mobile money payout number, a phone added when staff open an account | **Required from build 38** (saved 2026-12-21; Optional from 2026-10-25) | App functionality; Fraud prevention, security and compliance; Account management (see *From app 1.6.0* above) | `organizations`, `request_business_details`, `payout_accounts`, Supabase Auth |
 | Personal info → User IDs | Yes | Required | Account management | Account id |
 | Personal info → Address | Yes (pickup and drop-off descriptions, landmarks, the home address and other saved places) | Required to post an errand | App functionality | `requests`, `saved_places` |
-| Personal info → Other info | Yes (government ID number, for identity verification; Meet's date of birth, gender and basics) | Optional (the ID number is required for providers, and for customers only when a limit requires it) | App functionality; Fraud prevention, security and compliance | `submit_id_lookup`, `kyc` schema, `meet_profiles` |
+| Personal info → Other info | Yes (a provider's government ID: its kind, its number and the country that issued it, for identity verification; Meet's date of birth, gender and basics) | Optional (the ID number is required for providers; customers are not asked for one) | App functionality; Fraud prevention, security and compliance | `submit_identity`, `kyc` schema, `meet_profiles` |
 | Personal info → Race and ethnicity | Yes (Meet's optional ethnicity, stored only with the `meet_sensitive_data` consent) | Optional | App functionality | `meet_profiles.ethnicity` |
 | Financial info → Purchase history | Yes (jobs, payments, refunds, tips; from build 38 also Meet plans and boosts bought through Google Play) | Required | App functionality; Analytics | `payments`, ledger; `meet_billing_customers`, RevenueCat |
 | Financial info → User payment info | Yes (2026-12-21): card details typed into the gateway's checkout in the app's WebView (they go to Flutterwave, never to Suskii's servers), and a provider's payout bank or mobile money account | Required | App functionality; Fraud prevention, security and compliance | `checkout_webview_page.dart`; `payout_accounts` (encrypted) |

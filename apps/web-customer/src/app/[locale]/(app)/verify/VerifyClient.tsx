@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { errorText } from '@/lib/errorText';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { verificationRepository } from '@/lib/repositories';
+import { faceCheckAvailable, verificationRepository } from '@/lib/repositories';
 import type { LivenessSession, VerificationSession } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 
@@ -320,6 +320,16 @@ export function VerifyClient({ dict }: { dict: Dictionary }) {
           <p role="alert" className="text-body-large text-error dark:text-error-dark">
             {dict.verify.resultRejected}
           </p>
+        ) : !faceCheckAvailable ? (
+          // Before the consent: nobody agrees to a check that cannot be made.
+          <div data-testid="face-check-unavailable" className="flex flex-col gap-xs">
+            <p className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
+              {dict.verify.unavailableTitle}
+            </p>
+            <p className="text-body-large text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.verify.unavailableBody}
+            </p>
+          </div>
         ) : needsConsent ? (
           <ConsentStep dict={dict} busy={busy} error={error} onConsent={() => void giveConsent()} />
         ) : (

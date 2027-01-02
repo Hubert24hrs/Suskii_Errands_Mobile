@@ -163,7 +163,7 @@ const en = {
     ERR_BLOCKED: "You can't interact with this person.",
     ERR_UPLOAD_NOT_FOUND: 'The file did not finish uploading. Try again.',
     ERR_CITY_NOT_FOUND: 'Choose a state from the list.',
-    ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account.',
+    ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account. If it is yours, contact support.',
     ERR_ORGANIZATION_ALREADY_REGISTERED: 'A business with this registration number already exists.',
     ERR_ORG_ROLE_REQUIRED: 'Only the business owner or a dispatcher can do this.',
     ERR_ORGANIZATION_NOT_VERIFIED:
@@ -248,6 +248,9 @@ const en = {
     ERR_INSUFFICIENT_BALANCE: 'Insufficient balance.',
     ERR_WITHDRAWAL_BELOW_MINIMUM: 'Amount is below the minimum withdrawal.',
     ERR_PAYOUT_ACCOUNT_NOT_FOUND: 'Add a payout account before withdrawing.',
+    ERR_PAYOUT_ACCOUNT_ON_HOLD:
+      'This account is new. To keep your money safe, it can receive money a little later. Try again later, or use an older account.',
+    ERR_REAUTH_REQUIRED: 'To keep your money safe, please sign out, sign in again and then try once more.',
     // Never that no money left: a transfer sent near the end can still arrive (C12).
     ERR_PAYMENT_FAILED: 'The payment did not go through. You can try again.',
     ERR_PAYMENT_TTL_EXPIRED:
@@ -400,6 +403,7 @@ const en = {
       agreedPrice: 'Agreed price',
       itemFloat: 'Item float',
       declaredValue: 'Declared value',
+      provider: 'Provider',
       photos: 'Photos',
     },
     timeline: {
@@ -668,6 +672,17 @@ const en = {
       trusted: 'Trusted',
       elite: 'Elite',
     },
+    // Beside a provider's name, where the server says that staff have approved this person's ID. The
+    // sentence is about the ID, never about a business.
+    verifiedBadge: 'Verified',
+    verifiedBadgeMeaning: "Suskii has checked this provider's ID.",
+  },
+  // What a notice of the server says, by the keys it comes with (lib/notices.ts).
+  notices: {
+    notifKycApprovedTitle: 'Your ID is verified',
+    notifKycApprovedBody: 'You can now take errands near you.',
+    notifKycRejectedTitle: 'Your ID was not accepted',
+    notifKycRejectedBody: 'See the reason and send it again.',
   },
   concierge: {
     title: 'Ask Suskii',
@@ -1208,7 +1223,10 @@ const en = {
     title: 'Verify your identity',
     consentTitle: 'Biometric consent',
     consentBody:
-      'To keep Suskii safe, we confirm it is really you with a quick face check, matched against a government ID. Your biometric data is processed by our verification partner and is never shown to other users.',
+      'To keep Suskii safe, we confirm it is really you with a quick face check, matched against a government ID.',
+    unavailableTitle: 'This check is not available',
+    unavailableBody:
+      'You do not have to do anything here. If you are asked for this check, contact support.',
     consentCheckbox: 'I agree to biometric processing for identity verification',
     consentCta: 'I agree, continue',
     livenessTitle: 'Face check',
@@ -1226,7 +1244,7 @@ const en = {
     idNumberLabel: 'ID number',
     idSubmitCta: 'Submit for verification',
     idTypes: {
-      nin: 'National Identity Number (NIN)',
+      nin: 'National Identification Number (NIN)',
       drivers_license: "Driver's licence",
       voters_card: "Voter's card",
       intl_passport: 'International passport',

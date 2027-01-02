@@ -3,16 +3,18 @@
 // The profile is `get_my_kyc_profile` (step state and the server's overall
 // status) plus `provider_profiles`, `provider_services` and
 // `provider_service_areas`, with the uuids translated back to category keys
-// and city codes. The ID number and the police certificate number go in as
-// plaintext over TLS and are sealed server-side; the answer steps send a
-// payload the server validates and seals; `submit_kyc_for_review` refuses an
-// incomplete profile and decides nothing.
+// and city codes. The ID goes in one form to `submit_identity`, and its photo
+// alone to `submit_kyc_step`. The ID number and the police certificate number
+// go in as plaintext over TLS and are sealed server-side; the answer steps
+// send a payload the server validates and seals; `submit_kyc_for_review`
+// refuses an incomplete profile and decides nothing.
 //
 // Still blocked, never weakened: the provider-facial liveness result needs
 // the identity vendor, and the payout account needs the gateway's name check.
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type {
+  IdentityInput,
   KycStep,
   KycStepInput,
   KycStepKind,
@@ -36,6 +38,7 @@ export function kycStepFromProfileRow(row: Row): KycStep {
     submittedAt: row['submitted_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['submitted_at']),
     reviewedAt: row['reviewed_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['reviewed_at']),
     rejectionReasonKey: (row['rejection_reason_key'] as string | null) ?? undefined,
+    idType: (row['id_type'] as string | null) ?? undefined,
   };
 }
 
@@ -65,6 +68,11 @@ export function kycOverallFromProfileRows(rows: Row[], steps: KycStep[]): KycSte
 
 function dateToWire(value: string): string {
   return value.slice(0, 10);
+}
+
+/** `text` without the spaces around it, or undefined when nothing is left. */
+function filled(text: string | undefined): string | undefined {
+  return text?.trim() || undefined;
 }
 
 export class SupabaseProviderKycRepository {
@@ -123,6 +131,24 @@ export class SupabaseProviderKycRepository {
         'user_id',
       );
     }
+    return this.getKycProfile();
+  }
+
+  /** The number of an ID with its kind, and the photo of it, or without one where a photo is on file:
+   * both are taken or neither. */
+  async submitIdentity(input: IdentityInput, idempotencyKey: string): Promise<ProviderKycProfile> {
+    // What is not there is left out: an empty path, name or country would be an answer to the server,
+    // and a wrong one.
+    await this.gateway.rpc('submit_identity', {
+      p_idempotency_key: idempotencyKey,
+      p_id_type: input.idType,
+      p_id_number: input.idNumber,
+      p_photo_path: filled(input.photoPath),
+      p_first_name: filled(input.firstName),
+      p_last_name: filled(input.lastName),
+      p_date_of_birth: filled(input.dateOfBirth),
+      p_issuing_country: filled(input.issuingCountry),
+    });
     return this.getKycProfile();
   }
 

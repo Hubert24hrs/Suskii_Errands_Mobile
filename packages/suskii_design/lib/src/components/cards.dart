@@ -60,6 +60,7 @@ class SOfferCard extends StatelessWidget {
     required this.declineLabel,
     required this.etaLabel,
     super.key,
+    this.badge,
     this.trustLabel,
     this.distanceLabel,
     this.clockOffset,
@@ -69,6 +70,9 @@ class SOfferCard extends StatelessWidget {
   });
 
   final Offer offer;
+
+  /// Beside the name, and under it where the line is too short for both.
+  final Widget? badge;
 
   /// Stands where the name would for a provider who has not given one.
   final String unnamedLabel;
@@ -112,12 +116,20 @@ class SOfferCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        offer.providerName.trim().isEmpty
-                            ? unnamedLabel
-                            : offer.providerName,
-                        style: theme.textTheme.titleMedium,
-                        overflow: TextOverflow.ellipsis,
+                      Wrap(
+                        spacing: SSpacing.sm,
+                        runSpacing: SSpacing.xxs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          Text(
+                            offer.providerName.trim().isEmpty
+                                ? unnamedLabel
+                                : offer.providerName,
+                            style: theme.textTheme.titleMedium,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          ?badge,
+                        ],
                       ),
                       const SizedBox(height: SSpacing.xxs),
                       Wrap(

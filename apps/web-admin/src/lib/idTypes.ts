@@ -35,3 +35,9 @@ export function idTypeLabel(labels: Readonly<Record<string, string>>, kind: stri
   const key = Object.keys(labels).find((candidate) => comparable(candidate) === wanted);
   return key === undefined ? humaniseIdType(kind) : labels[key];
 }
+
+/** The kinds another country than the person's own may have issued, so the form asks which one it was
+ * (`submit_identity`). For any other kind the country of the account is the right one. */
+export function namesItsCountry(kind: string): boolean {
+  return ['passport', 'driverslicence'].includes(comparable(kind));
+}

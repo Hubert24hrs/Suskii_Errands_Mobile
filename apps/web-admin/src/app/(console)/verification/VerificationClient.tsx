@@ -1,31 +1,50 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
+import {
+  DECIDED_PAGE,
+  QUEUE_LIMIT,
+  idCaseRows,
+  idHalfOf,
+  idStepsOf,
+  type IdCaseRow,
+} from '@/lib/idCase';
+import { isSuperAdmin } from '@/lib/access';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isAppError, verificationRepository } from '@/lib/repositories';
 import { VERIFICATION_TABS, rowIsOutOfDate, tabOf } from '@/lib/supabase/verificationMappers';
-import type { VerificationKind, VerificationQueueItem } from '@/mocks/types';
+import type { DecidedStep, VerificationKind, VerificationQueueItem } from '@/mocks/types';
 import { DataTable, type Column } from '@/components/DataTable';
-import { Modal } from '@/components/Modal';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
   adminRoles,
   can,
+  countryName,
   errorText,
   formatDateTime,
   isSessionError,
   useAdminSession,
 } from '../_shared';
+import { primaryButton, secondaryButton } from '../_form';
+import { NoticeLine, type Notice } from '../meet-safety/Confirm';
+import { dangerButton, quiet } from '../meet-safety/parts';
+import { DecidedTab, stepName } from './DecidedTab';
+import { IdCaseDrawer } from './IdCaseDrawer';
+import { ReasonDialog } from './ReasonDialog';
+import { refusalText, useIdDesk } from './useIdDesk';
 import { VerificationDrawer } from './VerificationDrawer';
 
-const REJECTION_REASON_KEYS = Object.keys(dict.verification.rejectionReasons);
+const t = dict.verification;
+const REJECTION_REASON_KEYS = Object.keys(t.rejectionReasons);
+
+type Tab = VerificationKind | 'decided';
+const TABS: readonly Tab[] = [...VERIFICATION_TABS, 'decided'];
 
 function statusChip(status: VerificationQueueItem['status']) {
-  const label = (dict.verification.statuses as Record<string, string>)[status] ?? status;
   const tone =
     status === 'approved'
       ? 'success'
@@ -34,7 +53,24 @@ function statusChip(status: VerificationQueueItem['status']) {
         : status === 'in_review'
           ? 'warning'
           : 'neutral';
-  return <StatusChip label={label} tone={tone} />;
+  return <StatusChip label={t.statuses[status]} tone={tone} />;
+}
+
+const priorityChip = (priority: VerificationQueueItem['priority']) => (
+  <StatusChip label={t.priority[priority]} tone={priority === 'high' ? 'warning' : 'neutral'} />
+);
+
+/** What an officer can decide about this person's ID, or what it still waits for. */
+function waitingText({ waiting, photoMissing }: IdCaseRow) {
+  if (photoMissing) {
+    return (
+      <span className="flex flex-wrap items-center gap-sm">
+        <StatusChip label={t.id.photoMissing[photoMissing]} tone="neutral" />
+        <span className={`text-body-small ${quiet}`}>{t.id.waitsForPerson}</span>
+      </span>
+    );
+  }
+  return waiting.length === 2 ? t.id.waiting.both : t.id.waiting[waiting[0]];
 }
 
 export function VerificationClient() {
@@ -44,11 +80,12 @@ export function VerificationClient() {
   const role = adminRoles(sessionQuery.data);
   const mayReview = role !== undefined && can(role, 'verification.review');
   const mayRead = role !== undefined && can(role, 'verification.read');
+  const superAdmin = role !== undefined && isSuperAdmin(role);
 
-  const [kind, setKind] = useState<VerificationKind>('id_document');
+  const [tab, setTab] = useState<Tab>('id_document');
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<VerificationQueueItem | null>(null);
-  const [rejectReason, setRejectReason] = useState(REJECTION_REASON_KEYS[0]);
   const [actionError, setActionError] = useState<{ text: string; itemId: string } | null>(null);
 
   // One idempotency key per (action, submission) intent; deleted after success. A step sent
@@ -63,18 +100,75 @@ export function VerificationClient() {
     queryFn: () => verificationRepository.listQueue(),
     enabled: mayRead,
   });
+  // Neither list has a number, a name from an ID or a file in it, so both may be read at any time.
+  const decidedQuery = useInfiniteQuery({
+    queryKey: ['verification', 'decided'],
+    queryFn: ({ pageParam }) => verificationRepository.listDecided(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: DecidedStep[]) =>
+      last.length < DECIDED_PAGE ? undefined : last[last.length - 1].reviewedAt,
+    enabled: mayRead,
+  });
 
   useEffect(() => {
-    if (queueQuery.error && isSessionError(queueQuery.error)) router.replace('/sign-in');
-  }, [queueQuery.error, router]);
+    const ended = [queueQuery.error, decidedQuery.error].some((e) => e && isSessionError(e));
+    if (ended) router.replace('/sign-in');
+  }, [queueQuery.error, decidedQuery.error, router]);
 
-  const queue = queueQuery.data ?? [];
-  const tabLabel = (k: VerificationKind) => {
-    const { waiting } = tabOf(queue, k);
-    return waiting > 0 ? `${dict.verification.tabs[k]} (${waiting})` : dict.verification.tabs[k];
+  const queue = useMemo(() => queueQuery.data ?? [], [queueQuery.data]);
+  const decided = useMemo(() => decidedQuery.data?.pages.flat() ?? [], [decidedQuery.data]);
+  const people = useMemo(() => idCaseRows(queue, decided), [queue, decided]);
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['verification'] });
+    // Their count on the overview.
+    void queryClient.invalidateQueries({ queryKey: ['metrics'] });
+  };
+  const desk = useIdDesk({ onChanged: refresh, onLeft: setNotice });
+
+  const openPerson = (row: IdCaseRow) => {
+    setNotice(null);
+    desk.open({
+      personId: row.personId,
+      personName: row.personName,
+      country: row.country,
+      steps: row.steps,
+      recheck: false,
+    });
   };
 
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['verification'] });
+  const openDecided = (step: DecidedStep, takeBack: boolean) => {
+    const half = idHalfOf(step.stepKind);
+    if (!half) return;
+    setNotice(null);
+    desk.open({
+      personId: step.personId,
+      personName: step.personName ?? dict.common.noName,
+      country: step.country,
+      steps: idStepsOf(step.personId, queue, decided),
+      // Somebody whose other half waits is looked at for that one as well.
+      recheck: !people.some((row) => row.personId === step.personId),
+      takeBack: takeBack ? { half, reviewedAt: step.reviewedAt } : undefined,
+    });
+  };
+
+  const openItem = (item: VerificationQueueItem) => {
+    setNotice(null);
+    setActionError(null);
+    setSelectedId(item.id);
+    // The drawer reads the queue afresh, and Approve decides the row: keep them the same.
+    void queueQuery.refetch();
+  };
+
+  const tabLabel = (k: Tab) => {
+    const waiting =
+      k === 'decided'
+        ? 0
+        : k === 'id_document'
+          ? people.filter((row) => row.waiting.length > 0).length
+          : tabOf(queue, k).waiting;
+    return waiting > 0 ? `${t.tabs[k]} (${waiting})` : t.tabs[k];
+  };
 
   /** An answer may arrive after the officer has opened somebody else. */
   const closeIfOpen = (itemId: string) => setSelectedId((id) => (id === itemId ? null : id));
@@ -84,7 +178,7 @@ export function VerificationClient() {
       router.replace('/sign-in');
       return;
     }
-    setActionError({ text: errorText(e), itemId });
+    setActionError({ text: refusalText(e), itemId });
     if (isAppError(e) && rowIsOutOfDate(e.code)) {
       // Nothing is left to decide in the dialog or the drawer, and the sentence is on the page.
       setRejectTarget((target) => (target?.id === itemId ? null : target));
@@ -139,104 +233,52 @@ export function VerificationClient() {
     onError: (e, { item }) => onMutationError(e, item.id),
   });
 
-  const columns: Column<VerificationQueueItem>[] = [
-    {
-      key: 'subject',
-      label: dict.verification.columns.subject,
-      render: (item) => item.subjectName,
-    },
-    {
-      // One tab holds more than one step (the ID number and the ID photo), so the row says which.
-      key: 'kind',
-      label: dict.verification.columns.kind,
-      render: (item) =>
-        (dict.verification.stepKinds as Record<string, string>)[item.stepKind ?? ''] ??
-        dict.verification.tabs[item.kind],
-    },
-    {
-      key: 'country',
-      label: dict.verification.columns.country,
-      render: (item) =>
-        (dict.dashboard.countries as Record<string, string>)[item.country] ?? item.country,
-    },
-    {
-      key: 'submitted',
-      label: dict.verification.columns.submitted,
-      render: (item) => formatDateTime(item.submittedAt),
-    },
-    {
-      key: 'priority',
-      label: dict.verification.columns.priority,
-      render: (item) => (
-        <StatusChip
-          label={dict.verification.priority[item.priority]}
-          tone={item.priority === 'high' ? 'warning' : 'neutral'}
-        />
-      ),
-    },
-    {
-      key: 'status',
-      label: dict.verification.columns.status,
-      render: (item) => statusChip(item.status),
-    },
+  const idColumns: Column<IdCaseRow>[] = [
+    { key: 'person', label: t.id.columns.person, render: (row) => row.personName },
+    { key: 'waiting', label: t.id.columns.waiting, render: waitingText },
+    { key: 'country', label: t.columns.country, render: (row) => countryName(row.country) },
+    { key: 'sent', label: t.id.columns.sent, render: (row) => formatDateTime(row.submittedAt) },
+    { key: 'priority', label: t.columns.priority, render: (row) => priorityChip(row.priority) },
     {
       key: 'actions',
-      label: dict.verification.columns.actions,
-      render: (item) => {
-        if (!mayReview || item.status === 'approved' || item.status === 'rejected') {
-          return null;
-        }
-        return (
-          <div
-            className="flex flex-wrap gap-sm"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {item.status === 'queued' ? (
-              <button
-                type="button"
-                disabled={claim.isPending}
-                onClick={() => claim.mutate(item.id)}
-                className="rounded-md border border-outline px-md py-xs text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
-              >
-                {dict.verification.claimCta}
-              </button>
-            ) : null}
-            {item.status === 'in_review' && item.subjectType === 'business' ? (
-              // A business is decided from the drawer, with its company details on screen.
-              <button
-                type="button"
-                onClick={() => setSelectedId(item.id)}
-                className="rounded-md border border-outline px-md py-xs text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
-              >
-                {dict.verification.reviewBusinessCta}
-              </button>
-            ) : null}
-            {item.status === 'in_review' && item.subjectType !== 'business' ? (
-              <>
-                <button
-                  type="button"
-                  disabled={approve.isPending}
-                  onClick={() => approve.mutate(item)}
-                  className="rounded-md bg-brand-primary px-md py-xs text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
-                >
-                  {dict.verification.approveCta}
-                </button>
-                <button
-                  type="button"
-                  disabled={reject.isPending}
-                  onClick={() => {
-                    setActionError(null);
-                    setRejectTarget(item);
-                  }}
-                  className="rounded-md border border-error px-md py-xs text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 disabled:opacity-50 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
-                >
-                  {dict.verification.rejectCta}
-                </button>
-              </>
-            ) : null}
-          </div>
-        );
-      },
+      label: t.columns.actions,
+      render: (row) => (
+        <div onClick={(e) => e.stopPropagation()}>
+          <button type="button" onClick={() => openPerson(row)} className={secondaryButton}>
+            {t.openCta}
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const columns: Column<VerificationQueueItem>[] = [
+    { key: 'subject', label: t.columns.subject, render: (item) => item.subjectName },
+    {
+      // One tab can hold more than one step, so the row says which.
+      key: 'kind',
+      label: t.columns.kind,
+      render: (item) => (item.stepKind ? stepName(item.stepKind) : t.tabs[item.kind]),
+    },
+    { key: 'country', label: t.columns.country, render: (item) => countryName(item.country) },
+    {
+      key: 'submitted',
+      label: t.columns.submitted,
+      render: (item) => formatDateTime(item.submittedAt),
+    },
+    { key: 'priority', label: t.columns.priority, render: (item) => priorityChip(item.priority) },
+    { key: 'status', label: t.columns.status, render: (item) => statusChip(item.status) },
+    {
+      // The list opens what somebody sent. It is decided there, with it on the screen.
+      key: 'actions',
+      label: t.columns.actions,
+      render: (item) => (
+        <div onClick={(e) => e.stopPropagation()}>
+          <button type="button" onClick={() => openItem(item)} className={secondaryButton}>
+            {item.subjectType === 'business' ? t.reviewBusinessCta : t.openCta}
+          </button>
+        </div>
+      ),
     },
   ];
 
@@ -250,22 +292,31 @@ export function VerificationClient() {
     );
   }
 
+  const list = tab === 'decided' ? decidedQuery : queueQuery;
+  const cutOff =
+    tab !== 'decided' &&
+    tab !== 'business_document' &&
+    queue.filter((item) => item.subjectType !== 'business').length >= QUEUE_LIMIT;
+
   return (
     <div className="flex flex-col gap-xl">
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
-        {dict.verification.title}
+        {t.title}
       </h1>
 
-      <div className="flex flex-wrap gap-sm" role="tablist" aria-label={dict.verification.title}>
-        {VERIFICATION_TABS.map((k) => (
+      <div className="flex flex-wrap gap-sm" role="tablist" aria-label={t.title}>
+        {TABS.map((k) => (
           <button
             key={k}
             type="button"
             role="tab"
-            aria-selected={kind === k}
-            onClick={() => setKind(k)}
+            aria-selected={tab === k}
+            onClick={() => {
+              setNotice(null);
+              setTab(k);
+            }}
             className={`rounded-pill px-lg py-sm text-label-large transition-colors duration-normal ease-standard ${
-              kind === k
+              tab === k
                 ? 'bg-brand-primary text-brand-on-primary'
                 : 'border border-outline text-ink-primary hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted'
             }`}
@@ -275,52 +326,96 @@ export function VerificationClient() {
         ))}
       </div>
 
-      {actionError && rejectTarget === null ? (
+      <NoticeLine notice={notice} />
+
+      {actionError && rejectTarget === null && selectedId === null ? (
         <p role="alert" className="text-body-small text-error dark:text-error-dark">
           {actionError.text}
         </p>
       ) : null}
 
-      {queueQuery.isPending ? (
+      {list.isPending ? (
         <StateBlock variant="loading" />
-      ) : queueQuery.isError ? (
+      ) : list.isError ? (
         <StateBlock
           variant="error"
-          errorMessage={errorText(queueQuery.error)}
+          errorMessage={errorText(list.error)}
           retryLabel={dict.common.retry}
-          onRetry={() => void queueQuery.refetch()}
+          onRetry={() => void list.refetch()}
+        />
+      ) : tab === 'decided' ? (
+        <DecidedTab
+          steps={decided}
+          hasMore={decidedQuery.hasNextPage}
+          loading={decidedQuery.isFetchingNextPage}
+          onMore={() => void decidedQuery.fetchNextPage()}
+          mayReview={mayReview}
+          superAdmin={superAdmin}
+          onOpenId={openDecided}
+          onTakenBack={(came) => {
+            setNotice(came);
+            refresh();
+          }}
+        />
+      ) : tab === 'id_document' ? (
+        <DataTable
+          columns={idColumns}
+          rows={people}
+          keyOf={(row) => row.personId}
+          emptyTitle={dict.common.emptyGeneric}
+          onRowClick={openPerson}
         />
       ) : (
         <DataTable
           columns={columns}
-          rows={tabOf(queue, kind).rows}
+          rows={tabOf(queue, tab).rows}
           keyOf={(item) => item.id}
           emptyTitle={dict.common.emptyGeneric}
-          onRowClick={(item) => {
-            setSelectedId(item.id);
-            // The drawer reads the queue afresh, and Approve decides the row: keep them the same.
-            void queueQuery.refetch();
-          }}
+          onRowClick={openItem}
         />
       )}
+      {cutOff ? <p className={`text-body-small ${quiet}`}>{t.limitNote}</p> : null}
 
-      {/* Before the reject modal, so the modal opened from it sits on top. */}
+      <IdCaseDrawer desk={desk} mayReview={mayReview} superAdmin={superAdmin} />
+
+      {/* Before the reject dialog, so the dialog opened from it sits on top. */}
       <VerificationDrawer
         key={selectedId ?? 'closed'}
         itemId={selectedId}
         onClose={() => setSelectedId(null)}
         actions={(() => {
           const item = queue.find((i) => i.id === selectedId);
-          if (!item || !mayReview || item.status !== 'in_review') return null;
+          if (!item || !mayReview) return null;
+          const refused = actionError?.itemId === item.id && rejectTarget === null && (
+            <p role="alert" className="w-full text-body-small text-error dark:text-error-dark">
+              {actionError.text}
+            </p>
+          );
+          if (item.status === 'queued') {
+            return (
+              <div className="flex flex-wrap gap-sm">
+                <button
+                  type="button"
+                  disabled={claim.isPending}
+                  onClick={() => claim.mutate(item.id)}
+                  className={primaryButton}
+                >
+                  {t.claimCta}
+                </button>
+                {refused}
+              </div>
+            );
+          }
+          if (item.status !== 'in_review') return null;
           return (
             <div className="flex flex-wrap gap-sm">
               <button
                 type="button"
                 disabled={approve.isPending}
                 onClick={() => approve.mutate(item)}
-                className="rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+                className={primaryButton}
               >
-                {dict.verification.approveCta}
+                {t.approveCta}
               </button>
               <button
                 type="button"
@@ -329,76 +424,28 @@ export function VerificationClient() {
                   setActionError(null);
                   setRejectTarget(item);
                 }}
-                className="rounded-md border border-error px-lg py-sm text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 disabled:opacity-50 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
+                className={dangerButton}
               >
-                {dict.verification.rejectCta}
+                {t.rejectCta}
               </button>
-              {actionError?.itemId === item.id && rejectTarget === null ? (
-                <p role="alert" className="w-full text-body-small text-error dark:text-error-dark">
-                  {actionError.text}
-                </p>
-              ) : null}
+              {refused}
             </div>
           );
         })()}
       />
 
-      <Modal
+      <ReasonDialog
         open={rejectTarget !== null}
+        title={t.rejectCta}
+        reasons={REJECTION_REASON_KEYS}
+        confirmLabel={dict.common.confirm}
+        busy={reject.isPending}
+        error={rejectTarget !== null ? actionError?.text : undefined}
+        onConfirm={(reasonKey) => {
+          if (rejectTarget) reject.mutate({ item: rejectTarget, reasonKey });
+        }}
         onClose={closeReject}
-        title={dict.verification.rejectCta}
-        closeLabel={dict.common.close}
-      >
-        <div className="flex flex-col gap-lg">
-          <div className="flex flex-col gap-xs">
-            <label
-              htmlFor="reject-reason"
-              className="text-label-large text-ink-primary dark:text-ink-dark-primary"
-            >
-              {dict.common.reason}
-            </label>
-            <select
-              id="reject-reason"
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              className="rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary"
-            >
-              {REJECTION_REASON_KEYS.map((key) => (
-                <option key={key} value={key}>
-                  {(dict.verification.rejectionReasons as Record<string, string>)[key]}
-                </option>
-              ))}
-            </select>
-          </div>
-          {actionError ? (
-            <p role="alert" className="text-body-small text-error dark:text-error-dark">
-              {actionError.text}
-            </p>
-          ) : null}
-          <div className="flex gap-md">
-            <button
-              type="button"
-              disabled={reject.isPending || rejectTarget === null}
-              onClick={() => {
-                if (rejectTarget) {
-                  reject.mutate({ item: rejectTarget, reasonKey: rejectReason });
-                }
-              }}
-              className="rounded-md bg-error px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:opacity-90 disabled:opacity-50 dark:bg-error-dark"
-            >
-              {dict.common.confirm}
-            </button>
-            <button
-              type="button"
-              onClick={closeReject}
-              className="rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
-            >
-              {dict.common.cancel}
-            </button>
-          </div>
-        </div>
-      </Modal>
-
+      />
     </div>
   );
 }

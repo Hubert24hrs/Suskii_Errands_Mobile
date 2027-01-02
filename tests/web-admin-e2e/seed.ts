@@ -1,5 +1,5 @@
 // Builds what the console has to work on, through the backend's own functions wherever
-// one exists: a KYC step in review with a real document in `kyc-docs`, a paid job the
+// one exists: an ID in review with its real photo in `kyc-docs`, a number without one, a paid job the
 // customer disputes, a support ticket, an SOS, a fraud flag, and a withdrawal that needs
 // two signatures. Only what no client may do is done as the service role — creating
 // accounts, the KYC vendor's verdict, the gateway's confirmation, and (because a provider
@@ -22,7 +22,9 @@ export interface Seed {
   }>;
   invitee: { id: string; email: string };
   customer: { id: string; name: string };
-  kycCustomer: { id: string; name: string; uploadRef: string };
+  kycCustomer: { id: string; name: string; uploadRef: string; nin: string };
+  /** Sent the number of an ID and never the photo. */
+  numberOnly: { id: string; name: string };
   provider: { id: string; name: string };
   requestId: string;
   disputeId: string;
@@ -105,16 +107,25 @@ export default async function seed(): Promise<void> {
     .update({ customer_verification: 'verified', provider_verification: 'verified' }).eq('user_id', providerId));
   await must('provider', service.from('provider_profiles').insert({ user_id: providerId }));
 
-  // A KYC step in review, with its document really in the bucket: the photo of an ID. The typed
-  // number has its own function, and submit_kyc_step refuses it (20261221110000).
+  // An ID in review, the whole form with its photo really in the bucket, and beside it somebody who
+  // sent the number the way installed apps do and left before the photo.
   const kycName = `Chioma Kyc ${run}`;
   const kycEmail = `e2e-kyc-${run}@suskii.test`;
   const kycId = await createUser(kycEmail, kycName);
   const kycClient = await signedIn(kycEmail);
   const uploadRef = `${kycId}/id-front-${run}.png`;
+  // Eleven digits that no earlier run has used.
+  const nin = String(Date.now()).slice(-11);
   await must('upload', kycClient.storage.from('kyc-docs').upload(uploadRef, PNG, { contentType: 'image/png' }));
-  await must('submit_kyc_step', kycClient.rpc('submit_kyc_step', {
-    p_idempotency_key: key(), p_kind: 'id_document_capture', p_upload_refs: [uploadRef],
+  await must('submit_identity', kycClient.rpc('submit_identity', {
+    p_idempotency_key: key(), p_id_type: 'nin', p_id_number: nin, p_photo_path: uploadRef,
+  }));
+  await must('submit_kyc_for_review', kycClient.rpc('submit_kyc_for_review', { p_idempotency_key: key() }));
+  const halfName = `Dele Half ${run}`;
+  const halfEmail = `e2e-half-${run}@suskii.test`;
+  const halfId = await createUser(halfEmail, halfName);
+  await must('submit_identity_document', (await signedIn(halfEmail)).rpc('submit_identity_document', {
+    p_idempotency_key: key(), p_id_type: 'nin', p_id_number: String(Number(nin) + 1).padStart(11, '0'),
   }));
 
   // A paid job, then a dispute about it: 100.00 held.
@@ -183,7 +194,8 @@ export default async function seed(): Promise<void> {
     staff,
     invitee,
     customer: { id: customerId, name: customerName },
-    kycCustomer: { id: kycId, name: kycName, uploadRef },
+    kycCustomer: { id: kycId, name: kycName, uploadRef, nin },
+    numberOnly: { id: halfId, name: halfName },
     provider: { id: providerId, name: providerName },
     requestId,
     disputeId,

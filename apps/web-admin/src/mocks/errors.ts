@@ -27,6 +27,11 @@ export const ErrorCodes = {
   alreadyReviewed: 'ERR_ALREADY_REVIEWED',
   /** Made here, not by the server: the officer's screen was older than the queue. */
   sentAgain: 'ERR_SENT_AGAIN',
+  /** Made here: the approval somebody wanted to take back is not the one that stands any more. */
+  decidedAgain: 'ERR_DECIDED_AGAIN',
+  /** Made here out of a refusal that says `suspended`: while a provider is suspended, only a super
+   * admin takes back the approval of their ID number. `details` is the Date it ends, where known. */
+  numberKept: 'ERR_NUMBER_KEPT',
   /** Made here: the link was given, but the document behind it did not arrive. */
   fileNotOpened: 'ERR_FILE_NOT_OPENED',
 

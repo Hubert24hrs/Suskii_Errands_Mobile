@@ -66,6 +66,10 @@ abstract class _MockRepo {
     }
     final result = await run();
     db.idempotentResults[storageKey] = (operation, argsHash, result);
+    if (behavior.loseNextAnswer) {
+      behavior.loseNextAnswer = false;
+      throw const AppError(ErrorCodes.network);
+    }
     return result;
   }
 
@@ -119,17 +123,18 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
     return AppBootstrap(
       user: user,
       countryPack: pack,
-      featureFlags: const <String, bool>{
+      featureFlags: <String, bool>{
         'aiConcierge': true,
         'voiceConcierge': true,
         'inAppCalls': true,
         'referrals': true,
         'scheduledErrands': true,
-        // 'referrals' above and these three are the flags the app reads
+        // 'referrals' above and these are the flags the app reads
         // (apps/mobile feature_switches.dart).
         'concierge.text': true,
         'promos': true,
         'trip_share': true,
+        'kyc.id_details': behavior.idDetailsAsked,
       },
       voiceLanguages: kMockVoiceLanguages,
       minSupportedAppVersion: '0.1.0',
@@ -801,6 +806,9 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
                   providerName: c.$2,
                   providerRating: c.$3,
                   providerTrustLevel: c.$4,
+                  providerVerified:
+                      db.providers[c.$1]?.verificationStatus ==
+                      VerificationStatus.verified,
                   amount: amount,
                   status: OfferStatus.pending,
                   round: 1,
@@ -1378,6 +1386,8 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
           providerName: user.displayName,
           providerRating: 4.5,
           providerTrustLevel: user.trustLevel,
+          providerVerified:
+              user.providerVerification == VerificationStatus.verified,
           amount: amount,
           status: OfferStatus.pending,
           round: 1,
@@ -3682,19 +3692,35 @@ class MockVerificationRepository extends _MockRepo
   }
 }
 
+/// An ID form as the server keeps it: the pack's word for the kind, the
+/// number without its spaces, and the country that issued it.
+typedef _SentId = ({
+  String idType,
+  String number,
+  String issuingCountry,
+  bool issuingCountryGiven,
+});
+
 /// Provider KYC state machine. Steps start not-started; [submitStep] moves a
 /// step to in-review and flips it to verified after
 /// [MockBehavior.kycReviewDelay] — except police clearance with an expired
 /// certificate, which the "server" rejects immediately with a reason key.
+///
+/// The number of the ID and its photo follow the rules of `submit_identity`,
+/// `submit_identity_document` and `submit_kyc_step` (20261230210100),
+/// refusals included. An officer looks at a number only once its photo is
+/// there, so [MockBehavior.kycReviewDelay] starts for both together. A test
+/// that wants another verdict gives it with [decideStep].
 class MockProviderKycRepository extends _MockRepo
     implements ProviderKycRepository {
   MockProviderKycRepository(super.db, super.behavior);
 
-  final Map<KycStepKind, Timer> _reviewTimers = <KycStepKind, Timer>{};
+  final Map<(String, KycStepKind), Timer> _reviewTimers =
+      <(String, KycStepKind), Timer>{};
 
+  // The face check waits for its vendor, so the server asks nobody for it.
   static const List<KycStepKind> _providerSteps = <KycStepKind>[
     KycStepKind.governmentId,
-    KycStepKind.providerFacial,
     KycStepKind.idDocumentCapture,
     KycStepKind.policeClearance,
     KycStepKind.address,
@@ -3784,18 +3810,442 @@ class MockProviderKycRepository extends _MockRepo
   }
 
   bool _validInput(KycStepKind kind, Object input) => switch (kind) {
-    KycStepKind.governmentId => input is IdDocumentInput,
     KycStepKind.providerFacial => input is String,
-    KycStepKind.idDocumentCapture =>
-      input is IdDocumentInput && input.uploadRef != null,
     KycStepKind.policeClearance => input is PoliceClearanceInput,
     KycStepKind.address => input is AddressInput,
     KycStepKind.guarantor => input is GuarantorInput,
     KycStepKind.payoutAccount => input is PayoutAccountInput,
     KycStepKind.vehicleDocuments => input is VehicleDocumentsInput,
     KycStepKind.credentials => input is CredentialsInput,
+    // The ID has rules of its own.
+    KycStepKind.governmentId ||
+    KycStepKind.idDocumentCapture ||
     KycStepKind.customerFacial => false,
   };
+
+  @override
+  Future<ProviderKycProfile> submitIdentity(
+    IdentityInput input, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    final id = _checkId(
+      input.idType,
+      input.idNumber,
+      issuingCountry: input.issuingCountry,
+    );
+    _checkKey(idempotencyKey);
+    final me = currentUser.id;
+    await idempotent(
+      'submit_identity',
+      idempotencyKey,
+      () async {
+        _checkIdFormsToday();
+        final details = behavior.idDetailsAsked ? _checkDetails(input) : null;
+        final photoPath = input.photoPath;
+        final photoStays = _idPhotoStaysFor(id.idType);
+        if (photoPath != null) {
+          _checkUpload(photoPath);
+        } else if (!photoStays && _idHasPhoto(me, id.idType)) {
+          throw const AppError(
+            ErrorCodes.invalidArgument,
+            details: 'photo_path',
+          );
+        }
+        if (_step(KycStepKind.governmentId).status == KycStepStatus.verified &&
+            _step(KycStepKind.idDocumentCapture).status ==
+                KycStepStatus.verified) {
+          throw const AppError(ErrorCodes.kycStepInvalid);
+        }
+        final number = _fileNumber(id, details);
+        // The photo that is on file and good, sent again, stays as it is.
+        final photo =
+            photoPath == null ||
+                (photoStays && photoPath == db.idPhotoFiles[me])
+            ? null
+            : _filePhoto(photoPath);
+        _idFormTaken(<KycStep>[?number, ?photo]);
+        return true;
+      },
+      argsHash: <Object?>[
+        ..._contents(id),
+        input.photoPath,
+        input.firstName,
+        input.lastName,
+        input.dateOfBirth,
+      ].join('|'),
+    );
+    return _profile();
+  }
+
+  /// The number alone, as `submit_identity_document` takes it. It asks for no
+  /// photo, also not for another kind of ID than the one on file.
+  Future<ProviderKycProfile> _submitIdNumber(
+    IdDocumentInput input,
+    String idempotencyKey,
+  ) async {
+    final id = _checkId(input.idType, input.idNumber);
+    _checkKey(idempotencyKey);
+    await idempotent('submit_identity_document', idempotencyKey, () async {
+      _checkIdFormsToday();
+      _idFormTaken(<KycStep>[?_fileNumber(id, null)]);
+      return true;
+    }, argsHash: _contents(id).join('|'));
+    return _profile();
+  }
+
+  /// What a repeat of the same form is recognised by.
+  static List<Object?> _contents(_SentId id) => <Object?>[
+    id.idType,
+    id.number,
+    if (id.issuingCountryGiven) id.issuingCountry else null,
+  ];
+
+  /// The photo alone, as `submit_kyc_step` takes it: at any time, and it
+  /// counts as no form.
+  Future<ProviderKycProfile> _submitIdPhoto(
+    String path,
+    String idempotencyKey,
+  ) async {
+    _checkKey(idempotencyKey);
+    await idempotent('submit_kyc_step', idempotencyKey, () async {
+      _checkUpload(path);
+      _file(<KycStep>[_filePhoto(path)]);
+      return true;
+    }, argsHash: path);
+    return _profile();
+  }
+
+  /// `private.check_id_number`: a refusal names the answer that is wrong.
+  _SentId _checkId(String idType, String idNumber, {String? issuingCountry}) {
+    final country = currentUser.countryCode;
+    if (country.isEmpty) throw const AppError(ErrorCodes.profileNotFound);
+    final kind = simulateIdType(_packOf(currentUser.id), idType);
+    if (kind == null) {
+      throw const AppError(ErrorCodes.invalidArgument, details: 'id_type');
+    }
+    final named = (issuingCountry ?? '').trim().toUpperCase();
+    final given = named.isNotEmpty && idTypesWithIssuingCountry.contains(kind);
+    if (given && IssuingCountry.byCode(named) == null) {
+      throw const AppError(
+        ErrorCodes.invalidArgument,
+        details: 'issuing_country',
+      );
+    }
+    final issuer = given ? named : country;
+    final number = simulateIdNumber(issuer, kind, idNumber);
+    if (number == null) {
+      throw const AppError(ErrorCodes.invalidArgument, details: 'id_number');
+    }
+    return (
+      idType: kind,
+      number: number,
+      issuingCountry: issuer,
+      issuingCountryGiven: given,
+    );
+  }
+
+  /// `private.check_id_details`.
+  MockIdDetails _checkDetails(IdentityInput input) {
+    final firstName = simulateLegalName(input.firstName);
+    if (firstName == null) {
+      throw const AppError(ErrorCodes.invalidArgument, details: 'first_name');
+    }
+    final lastName = simulateLegalName(input.lastName);
+    if (lastName == null) {
+      throw const AppError(ErrorCodes.invalidArgument, details: 'last_name');
+    }
+    final born = input.dateOfBirth;
+    if (born == null || !simulateIsProviderAge(born, serverNow())) {
+      throw const AppError(
+        ErrorCodes.invalidArgument,
+        details: 'date_of_birth',
+      );
+    }
+    return (firstName: firstName, lastName: lastName, dateOfBirth: born);
+  }
+
+  void _checkKey(String key) {
+    if (key.length < 16 || key.length > 128) {
+      throw const AppError(ErrorCodes.idempotencyKeyInvalid);
+    }
+  }
+
+  /// `private.check_kyc_files`: a file of the person's own that is there.
+  void _checkUpload(String path) {
+    if (path.split('/').first != currentUser.id) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    if (!db.uploadedObjects.containsKey(path)) {
+      throw const AppError(ErrorCodes.uploadNotFound);
+    }
+  }
+
+  static const int _idFormsADay = 10;
+
+  String get _idFormsKey =>
+      '${currentUser.id} ${serverNow().toIso8601String().substring(0, 10)}';
+
+  void _checkIdFormsToday() {
+    if ((db.idFormsTaken[_idFormsKey] ?? 0) >= _idFormsADay) {
+      throw const AppError(ErrorCodes.rateLimited);
+    }
+  }
+
+  void _idFormTaken(List<KycStep> changed) {
+    db.idFormsTaken.update(_idFormsKey, (int n) => n + 1, ifAbsent: () => 1);
+    _file(changed);
+  }
+
+  /// The pack the person's form was made from ([MockBootstrapRepository]).
+  CountryPack _packOf(String userId) =>
+      db.countryPacks[db.users[userId]?.countryCode] ?? db.countryPacks['NG']!;
+
+  /// Whether a kind of ID has a photo. No server takes one without it yet, so
+  /// a pack that says so (`id_type_details`) is ahead of it.
+  bool _idHasPhoto(String userId, String? idType) =>
+      idType == null || _packOf(userId).idTypeNeedsPhoto(idType);
+
+  KycStep _step(KycStepKind kind) => _profile().steps.firstWhere(
+    (KycStep s) => s.kind == kind,
+    orElse: () => KycStep(
+      kind: kind,
+      status: KycStepStatus.notStarted,
+      attemptCount: 0,
+      isRequired: false,
+    ),
+  );
+
+  /// The kind of ID whose number is on file. One that was refused or never
+  /// sent is not.
+  String? get _kindOnFile {
+    final step = _step(KycStepKind.governmentId);
+    return switch (step.status) {
+      KycStepStatus.notStarted || KycStepStatus.rejected => null,
+      _ => step.idType,
+    };
+  }
+
+  /// Whether the photo on file is good for an ID of this kind, so that the
+  /// number can come without one. While a number is on file, the photo is the
+  /// photo of that kind of ID.
+  bool _idPhotoStaysFor(String idType) {
+    final photo = _step(KycStepKind.idDocumentCapture).status;
+    final files = db.idPhotoFiles;
+    final me = currentUser.id;
+    final onFile = _kindOnFile;
+    return (photo == KycStepStatus.inReview ||
+            photo == KycStepStatus.verified) &&
+        !(files.containsKey(me) && files[me] == null) &&
+        (_step(KycStepKind.governmentId).status == KycStepStatus.verified ||
+            onFile == null ||
+            onFile == idType);
+  }
+
+  /// `private.store_id_number`: puts the number on file and answers the step
+  /// as it is then, or null when nothing about it is new to an officer.
+  KycStep? _fileNumber(_SentId id, MockIdDetails? details) {
+    final step = _step(KycStepKind.governmentId);
+    final me = currentUser.id;
+    final country = currentUser.countryCode;
+
+    bool sameNumber(MockIdentityDocument d) =>
+        d.number == id.number &&
+        simulateIdRegister(d.issuingCountry, d.idType) ==
+            simulateIdRegister(id.issuingCountry, id.idType);
+    // One ID, one account. Where only one of the two names a country, the
+    // countries of the two accounts count.
+    bool sameId(String holder, MockIdentityDocument d) =>
+        sameNumber(d) &&
+        (d.issuingCountry == id.issuingCountry ||
+            (d.issuingCountryGiven != id.issuingCountryGiven &&
+                (d.accountCountry == country ||
+                    db.users[holder]?.countryCode == country)));
+    final others = <MapEntry<String, MockIdentityDocument>>[
+      for (final entry in db.identityDocuments.entries)
+        if (entry.key != me) entry,
+    ];
+
+    final approved = step.status == KycStepStatus.verified;
+    final onFile = _kindOnFile == null ? null : db.identityDocuments[me];
+    final mine = onFile != null && sameId(me, onFile) ? onFile : null;
+    // An approved number stays. The answer is the same whether somebody else
+    // has the number that was sent or nobody.
+    if (approved && mine == null) {
+      throw const AppError(ErrorCodes.kycStepInvalid);
+    }
+    if (mine == null && others.any((e) => sameId(e.key, e.value))) {
+      throw const AppError(ErrorCodes.identityAlreadyRegistered);
+    }
+    final renamed = mine != null && details != null && mine.details != details;
+    if (approved &&
+        (mine!.idType != id.idType || (renamed && mine.details != null))) {
+      throw const AppError(ErrorCodes.kycStepInvalid);
+    }
+
+    final named = id.issuingCountryGiven && !approved;
+    final kept = (
+      idType: id.idType,
+      number: id.number,
+      issuingCountry: mine == null || named
+          ? id.issuingCountry
+          : mine.issuingCountry,
+      issuingCountryGiven: named || (mine?.issuingCountryGiven ?? false),
+      accountCountry: mine?.accountCountry ?? country,
+      details: approved ? mine!.details : details ?? mine?.details,
+    );
+    // Somebody else's, under the country that was named just now.
+    if (others.any(
+      (e) =>
+          sameNumber(e.value) && e.value.issuingCountry == kept.issuingCountry,
+    )) {
+      throw const AppError(ErrorCodes.identityAlreadyRegistered);
+    }
+    db.identityDocuments[me] = kept;
+
+    final waits =
+        step.status == KycStepStatus.inReview ||
+        step.status == KycStepStatus.inProgress;
+    final unchanged =
+        mine != null &&
+        mine.idType == kept.idType &&
+        mine.issuingCountry == kept.issuingCountry &&
+        !renamed;
+    if (approved || (waits && unchanged)) return null;
+    return _sentNow(step).copyWith(idType: kept.idType);
+  }
+
+  /// `private.store_kyc_files`, for the photo of the ID.
+  KycStep _filePhoto(String path) {
+    db.idPhotoFiles[currentUser.id] = path;
+    return _sentNow(_step(KycStepKind.idDocumentCapture));
+  }
+
+  KycStep _sentNow(KycStep step) => step.copyWith(
+    status: KycStepStatus.inReview,
+    attemptCount: step.attemptCount + 1,
+    submittedAt: clock.now(),
+    reviewedAt: null,
+    rejectionReasonKey: null,
+  );
+
+  /// Files the changed halves of the ID in one go, and an officer looks at it
+  /// after a while. A refused or lapsed standing is worked out again
+  /// (`private.refresh_refused_verification`).
+  void _file(List<KycStep> changed) {
+    if (changed.isNotEmpty) {
+      _replaceSteps(_profile(), changed);
+      _reviewLater(<KycStepKind>[
+        KycStepKind.idDocumentCapture,
+        KycStepKind.governmentId,
+      ]);
+    }
+    final standing = currentUser.providerVerification;
+    if (standing == VerificationStatus.rejected ||
+        standing == VerificationStatus.expired) {
+      _refreshStanding(_profile());
+    }
+  }
+
+  /// What staff do with a step of the signed-in person, for the demo and for
+  /// tests: approve it, refuse it or take its approval back with a
+  /// [reasonKey], or find that it ran out ([KycStepStatus.expired]). A
+  /// refused ID number goes off file together with its kind, and the
+  /// account's standing follows.
+  ProviderKycProfile decideStep(
+    KycStepKind kind,
+    KycStepStatus outcome, {
+    String? reasonKey,
+  }) {
+    final now = _step(kind).status;
+    if (outcome == KycStepStatus.verified && now == KycStepStatus.inProgress) {
+      // There is no photo to hold the number against.
+      throw const AppError(ErrorCodes.kycIncomplete);
+    }
+    return _refreshStanding(_decide(currentUser.id, kind, outcome, reasonKey));
+  }
+
+  ProviderKycProfile _decide(
+    String userId,
+    KycStepKind kind,
+    KycStepStatus outcome, [
+    String? reasonKey,
+  ]) {
+    final profile = db.kycProfiles[userId]!;
+    final refused = outcome == KycStepStatus.rejected;
+    if (refused && kind == KycStepKind.governmentId) {
+      db.identityDocuments.remove(userId);
+    }
+    return _replaceSteps(profile, <KycStep>[
+      for (final step in profile.steps)
+        if (step.kind == kind)
+          step.copyWith(
+            status: outcome,
+            reviewedAt: clock.now(),
+            rejectionReasonKey: refused ? reasonKey : null,
+            idType: refused ? null : step.idType,
+          ),
+    ]);
+  }
+
+  /// `private.refresh_verification`, from the steps the country asks for. The
+  /// profile's overall status is the standing in the words of a step.
+  ProviderKycProfile _refreshStanding(ProviderKycProfile profile) {
+    final asked = <KycStepStatus>[
+      for (final s in profile.steps)
+        if (s.isRequired) s.status,
+    ];
+    const answered = <KycStepStatus>{
+      KycStepStatus.inProgress,
+      KycStepStatus.inReview,
+      KycStepStatus.verified,
+    };
+    final VerificationStatus standing;
+    final KycStepStatus overall;
+    if (asked.contains(KycStepStatus.expired)) {
+      standing = VerificationStatus.expired;
+      overall = KycStepStatus.expired;
+    } else if (asked.every((s) => s == KycStepStatus.verified)) {
+      standing = VerificationStatus.verified;
+      overall = KycStepStatus.verified;
+    } else if (asked.contains(KycStepStatus.rejected)) {
+      standing = VerificationStatus.rejected;
+      overall = KycStepStatus.rejected;
+    } else if (asked.contains(KycStepStatus.inReview) &&
+        asked.every(answered.contains)) {
+      standing = VerificationStatus.inReview;
+      overall = KycStepStatus.inReview;
+    } else {
+      standing = asked.any((s) => s != KycStepStatus.notStarted)
+          ? VerificationStatus.pending
+          : VerificationStatus.unverified;
+      overall = _rollup(profile, profile.steps);
+    }
+    final user = db.users[profile.userId]!;
+    db.users[user.id] = user.copyWith(providerVerification: standing);
+    final updated = profile.copyWith(overallStatus: overall);
+    _store(updated);
+    return updated;
+  }
+
+  /// Approves what is still in review of [kinds] once the review time is
+  /// over. A later submission starts the time again.
+  void _reviewLater(List<KycStepKind> kinds) {
+    final userId = currentUser.id;
+    final key = (userId, kinds.last);
+    _reviewTimers[key]?.cancel();
+    _reviewTimers[key] = Timer(behavior.kycReviewDelay, () {
+      for (final kind in kinds) {
+        final waits =
+            db.kycProfiles[userId]?.steps.any(
+              (KycStep s) =>
+                  s.kind == kind && s.status == KycStepStatus.inReview,
+            ) ??
+            false;
+        if (waits) _decide(userId, kind, KycStepStatus.verified);
+      }
+    });
+  }
 
   @override
   Future<ProviderKycProfile> submitStep(
@@ -3804,6 +4254,18 @@ class MockProviderKycRepository extends _MockRepo
     required String idempotencyKey,
   }) async {
     await gate();
+    switch ((kind, input)) {
+      case (KycStepKind.governmentId, final IdDocumentInput id):
+        return _submitIdNumber(id, idempotencyKey);
+      case (KycStepKind.idDocumentCapture, IdPhotoInput(:final uploadRef)) ||
+          (
+            KycStepKind.idDocumentCapture,
+            IdDocumentInput(uploadRef: final String uploadRef),
+          ):
+        return _submitIdPhoto(uploadRef, idempotencyKey);
+      case _:
+        break;
+    }
     return idempotent('submitStep:$kind', idempotencyKey, () async {
       final profile = _profile();
       final index = profile.steps.indexWhere((KycStep s) => s.kind == kind);
@@ -3827,26 +4289,16 @@ class MockProviderKycRepository extends _MockRepo
           rejectionReasonKey: 'kycRejectPoliceClearanceExpired',
           attemptCount: step.attemptCount + 1,
         );
-        return _replaceStep(profile, index, rejected);
+        return _replaceSteps(profile, <KycStep>[rejected]);
       }
-      final inReview = step.copyWith(
-        status: KycStepStatus.inReview,
-        submittedAt: now,
-        attemptCount: step.attemptCount + 1,
-      );
-      final updated = _replaceStep(profile, index, inReview);
-      _reviewTimers[kind]?.cancel();
-      _reviewTimers[kind] = Timer(behavior.kycReviewDelay, () {
-        final current = db.kycProfiles[behavior.currentUserId];
-        if (current == null) return;
-        final i = current.steps.indexWhere((KycStep s) => s.kind == kind);
-        if (i < 0 || current.steps[i].status != KycStepStatus.inReview) return;
-        final verified = current.steps[i].copyWith(
-          status: KycStepStatus.verified,
-          reviewedAt: clock.now(),
-        );
-        _replaceStep(current, i, verified);
-      });
+      final updated = _replaceSteps(profile, <KycStep>[
+        step.copyWith(
+          status: KycStepStatus.inReview,
+          submittedAt: now,
+          attemptCount: step.attemptCount + 1,
+        ),
+      ]);
+      _reviewLater(<KycStepKind>[kind]);
       return updated;
     }, argsHash: '${input.hashCode}');
   }
@@ -3871,7 +4323,6 @@ class MockProviderKycRepository extends _MockRepo
   Set<KycStepKind> _requiredSteps(ProviderKycProfile profile) {
     final required = <KycStepKind>{
       KycStepKind.governmentId,
-      KycStepKind.providerFacial,
       KycStepKind.idDocumentCapture,
       KycStepKind.policeClearance,
       KycStepKind.guarantor,
@@ -3914,19 +4365,46 @@ class MockProviderKycRepository extends _MockRepo
     });
   }
 
-  ProviderKycProfile _replaceStep(
+  ProviderKycProfile _replaceSteps(
     ProviderKycProfile profile,
-    int index,
-    KycStep step,
+    List<KycStep> changed,
   ) {
-    final steps = List<KycStep>.of(profile.steps);
-    steps[index] = step;
+    final steps = _numberWithPhoto(profile.userId, <KycStep>[
+      for (final s in profile.steps)
+        changed.where((KycStep c) => c.kind == s.kind).firstOrNull ?? s,
+    ]);
     final updated = profile.copyWith(
       steps: steps,
       overallStatus: _rollup(profile, steps),
     );
     _store(updated);
     return updated;
+  }
+
+  /// A number is with an officer only while its photo is there. Until then it
+  /// reads in-progress, as `get_my_kyc_profile` answers.
+  List<KycStep> _numberWithPhoto(String userId, List<KycStep> steps) {
+    final photo = steps
+        .where((KycStep s) => s.kind == KycStepKind.idDocumentCapture)
+        .firstOrNull
+        ?.status;
+    final photoThere =
+        photo == null ||
+        photo == KycStepStatus.inReview ||
+        photo == KycStepStatus.verified;
+    return <KycStep>[
+      for (final s in steps)
+        if (s.kind == KycStepKind.governmentId &&
+            (s.status == KycStepStatus.inReview ||
+                s.status == KycStepStatus.inProgress))
+          s.copyWith(
+            status: photoThere || !_idHasPhoto(userId, s.idType)
+                ? KycStepStatus.inReview
+                : KycStepStatus.inProgress,
+          )
+        else
+          s,
+    ];
   }
 
   KycStepStatus _rollup(ProviderKycProfile profile, List<KycStep> steps) {

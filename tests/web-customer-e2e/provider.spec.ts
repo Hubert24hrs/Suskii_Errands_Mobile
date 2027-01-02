@@ -72,6 +72,23 @@ test('a provider picks a service and a state, by code', async ({ browser }) => {
   const areas = (await must('areas', service.from('provider_service_areas')
     .select('cities(code)').eq('provider_id', provider.id))) as unknown as Array<{ cities: { code: string } }>;
   expect(areas.map((a) => a.cities.code)).toEqual(['lagos']);
+});
+
+// 2026-12-30: one form, one tap, and the ID is with the people who check it.
+test('their ID goes out in one form', async ({ browser }) => {
+  const page = await as(browser, 'provider');
+  await page.getByTestId('kyc-next').click();
+  await page.getByTestId('id-kind').selectOption('nin');
+  await page.getByTestId('id-number').fill(String(10_000_000_000 + (Date.now() % 10_000_000_000)));
+  await page.getByTestId('id-photo-file').setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('id-send').click();
+  await expect(page.getByTestId('kyc-id')).toContainText('Pending');
+
+  const { provider } = seed();
+  await expect.poll(async () => {
+    const { data } = await service.from('profiles').select('provider_verification').eq('user_id', provider.id).single();
+    return (data as { provider_verification: string } | null)?.provider_verification;
+  }).toBe('in_review');
   // The rest of this file is a provider at work, who has been approved by then.
   await approveProvider(provider.id);
 });

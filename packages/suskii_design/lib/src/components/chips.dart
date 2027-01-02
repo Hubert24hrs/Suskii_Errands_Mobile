@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import '../tokens/colors.dart';
 import '../tokens/radius.dart';
 import '../tokens/spacing.dart';
 
@@ -85,6 +86,65 @@ class STrustLevelChip extends StatelessWidget {
       ),
     };
     return _ChipBase(label: label, background: bg, foreground: fg, icon: icon);
+  }
+}
+
+/// The mark of a provider whose ID Suskii has approved: a shield with a check
+/// mark and the word, in green. Meet's round blue tick says something else, so
+/// this never looks like it.
+class SVerifiedBadge extends StatelessWidget {
+  const SVerifiedBadge({required this.label, required this.meaning, super.key});
+
+  /// The word beside the shield.
+  final String label;
+
+  /// What it means in one sentence: shown on a tap, and read by a screen
+  /// reader in place of the word.
+  final String meaning;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.sColors.success;
+    return Tooltip(
+      message: meaning,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 4),
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        label: meaning,
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: SSpacing.sm,
+            vertical: SSpacing.xxs + 1,
+          ),
+          // On a page without a card the wallpaper would show through the
+          // word.
+          decoration: BoxDecoration(
+            color: context.sColors.surfaceRaised,
+            border: Border.all(color: color),
+            borderRadius: SRadius.borderPill,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.verified_user, size: 14, color: color),
+              const SizedBox(width: SSpacing.xs),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: color),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

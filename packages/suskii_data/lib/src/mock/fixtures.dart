@@ -16,6 +16,59 @@ const Map<String, bool> kMockVoiceLanguages = <String, bool>{'en': true};
 /// side reads, and what its owner is shown.
 typedef MockContactPhone = ({String e164, ContactPhone phone});
 
+/// The name and the birth date as printed on an ID.
+typedef MockIdDetails = ({
+  String firstName,
+  String lastName,
+  DateTime dateOfBirth,
+});
+
+/// An ID number on file (`kyc.identity_documents`), which only the mock's
+/// server side reads. [issuingCountryGiven] says whether the person named the
+/// country; [accountCountry] is the one the account was in then.
+typedef MockIdentityDocument = ({
+  String idType,
+  String number,
+  String issuingCountry,
+  bool issuingCountryGiven,
+  String accountCountry,
+  MockIdDetails? details,
+});
+
+/// Rwanda's pack, as supabase/seed/01_reference.sql has it. Nobody in the
+/// mock lives there, so it is not among [MockDatabase.countryPacks]: whoever
+/// needs it puts it there.
+const CountryPack kMockRwandaPack = CountryPack(
+  countryCode: 'RW',
+  status: CountryStatus.beta,
+  currencyCode: 'RWF',
+  supportedLanguages: <String>['en'],
+  defaultLanguage: 'en',
+  launchCities: <String>['Kigali'],
+  emergencyNumbers: <EmergencyNumber>[
+    EmergencyNumber(labelKey: 'emergencyGeneral', number: '112'),
+    EmergencyNumber(labelKey: 'emergencyAmbulance', number: '912'),
+    EmergencyNumber(labelKey: 'emergencyFire', number: '111'),
+    EmergencyNumber(labelKey: 'emergencyGbv', number: '3512'),
+    EmergencyNumber(labelKey: 'emergencyChildHelpline', number: '116'),
+  ],
+  offerTtlSeconds: 600,
+  maxNegotiationRounds: 5,
+  signInMethods: <String>['email', 'google'],
+  paymentMethods: <PaymentMethod>[
+    PaymentMethod.mobileMoney,
+    PaymentMethod.card,
+  ],
+  mobileMoneyNetworks: <String>['MTN MoMo', 'Airtel Money'],
+  acceptedIdTypes: <String>[
+    'national_id',
+    'passport',
+    'drivers_licence',
+    'resident_id',
+    'refugee_id',
+  ],
+);
+
 /// In-memory mock "database". Mutable, seeded with realistic fixtures covering
 /// the spec's required edge cases: expired offers, failed payment, disputed
 /// job, suspended provider, expired police clearance, unverified user, empty
@@ -232,8 +285,22 @@ class MockDatabase {
 
   /// Provider KYC profiles, keyed by user id. Personas: `user-chidi` is the
   /// unverified user (no profile yet), `user-emeka` has a rejected police
-  /// clearance, `user-ada` is fully verified.
+  /// clearance, `user-ada` is fully verified. A test may put any step in any
+  /// state here, and the mock goes on from there.
   late final Map<String, ProviderKycProfile> kycProfiles;
+
+  /// The ID number each account has on file, by user id. The kind stands on
+  /// the profile's step as well, which is all the person is ever shown.
+  late final Map<String, MockIdentityDocument> identityDocuments;
+
+  /// The file of each account's ID photo, by user id. No entry is a photo of
+  /// a seeded profile, which counts as having its file. Null is a photo step
+  /// without a file, as the server has a few from before.
+  final Map<String, String?> idPhotoFiles = <String, String?>{};
+
+  /// How many ID forms each account sent on a UTC day that were taken, by
+  /// `'$userId $day'`.
+  final Map<String, int> idFormsTaken = <String, int>{};
 
   final StreamController<AppNotification> notificationEvents =
       StreamController<AppNotification>.broadcast();
@@ -999,13 +1066,7 @@ class MockDatabase {
           PaymentMethod.ussd,
         ],
         // The ID kinds as supabase/seed/01_reference.sql names them.
-        acceptedIdTypes: <String>[
-          'nin',
-          'bvn',
-          'voters_card',
-          'drivers_licence',
-          'passport',
-        ],
+        acceptedIdTypes: <String>['nin', 'passport', 'drivers_licence'],
         // The 36 states and the FCT, as `cities` rows carry them.
         serviceAreas: <ServiceArea>[
           ServiceArea(code: 'abia', name: 'Abia'),
@@ -1513,6 +1574,7 @@ class MockDatabase {
           providerName: 'Musa Bello',
           providerRating: 4.7,
           providerTrustLevel: TrustLevel.verified,
+          providerVerified: true,
           amount: const Money(650000, 'NGN'),
           status: OfferStatus.pending,
           round: 1,
@@ -1532,6 +1594,7 @@ class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: TrustLevel.elite,
+          providerVerified: true,
           amount: const Money(580000, 'NGN'),
           // Round 3 of a negotiation: Swift asked 6,200, the customer
           // countered 5,500 (both rows below, now `countered` history), and
@@ -1569,6 +1632,7 @@ class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: TrustLevel.elite,
+          providerVerified: true,
           amount: const Money(620000, 'NGN'),
           status: OfferStatus.countered,
           round: 1,
@@ -1582,12 +1646,29 @@ class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: TrustLevel.elite,
+          providerVerified: true,
           amount: const Money(550000, 'NGN'),
           status: OfferStatus.countered,
           authorSide: UserMode.customer,
           round: 2,
           createdAt: now.subtract(const Duration(minutes: 7)),
           distanceMeters: 2400,
+        ),
+      ],
+      // The offer by which Musa has this errand.
+      'req-2': <Offer>[
+        Offer(
+          id: 'offer-2a',
+          requestId: 'req-2',
+          providerId: 'provider-musa',
+          providerName: 'Musa Bello',
+          providerRating: 4.7,
+          providerTrustLevel: TrustLevel.verified,
+          providerVerified: true,
+          amount: const Money(320000, 'NGN'),
+          status: OfferStatus.accepted,
+          round: 1,
+          createdAt: now.subtract(const Duration(minutes: 38)),
         ),
       ],
     };
@@ -1749,8 +1830,11 @@ class MockDatabase {
       rejectionReasonKey: rejectionReasonKey,
     );
 
-    KycStep verified(KycStepKind kind) =>
-        step(kind, KycStepStatus.verified, attemptCount: 1);
+    KycStep verified(KycStepKind kind) => step(
+      kind,
+      KycStepStatus.verified,
+      attemptCount: 1,
+    ).copyWith(idType: kind == KycStepKind.governmentId ? 'nin' : null);
 
     kycProfiles = <String, ProviderKycProfile>{
       'user-ada': ProviderKycProfile(
@@ -1761,7 +1845,6 @@ class MockDatabase {
         vehicleType: VehicleType.motorcycle,
         steps: <KycStep>[
           verified(KycStepKind.governmentId),
-          verified(KycStepKind.providerFacial),
           verified(KycStepKind.idDocumentCapture),
           verified(KycStepKind.policeClearance),
           verified(KycStepKind.address),
@@ -1781,7 +1864,6 @@ class MockDatabase {
         vehicleType: VehicleType.bicycle,
         steps: <KycStep>[
           verified(KycStepKind.governmentId),
-          verified(KycStepKind.providerFacial),
           verified(KycStepKind.idDocumentCapture),
           step(
             KycStepKind.policeClearance,
@@ -1798,6 +1880,19 @@ class MockDatabase {
         overallStatus: KycStepStatus.rejected,
         submittedForReviewAt: now.subtract(const Duration(days: 9)),
       ),
+    };
+
+    MockIdentityDocument nin(String number) => (
+      idType: 'nin',
+      number: number,
+      issuingCountry: 'NG',
+      issuingCountryGiven: false,
+      accountCountry: 'NG',
+      details: null,
+    );
+    identityDocuments = <String, MockIdentityDocument>{
+      'user-ada': nin('11111111111'),
+      'user-emeka': nin('22222222222'),
     };
   }
 }

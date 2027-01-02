@@ -18,7 +18,7 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { countryName, pickCountry, signUpCountry, visitorCountry } from '@/lib/deviceCountry';
 import { addressPromptSeen } from '@/lib/addressLookup';
-import { PUBLIC_SITE_ORIGIN } from '@/lib/referralLink';
+import { PRIVACY_POLICY_URL, TERMS_URL } from '@/lib/appLinks';
 import { authRepository, bootstrapRepository, supabaseGateway } from '@/lib/repositories';
 import { signInReturn } from '@/lib/signInReturn';
 import { useTurnstile } from '@/lib/turnstile';
@@ -37,10 +37,6 @@ const secondaryButton =
   'flex w-full items-center justify-center gap-sm rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted';
 
 const linkButton = 'text-label-large text-brand-primary hover:underline disabled:opacity-50 dark:text-brand-secondary';
-
-// The pages the app's TERMS_URL and PRIVACY_POLICY_URL name (apps/mobile/config/env/prod.json).
-const TERMS_URL = `${PUBLIC_SITE_ORIGIN}/en/legal/terms`;
-const PRIVACY_POLICY_URL = `${PUBLIC_SITE_ORIGIN}/en/legal/privacy`;
 
 type Step = 'signIn' | 'create' | 'confirm' | 'resetRequest' | 'resetVerify';
 

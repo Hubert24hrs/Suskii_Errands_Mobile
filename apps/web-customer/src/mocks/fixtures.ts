@@ -5,6 +5,7 @@
 
 import { referralShareLink } from '../lib/referralLink';
 import { Emitter, simulateCustomerCharge, simulateJobEarnings, simulateMaskPhone } from './behavior';
+import type { MockIdentityDocument } from './identityRules';
 import type {
   AppNotification,
   AppUser,
@@ -153,7 +154,18 @@ export class MockDatabase {
   jobConfirmedAt: Record<string, Date> = {};
 
   // Provider mode (the same signed-in person, switched to provider).
+  /** A test may put any step in any state here, and the mock goes on from there. */
   kycProfiles: Record<string, ProviderKycProfile> = {};
+  /** The ID number each account has on file, by user id. The kind stands on the profile's step as well,
+   * which is all the person is ever shown. */
+  identityDocuments: Record<string, MockIdentityDocument> = {};
+  /** The file of each account's ID photo, by user id. No entry is a photo of a seeded profile, which
+   * counts as having its file. Null is a photo step without a file, as the server has a few. */
+  idPhotoFiles: Record<string, string | null> = {};
+  /** How many ID forms each account sent on a UTC day that were taken, by `<user id> <day>`. */
+  idFormsTaken: Record<string, number> = {};
+  /** Every file that was uploaded, by its path. */
+  readonly uploads = new Set<string>();
   proofs: Record<string, Proof[]> = {};
   earningsGoals: Record<string, EarningsGoal> = {};
   organizations: Record<string, Omit<Organization, 'myRole'>> = {};
@@ -228,9 +240,25 @@ export class MockDatabase {
         preferredLanguage: 'en',
         activeMode: 'customer',
         customerVerification: 'unverified',
-        providerVerification: 'unverified',
+        providerVerification: 'rejected',
+        providerStatus: 'rejected',
         trustLevel: 'new',
         createdAt: daysFrom(now, -1),
+      },
+      // Wants to run errands, typed the number of the ID and left: the photo is missing.
+      'user-ife': {
+        id: 'user-ife',
+        displayName: 'Ife Ajao',
+        phoneE164: '+2348055512345',
+        countryCode: 'NG',
+        preferredLanguage: 'en',
+        activeMode: 'customer',
+        signupRole: 'provider',
+        customerVerification: 'unverified',
+        providerVerification: 'unverified',
+        providerStatus: 'pending_verification',
+        trustLevel: 'new',
+        createdAt: daysFrom(now, -4),
       },
       // Works for SwiftErrands Ltd, and on his own.
       'provider-musa': {
@@ -396,7 +424,7 @@ export class MockDatabase {
         // Never mobile money in Nigeria (owner, 2026-12-08).
         paymentMethods: ['card', 'bank_transfer', 'ussd'],
         // The ID kinds as supabase/seed/01_reference.sql names them.
-        acceptedIdTypes: ['nin', 'bvn', 'voters_card', 'drivers_licence', 'passport'],
+        acceptedIdTypes: ['nin', 'passport', 'drivers_licence'],
         serviceAreas: [
           { code: 'abia', name: 'Abia' },
           { code: 'adamawa', name: 'Adamawa' },
@@ -501,7 +529,7 @@ export class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         paymentMethods: ['card', 'mobile_money'],
-        acceptedIdTypes: ['national_id', 'passport'],
+        acceptedIdTypes: ['national_id', 'passport', 'drivers_licence', 'resident_id', 'refugee_id'],
         serviceAreas: [
           { code: 'gasabo', name: 'Gasabo (Kigali)' },
           { code: 'kicukiro', name: 'Kicukiro (Kigali)' },
@@ -778,6 +806,7 @@ export class MockDatabase {
           providerName: 'Musa Bello',
           providerRating: 4.7,
           providerTrustLevel: 'verified',
+          providerVerified: true,
           amount: { amountMinor: 650000, currency: 'NGN' },
           status: 'pending',
           round: 1,
@@ -793,6 +822,7 @@ export class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: 'elite',
+          providerVerified: true,
           amount: { amountMinor: 580000, currency: 'NGN' },
           // Round 3: Swift asked 6,200, the customer countered 5,500 (both
           // rows at the end, now `countered` history), and this is Swift's
@@ -826,6 +856,7 @@ export class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: 'elite',
+          providerVerified: true,
           amount: { amountMinor: 620000, currency: 'NGN' },
           status: 'countered',
           round: 1,
@@ -839,12 +870,29 @@ export class MockDatabase {
           providerName: 'SwiftErrands Ltd',
           providerRating: 4.5,
           providerTrustLevel: 'elite',
+          providerVerified: true,
           amount: { amountMinor: 550000, currency: 'NGN' },
           status: 'countered',
           authorSide: 'customer',
           round: 2,
           createdAt: minutesFrom(now, -7),
           distanceMeters: 2400,
+        },
+      ],
+      // The offer by which Musa has this errand.
+      'req-2': [
+        {
+          id: 'offer-2a',
+          requestId: 'req-2',
+          providerId: 'provider-musa',
+          providerName: 'Musa Bello',
+          providerRating: 4.7,
+          providerTrustLevel: 'verified',
+          providerVerified: true,
+          amount: { amountMinor: 320000, currency: 'NGN' },
+          status: 'accepted',
+          round: 1,
+          createdAt: minutesFrom(now, -38),
         },
       ],
     };
@@ -1481,8 +1529,7 @@ export class MockDatabase {
       overallStatus: 'verified',
       submittedForReviewAt: daysFrom(now, -40),
       steps: [
-        step('government_id', 'verified'),
-        step('provider_facial', 'verified'),
+        { ...step('government_id', 'verified'), idType: 'nin' },
         step('id_document_capture', 'verified'),
         step('police_clearance', 'verified'),
         step('address', 'verified'),
@@ -1502,7 +1549,6 @@ export class MockDatabase {
       steps: (
         [
           'government_id',
-          'provider_facial',
           'id_document_capture',
           'police_clearance',
           'address',
@@ -1522,9 +1568,32 @@ export class MockDatabase {
       serviceAreaIds: ['kigali'],
       overallStatus: 'rejected',
       steps: [
-        step('government_id', 'in_progress'),
+        { ...step('government_id', 'in_progress'), idType: 'national_id' },
         { ...step('id_document_capture', 'rejected'), rejectionReasonKey: 'kycRejectDocUnreadable' },
       ],
+    };
+    this.kycProfiles['user-ife'] = {
+      userId: 'user-ife',
+      kind: 'individual',
+      serviceCategoryIds: ['errands_delivery'],
+      serviceAreaIds: ['lagos'],
+      overallStatus: 'in_progress',
+      steps: [
+        { ...step('government_id', 'in_progress'), idType: 'nin' },
+        step('id_document_capture', 'not_started'),
+      ],
+    };
+    const idOf = (idType: string, number: string, country: string): MockIdentityDocument => ({
+      idType,
+      number,
+      issuingCountry: country,
+      issuingCountryGiven: false,
+      accountCountry: country,
+    });
+    this.identityDocuments = {
+      'user-ada': idOf('nin', '11111111111', 'NG'),
+      'user-keza': idOf('national_id', '1199780012345678', 'RW'),
+      'user-ife': idOf('nin', '33333333333', 'NG'),
     };
 
     this.earningsGoals['user-ada'] = { target: ngn(15000000), period: 'weekly', progress: ngn(9200000) };

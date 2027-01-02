@@ -10,8 +10,10 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
 import '../../app/feature_switches.dart';
+import '../../app/id_labels.dart';
 import '../../app/idempotency_keys.dart';
 import '../../app/labels.dart';
+import '../../app/provider_kyc.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 
@@ -101,6 +103,25 @@ class ProfilePage extends ConsumerWidget {
         );
       }
     }
+  }
+
+  /// The word the page of the documents uses too. While nothing is with staff,
+  /// the server's status does not tell a photo that is missing from an ID
+  /// that was never sent.
+  static String _statusWords(
+    AppLocalizations l10n,
+    WidgetRef ref,
+    ProviderStatus status,
+  ) {
+    final id = status == ProviderStatus.pendingVerification
+        ? ref
+              .watch(providerKycGlanceProvider)
+              .value
+              ?.idState(ref.watch(bootstrapProvider).value?.countryPack)
+        : null;
+    return id == null
+        ? providerStatusLabel(l10n, status)
+        : idStageLabel(l10n, id.stage);
   }
 
   @override
@@ -233,10 +254,8 @@ class ProfilePage extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.verified_user_outlined),
               title: Text(l10n.providerStatusLabel),
-              trailing: Text(
-                providerStatusLabel(l10n, providerStatus),
-                style: theme.textTheme.labelLarge,
-              ),
+              subtitle: Text(_statusWords(l10n, ref, providerStatus)),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push(
                 providerStatus == ProviderStatus.notRegistered
                     ? AppRoutes.providerOnboarding
