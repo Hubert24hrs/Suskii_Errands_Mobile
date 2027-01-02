@@ -10,7 +10,8 @@ import 'harness.dart';
 
 /// The mock's errands over a connection that fails when told to. Errands with
 /// fireworks are refused when they are posted, as the community rules are
-/// (the server checks the words then, never when a draft is saved).
+/// (the server checks the words then, never when a draft is saved), and so are
+/// those with a pickup north of Nigeria and Rwanda.
 class ErrandLine extends MockRequestRepository {
   ErrandLine(super.db, super.behavior) : _before = db.requests.keys.toSet();
 
@@ -100,6 +101,9 @@ class ErrandLine extends MockRequestRepository {
   }) => _call('publish', idempotencyKey, () {
     if (db.requests[jobId]!.description.contains('fireworks')) {
       throw const AppError(ErrorCodes.contentNotAllowed);
+    }
+    if ((db.requests[jobId]!.pickup.point?.latitude ?? 0) > 15) {
+      throw const AppError(ErrorCodes.placeOutsideCountry, details: 'pickup');
     }
     return super.publishRequest(jobId, idempotencyKey: idempotencyKey);
   });
