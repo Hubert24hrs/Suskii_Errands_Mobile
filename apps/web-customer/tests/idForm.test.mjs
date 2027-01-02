@@ -8,7 +8,7 @@ import './support/site.mjs';
 
 const { AppError } = await import('../src/mocks/errors.ts');
 const { default: en } = await import('../src/lib/i18n/en.ts');
-const { ANOTHER_ID, IDENTITY_FIELDS, emptyAnswers, identityFieldOf, identityInput, idQuestions, missingAnswers, refusedForm } =
+const { ANOTHER_ID, IDENTITY_FIELDS, emptyAnswers, identityFieldOf, identityInput, idQuestions, kycFile, missingAnswers, refusedForm } =
   await import('../src/lib/idForm.ts');
 const { idStateOf } = await import('../src/lib/idState.ts');
 
@@ -227,7 +227,10 @@ test('everything else is said above the button', () => {
   // The store takes thirty pictures a day from one person, and says no more than "no".
   assert.equal(failure(refusal('ERR_PERMISSION_DENIED'), { uploaded: false }), t.idTooOften);
   assert.equal(failure(refusal('ERR_PERMISSION_DENIED')), en.errors.ERR_PERMISSION_DENIED);
-  assert.equal(failure(refusal('ERR_IDENTITY_ALREADY_REGISTERED')), 'This ID is already linked to another account.');
+  assert.equal(
+    failure(refusal('ERR_IDENTITY_ALREADY_REGISTERED')),
+    'This ID is already linked to another account. If it is yours, contact support.',
+  );
   assert.equal(failure(refusal('ERR_NETWORK')), 'No connection. Check your network and try again.');
   assert.equal(failure(new Error('anything')), 'Something went wrong. Please try again.');
   // Asked for a kind this page shows no country for.

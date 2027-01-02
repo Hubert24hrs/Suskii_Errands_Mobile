@@ -22,6 +22,7 @@ import {
   idTypeNeedsPhoto,
   offeredIdTypes,
 } from './idTypes';
+import { bucketAccepts, redrawnDocument } from './imageUpload';
 
 /**
  * The answers of the form, in its order and by the server's names for them. `submit_identity` refuses
@@ -120,6 +121,20 @@ export function idQuestions(
       number && kind !== undefined && ID_TYPES_WITH_ISSUING_COUNTRY.includes(kind)
         ? answers.country || start?.user?.countryCode || pack?.countryCode
         : undefined,
+  };
+}
+
+/**
+ * A file somebody chose, as it goes up, or what is wrong with it. A photo is redrawn first, so that the
+ * place it was taken at and the rest of a camera's notes stay here. One that cannot be redrawn does not
+ * go at all.
+ */
+export async function kycFile(dict: Dictionary, chosen: File): Promise<{ file: File } | { problem: string }> {
+  const file = await redrawnDocument(chosen);
+  if (file !== null && bucketAccepts('kyc-docs', file)) return { file };
+  return {
+    // The right kind of file, only damaged: "Use a JPEG" would send them round in a circle.
+    problem: bucketAccepts('kyc-docs', chosen) ? dict.disputes.photoNotPrepared : dict.provider.kyc.fileType,
   };
 }
 

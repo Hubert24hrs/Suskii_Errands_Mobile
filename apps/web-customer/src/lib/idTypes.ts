@@ -69,12 +69,13 @@ export function idTypeLabel(labels: Readonly<Record<string, string>>, kind: stri
 }
 
 /** The kinds a form offers: the pack's own in the pack's order, or `FALLBACK_ID_TYPES` when it names
- * none. A kind that has no words anywhere, neither the site's nor the server's, is left out, so the
- * list can be empty. */
+ * none. Without a pack nobody knows which country it is, and there are none. A kind that has no words
+ * anywhere, neither the site's nor the server's, is left out, so the list can be empty. */
 export function offeredIdTypes(pack: Pack): string[] {
-  const named = pack?.acceptedIdTypes ?? [];
+  if (!pack) return [];
+  const named = pack.acceptedIdTypes ?? [];
   const described = (kind: string) => {
-    const said = pack?.idTypeDetails?.[kind];
+    const said = pack.idTypeDetails?.[kind];
     return said?.label !== undefined && said.numberLabel !== undefined;
   };
   return [...new Set(named.length > 0 ? named : FALLBACK_ID_TYPES)].filter(

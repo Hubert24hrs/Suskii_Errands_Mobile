@@ -49,6 +49,8 @@ class Server {
   late = [];
   reviews = [];
   answers = new Map();
+  /** How the number stands. Each one that is written waits for staff. */
+  number = { status: 'in_review', attemptCount: 0 };
 
   async call(operation, input, key) {
     assert.ok(this.calls.length < 60, 'it goes round in circles');
@@ -91,7 +93,10 @@ class Server {
     const { kind, uploadRef, ...identity } = input;
     this.taken.push({ key, input });
     if (kind) this.onFile = { ...this.onFile, photoPath: uploadRef };
-    else this.onFile = { ...identity, photoPath: identity.photoPath ?? this.onFile.photoPath };
+    else {
+      this.onFile = { ...identity, photoPath: identity.photoPath ?? this.onFile.photoPath };
+      this.number = { status: 'in_review', attemptCount: this.number.attemptCount + 1 };
+    }
   }
 
   /** They were on their way all the time. Nobody hears the answers. */
@@ -107,10 +112,10 @@ class Server {
 
   profile(more = {}) {
     const submittedAt = new Date(NOON + this.taken.length * 60_000);
-    const step = (kind, idType) => ({ kind, status: 'in_review', required: true, attemptCount: 1, submittedAt, idType });
+    const step = (kind, more) => ({ kind, status: 'in_review', required: true, attemptCount: 1, submittedAt, ...more });
     return {
       userId: 'user-1',
-      steps: [step('government_id', 'nin'), step('id_document_capture')],
+      steps: [step('government_id', { idType: 'nin', ...this.number }), step('id_document_capture')],
       overallStatus: 'in_progress',
       submittedForReviewAt: this.reviews.length > 0 ? submittedAt : undefined,
       ...more,
@@ -154,8 +159,8 @@ const FORMS = [
 function open(server = new Server()) {
   const session = new Session();
   const sent = new SentIdentity(server);
-  const tap = (input, { picture } = {}) =>
-    sent.send({ picture, form: () => input, person: session.userId, watchSession: session.watch });
+  const tap = (input, { picture, openedOn = server.profile() } = {}) =>
+    sent.send({ openedOn, picture, form: () => input, person: session.userId, watchSession: session.watch });
   return { server, session, sent, tap };
 }
 
@@ -295,6 +300,66 @@ test('after a form that was taken the next one is another one', async () => {
   assert.equal(server.calls.length, 3);
 });
 
+test('three forms: the second is still on its way when the third is taken, and is turned away', async () => {
+  const { server, tap } = open();
+  // The first is on file, which the second finds out, and then the line breaks again.
+  server.next = ['unheard', 'lost', undefined, 'late', 'lost'];
+  assert.equal((await tap(FIRST)).how, 'failed');
+  const second = await tap(RIGHT);
+  assert.deepEqual([second.how, second.earlier], ['failed', true]);
+  // In a form that was opened again, with the first one on the page.
+  const third = nin('12345678903');
+  assert.equal((await tap(third)).how, 'sent');
+  server.arrive();
+  assertOnFile(server, third);
+  assert.deepEqual(server.taken.map(({ input }) => input), [FIRST, third]);
+});
+
+// Under the key from before, the server would repeat its old answer and write nothing. Nobody would
+// look at the number, and the page would say "rejected" to somebody who has just sent it.
+test('a number that got there in silence and was refused since, sent again as it is, is written again', async () => {
+  const { server, tap } = open();
+  const alone = { idType: 'nin', idNumber: '12345678901' };
+  const before = server.profile();
+  server.next = ['unheard', 'unheard'];
+  assert.equal((await tap(alone)).how, 'failed');
+  server.number.status = 'rejected';
+
+  // The form was open all the time: the person has not read yet that it was refused, and does now.
+  const unread = open(server);
+  const told = await unread.tap(alone, { openedOn: before });
+  assert.deepEqual([told.how, told.profile.steps[0].status], ['sent', 'rejected']);
+  assert.equal(server.taken.length, 1);
+
+  newTab();
+  server.next = ['unheard', 'unheard'];
+  await unread.tap(alone);
+  server.number.status = 'rejected';
+  // Opened again since, so they have read it and send the same number once more.
+  const outcome = await unread.tap(alone);
+  assert.deepEqual([outcome.how, outcome.profile.steps[0].status], ['sent', 'in_review']);
+  assert.equal(server.taken.length, 3);
+  assertOneForEachKey(server);
+});
+
+test('an old answer is left alone after signing out, and a photo sent alone is never one', async () => {
+  const { server, session, tap } = open();
+  const alone = { idType: 'nin', idNumber: '12345678901' };
+  server.next = ['unheard', 'unheard'];
+  await tap(alone);
+  server.number.status = 'rejected';
+  const sending = tap(alone);
+  session.becomes(null);
+  assert.deepEqual(await sending, { how: 'over' });
+  assert.equal(server.calls.length, 3);
+
+  // Its number was refused, and nobody has sent another one.
+  const other = open();
+  other.server.number = { status: 'rejected', attemptCount: 1 };
+  const outcome = await other.tap(PHOTO);
+  assert.deepEqual([outcome.how, outcome.earlier, other.server.calls.length], ['sent', false, 1]);
+});
+
 test('a server that calls every key used ends the tap', async () => {
   const { server, tap } = open();
   server.next = ['ERR_IDEMPOTENCY_KEY_REUSED', 'ERR_IDEMPOTENCY_KEY_REUSED'];
@@ -418,8 +483,14 @@ class Store {
   picture = () => new IdPicture(new File(['x'], 'id.jpg', { type: 'image/jpeg' }), this.upload);
 }
 
-const withPicture = ({ sent, session }, picture, number = '12345678901') =>
-  sent.send({ picture, form: (path) => nin(number, path), person: session.userId, watchSession: session.watch });
+const withPicture = ({ server, sent, session }, picture, number = '12345678901') =>
+  sent.send({
+    openedOn: server.profile(),
+    picture,
+    form: (path) => nin(number, path),
+    person: session.userId,
+    watchSession: session.watch,
+  });
 
 test('a picture goes up once, however often its form is sent', async () => {
   const page = open();
@@ -511,7 +582,11 @@ test('once the person has signed out nothing more is sent, whoever signs in next
 test('who is signed in may be told a moment later', async () => {
   const { server, sent } = open();
   let tell;
-  const sending = sent.send({ form: () => FIRST, watchSession: (onChange) => ((tell = onChange), () => {}) });
+  const sending = sent.send({
+    openedOn: server.profile(),
+    form: () => FIRST,
+    watchSession: (onChange) => ((tell = onChange), () => {}),
+  });
   tell('user-1');
   tell('user-1');
   assert.equal((await sending).how, 'sent');

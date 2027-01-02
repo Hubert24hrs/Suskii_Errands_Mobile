@@ -17,11 +17,10 @@ import {
   providerKycRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { elevenDigits } from '@/lib/idForm';
+import { elevenDigits, kycFile } from '@/lib/idForm';
 import { ID_STEPS, idState, lastSentAt, nextToSend, type IdState } from '@/lib/idState';
 import { cleanIdNumber, idKindWords, idNumberFits, offeredIdTypes } from '@/lib/idTypes';
 import { idActionLabel, idStageBody, idStageLabel, idStageTone } from '@/lib/idWords';
-import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import { SentIdentity, type IdOnItsWay, type IdOutcome } from '@/lib/sentIdentity';
 import { within } from '@/lib/within';
 import type {
@@ -55,7 +54,11 @@ import {
 
 type Feedback = { text: string; tone: 'success' | 'error' } | undefined;
 
-/** A file kyc-docs would refuse, caught before it is sent. */
+/** Their forms show a list of the person's country, its kinds of ID or its states, which comes with the
+ * start-up data. */
+const LISTS_OF_THE_COUNTRY: readonly KycStepKind[] = ['government_id', 'address'];
+
+/** A file that does not go up, with what is wrong with it. */
 class FileNotAccepted extends Error {}
 
 /** A number that cannot be a NIN or a BVN. */
@@ -117,8 +120,8 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
     queryFn: () => within(30_000, providerKycRepository.getKycProfile()),
     refetchInterval: 15_000,
   });
-  /** The form that is open. An ID is taken as it stood then. */
-  const [open, setOpen] = useState<{ kind: KycStepKind; id?: IdState }>();
+  /** The form that is open, and what it was opened on: an ID is taken as it stood then. */
+  const [open, setOpen] = useState<{ kind: KycStepKind; on: ProviderKycProfile }>();
   const [notice, setNotice] = useState<Feedback>();
   /** Staff decided while somebody filled in the form. */
   const [checked, setChecked] = useState(false);
@@ -171,7 +174,7 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
     setNotice(undefined);
     setChecked(false);
     sent.forgetLost();
-    setOpen({ kind, id: ID_STEPS.includes(kind) ? id : undefined });
+    setOpen(data && { kind, on: data });
   }
 
   /** On to the next one still missing: people typed the ID number, saw it listed and left, and nobody can
@@ -184,11 +187,11 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
         : // Refused at once, which its place on the page says.
           following === undefined || following === kind
           ? undefined
-          : { kind: following, id: ID_STEPS.includes(following) ? idState(answer, pack) : undefined },
+          : { kind: following, on: answer },
     );
   }
 
-  async function sendId(what: Pick<Parameters<SentIdentity['send']>[0], 'picture' | 'form'>): Promise<IdOutcome> {
+  async function sendId(what: Pick<Parameters<SentIdentity['send']>[0], 'openedOn' | 'picture' | 'form'>): Promise<IdOutcome> {
     const outcome = await sent.send({
       ...what,
       person: session.status === 'signed_in' ? session.userId : session.status === 'signed_out' ? null : undefined,
@@ -208,6 +211,14 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
     }
     return outcome;
   }
+
+  // What stands in place of such a form while the start-up data is not there.
+  const noStart =
+    bootstrap.data !== undefined ? null : bootstrap.isError ? (
+      <StateBlock variant="error" errorMessage={errorText(dict, bootstrap.error)} retryLabel={dict.common.retry} onRetry={() => void bootstrap.refetch()} />
+    ) : (
+      <StateBlock variant="loading" />
+    );
 
   // The heading says the same as the ID while it is the ID that everything waits for.
   const stage = !verified && (next === undefined || next === 'government_id') ? id?.stage : undefined;
@@ -245,22 +256,23 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
               if (id !== undefined && ID_STEPS.includes(step.kind)) {
                 // Where the first half of the ID stands, all of it does.
                 if (place !== data.steps.findIndex((s) => ID_STEPS.includes(s.kind))) return null;
-                const form = open?.kind === 'government_id' ? open.id : undefined;
+                const openedOn = open?.kind === 'government_id' ? open.on : undefined;
+                const asked = openedOn && idState(openedOn, pack);
                 return (
                   <IdCard key="id" id={id} dict={dict} trip={trip} lost={lost} checked={checked} onClose={() => setOpen(undefined)}>
-                    {form === undefined ? null : bootstrap.isPending ? (
-                      <StateBlock variant="loading" />
-                    ) : (
-                      <IdForm
-                        id={form}
-                        locale={locale}
-                        dict={dict}
-                        start={bootstrap.data}
-                        trip={trip}
-                        send={sendId}
-                        onLost={() => sent.sayLost()}
-                      />
-                    )}
+                    {openedOn === undefined || asked === undefined
+                      ? null
+                      : (noStart ?? (
+                          <IdForm
+                            id={asked}
+                            locale={locale}
+                            dict={dict}
+                            start={bootstrap.data}
+                            trip={trip}
+                            send={(what) => sendId({ ...what, openedOn })}
+                            onLost={() => sent.sayLost()}
+                          />
+                        ))}
                   </IdCard>
                 );
               }
@@ -289,17 +301,19 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
                   ) : step.status === 'in_review' ? (
                     <p className={mutedText}>{t.waiting}</p>
                   ) : null}
-                  {open?.kind === step.kind ? (
-                    <StepForm
-                      step={step}
-                      dict={dict}
-                      onDone={(answer) => {
-                        setNotice({ text: t.saved, tone: 'success' });
-                        void show(answer).then(() => goOnFrom(step.kind, answer));
-                        void handOver(answer);
-                      }}
-                    />
-                  ) : null}
+                  {open?.kind === step.kind
+                    ? ((LISTS_OF_THE_COUNTRY.includes(step.kind) ? noStart : null) ?? (
+                        <StepForm
+                          step={step}
+                          dict={dict}
+                          onDone={(answer) => {
+                            setNotice({ text: t.saved, tone: 'success' });
+                            void show(answer).then(() => goOnFrom(step.kind, answer));
+                            void handOver(answer);
+                          }}
+                        />
+                      ))
+                    : null}
                 </li>
               );
             })}
@@ -470,17 +484,15 @@ function StepForm({
   const idTypes = offeredIdTypes(pack);
   const idType = idTypes.includes(v('idType')) ? v('idType') : (idTypes[0] ?? '');
   const idWords = idKindWords(dict, idType, pack);
-  // A photo of a document is re-encoded first, so the camera's location and the rest of its
-  // metadata never reach storage; a PDF goes as it is.
   // Sent once: after an answer that got lost the next press repeats the same request, and with a
   // second copy of the file the server would refuse that.
   const uploaded = useRef(new Map<File, string>());
   const upload = async (original: File) => {
     const before = uploaded.current.get(original);
     if (before) return before;
-    const file = await prepareDocumentForUpload(original);
-    if (!bucketAccepts('kyc-docs', file)) throw new FileNotAccepted();
-    const path = await mediaUploadRepository.upload({ bucket: 'kyc-docs', file });
+    const ready = await kycFile(dict, original);
+    if ('problem' in ready) throw new FileNotAccepted(ready.problem);
+    const path = await mediaUploadRepository.upload({ bucket: 'kyc-docs', file: ready.file });
     uploaded.current.set(original, path);
     return path;
   };
@@ -559,7 +571,7 @@ function StepForm({
     } catch (error) {
       const text =
         error instanceof FileNotAccepted
-          ? t.fileType
+          ? error.message
           : error instanceof NumberNotAccepted
             ? elevenDigits(dict, idType)
             : errorText(dict, error);

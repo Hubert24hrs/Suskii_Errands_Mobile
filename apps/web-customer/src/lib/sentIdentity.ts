@@ -65,7 +65,7 @@ export class IdPicture {
   }
 }
 
-/** What became of one tap on "Send". `earlier` says that a form of an earlier tap is on file. */
+/** What became of one tap on "Send". `earlier` says that a form of an earlier tap had got there. */
 export type IdOutcome =
   | { how: 'sent'; profile: ProviderKycProfile; earlier: boolean }
   /** Staff have approved the number meanwhile, so the form asks for the wrong thing now. */
@@ -87,6 +87,16 @@ const QUIET: IdOnItsWay = { trip: null, lost: false };
 /** The server did not say what became of it. */
 const noAnswer = (error: unknown): boolean =>
   !isAppError(error) || error.code === ErrorCodes.network || error.code === ErrorCodes.unknown;
+
+/** Whether the number that was just sent stands there refused, and not one attempt further than when
+ * the form was opened. It was sent before, arrived in silence and was refused since. The server then
+ * repeats what it said to the same form under the same key, and writes nothing. */
+function wasOldAnswer(input: IdToSend, openedOn: ProviderKycProfile, answer: ProviderKycProfile): boolean {
+  if ('kind' in input) return false;
+  const number = ({ steps }: ProviderKycProfile) => steps.find((step) => step.kind === 'government_id');
+  const now = number(answer);
+  return now?.status === 'rejected' && now.attemptCount === number(openedOn)?.attemptCount;
+}
 
 /** Where the tab keeps the key, so that a page loaded again after "No connection" still knows it. It
  * goes when the person signs out (`forgetPersonInTab`). */
@@ -143,10 +153,12 @@ export class SentIdentity {
   }
 
   /**
-   * Sends the picture, and then the form with its place. `person` is who is signed in, and
-   * `watchSession` tells when that changes. Pressed again while it is on its way, it is the same tap.
+   * Sends the picture, and then the form with its place. `openedOn` is what the form was opened on,
+   * `person` is who is signed in, and `watchSession` tells when that changes. Pressed again while it is
+   * on its way, it is the same tap.
    */
   send(what: {
+    openedOn: ProviderKycProfile;
     picture?: IdPicture;
     form: (path?: string) => IdToSend;
     person?: string | null;
@@ -159,6 +171,7 @@ export class SentIdentity {
   }
 
   private async run({
+    openedOn,
     picture,
     form,
     person,
@@ -183,7 +196,7 @@ export class SentIdentity {
       }
       if (gone) return { how: 'over' };
       this.show({ trip: 'sending', lost: false });
-      const profile = await this.deliver(form(path), tap);
+      const profile = await this.deliver(form(path), openedOn, tap);
       return gone ? { how: 'over' } : { how: 'sent', profile, earlier: tap.earlier };
     } catch (error) {
       if (gone) return { how: 'over' };
@@ -200,20 +213,22 @@ export class SentIdentity {
   /** Sends it under the key of the forms before it that got no answer. */
   private async deliver(
     input: IdToSend,
+    openedOn: ProviderKycProfile,
     tap: { gone: () => boolean; earlier: boolean },
   ): Promise<ProviderKycProfile> {
     for (;;) {
       try {
         const profile = await this.ask(input, tap.gone);
         this.takeNewKey();
-        return profile;
+        if (tap.earlier || tap.gone() || !wasOldAnswer(input, openedOn, profile)) return profile;
       } catch (error) {
         if (!isAppError(error, ErrorCodes.idempotencyKeyReused)) throw error;
-        // One of them is on file. Nothing was sent under the new key yet, so this comes once.
         this.takeNewKey();
         if (tap.earlier || tap.gone()) throw error;
-        tap.earlier = true;
       }
+      // The key belonged to a form before this one. Nothing was sent under the new one yet, so this comes
+      // once.
+      tap.earlier = true;
     }
   }
 

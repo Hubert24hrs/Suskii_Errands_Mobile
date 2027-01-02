@@ -30,8 +30,16 @@ out, nothing led back to a new one.
      (`submit_kyc_for_review`). A country that asks for one half alone keeps the step it has, and so
      does every other step.
    - A form that is sent again after a lost answer is taken once, because it goes out under the same
-     key. The website also keeps that key for a corrected form, until the server has written one of
-     them: then an earlier form that arrives late is turned away. The app is to follow.
+     key. So does a corrected one, on the website and in the app, until the server has written
+     something under that key: of all the forms without an answer it takes one at most, and one that
+     arrives late is turned away. When the server says that the key is used, an earlier form is on
+     file, and the corrected one follows under a new key and takes its place.
+   - Under the old key the server repeats its old answer. A number that got there in silence, was
+     refused since and is sent again as it is would get just that, and nobody would look at it. The
+     number then stands there refused and not one attempt further than when the form was opened, so
+     the form goes out once more under a new key.
+   - The website keeps the key while its tab is open, and the app until it is closed. Signing out
+     drops it in both.
 2. **The kinds are the country's own.** Nigeria takes the NIN, the international passport and the
    driver's licence. Rwanda takes the national ID, the passport, the driver's licence, the card for
    foreign residents and the card for refugees. The lists stand in the country pack, in the order in

@@ -16,6 +16,7 @@ import {
   IDENTITY_FIELDS,
   identityInput,
   idQuestions,
+  kycFile,
   missingAnswers,
   refusedForm,
   type IdAnswers,
@@ -26,7 +27,6 @@ import {
 import type { IdState } from '@/lib/idState';
 import { idKindWords, offeredIdTypes } from '@/lib/idTypes';
 import { idFormIntro } from '@/lib/idWords';
-import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import { countryByCode, countryMatches, ISSUING_COUNTRIES } from '@/lib/issuingCountries';
 import { mediaUploadRepository } from '@/lib/repositories';
 import { IdPicture, type IdOnItsWay, type IdOutcome, type IdToSend } from '@/lib/sentIdentity';
@@ -127,17 +127,16 @@ export function IdForm({
   async function take(file: File) {
     latestFile.current = file;
     setReading(true);
-    // Redrawn first, so that the place it was taken at and the rest of a camera's notes stay here, and
-    // so that what is shown is what is sent. A PDF goes as it is.
-    const prepared = await prepareDocumentForUpload(file);
+    // Made ready first, so that what is shown is what is sent.
+    const ready = await kycFile(dict, file);
     // Another file was chosen meanwhile, or another kind of ID.
     if (latestFile.current !== file) return;
     setReading(false);
-    if (!bucketAccepts('kyc-docs', prepared)) {
-      setProblems((before) => ({ ...before, photo_path: dict.provider.kyc.fileType }));
+    if ('problem' in ready) {
+      setProblems((before) => ({ ...before, photo_path: ready.problem }));
       return;
     }
-    setPicture(new IdPicture(prepared, (f) => mediaUploadRepository.upload({ bucket: 'kyc-docs', file: f })));
+    setPicture(new IdPicture(ready.file, (f) => mediaUploadRepository.upload({ bucket: 'kyc-docs', file: f })));
     setProblems(({ photo_path: _, ...others }) => others);
     setFailure(undefined);
   }

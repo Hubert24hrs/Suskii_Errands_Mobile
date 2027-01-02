@@ -48,9 +48,10 @@ test('the pack decides which kinds there are and their order', () => {
   assert.deepEqual(offeredIdTypes(nigeria), NG);
   assert.deepEqual(offeredIdTypes(rwanda), RW);
   assert.deepEqual(offeredIdTypes(packOf('RW', { accepted_id_types: [...RW].reverse() })), [...RW].reverse());
-  // An older server does not say, and while the pack is on its way nobody knows.
+  // An older server does not say.
   assert.deepEqual(offeredIdTypes(packOf('NG', {})), NG);
-  assert.deepEqual(offeredIdTypes(undefined), NG);
+  // Without the start-up data nobody knows whose country it is, and nobody in Rwanda has a NIN.
+  assert.deepEqual(offeredIdTypes(undefined), []);
   assert.deepEqual(offeredIdTypes(packOf('NG', { accepted_id_types: ['passport', 'nin', 'passport'] })), ['passport', 'nin']);
 });
 

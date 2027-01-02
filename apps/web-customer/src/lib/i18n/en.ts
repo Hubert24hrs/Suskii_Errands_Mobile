@@ -163,7 +163,7 @@ const en = {
     ERR_BLOCKED: "You can't interact with this person.",
     ERR_UPLOAD_NOT_FOUND: 'The file did not finish uploading. Try again.',
     ERR_CITY_NOT_FOUND: 'Choose a state from the list.',
-    ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account.',
+    ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account. If it is yours, contact support.',
     ERR_ORGANIZATION_ALREADY_REGISTERED: 'A business with this registration number already exists.',
     ERR_ORG_ROLE_REQUIRED: 'Only the business owner or a dispatcher can do this.',
     ERR_ORGANIZATION_NOT_VERIFIED:
