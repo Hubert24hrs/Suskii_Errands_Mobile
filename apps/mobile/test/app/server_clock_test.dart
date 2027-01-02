@@ -26,15 +26,18 @@ class _Server extends MockBootstrapRepository {
 
   int asked = 0;
 
-  /// Its next answers are written at once and come this much later.
+  /// Its next answers are written at once and come this much later. So does
+  /// the news that there is no connection.
   Duration way = Duration.zero;
 
   @override
-  Future<AppBootstrap> getBootstrap({String? countryCode}) async {
+  Future<AppBootstrap> getBootstrap({String? countryCode}) {
     asked++;
-    final answer = await super.getBootstrap(countryCode: countryCode);
-    if (way > Duration.zero) await Future<void>.delayed(way);
-    return answer;
+    return super
+        .getBootstrap(countryCode: countryCode)
+        .whenComplete(
+          () => way > Duration.zero ? Future<void>.delayed(way) : null,
+        );
   }
 }
 
@@ -205,19 +208,15 @@ void main() {
       expect(server.asked, started + 2);
       await sleep(tester, const Duration(minutes: 2));
       expect(server.asked, started + 3);
-      // What was to be asked again in a minute waits for the next return.
-      const <AppLifecycleState>[
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-      ].forEach(tester.binding.handleAppLifecycleStateChanged);
-      await tester.pump(const Duration(minutes: 30));
-      expect(server.asked, started + 3);
-      const <AppLifecycleState>[
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      // What was to be asked again in a minute waits for the next return, and
+      // so it is when the app has left the front before the try failed.
+      await sleep(tester, const Duration(minutes: 30));
+      expect(server.asked, started + 4);
+      server.way = const Duration(seconds: 10);
+      await sleep(tester, const Duration(minutes: 2));
+      expect(server.asked, started + 5);
+      await sleep(tester, const Duration(minutes: 30));
+      expect(server.asked, started + 6);
       await app.dispose(tester);
     });
 

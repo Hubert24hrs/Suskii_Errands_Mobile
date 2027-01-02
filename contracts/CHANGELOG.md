@@ -6,6 +6,12 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: an errand that is replaced stays once somebody has answered to it (2027-01-02, `20261231211000`).
+- **`cancel_request`** with the reason `replaced` answers `ERR_JOB_NOT_CANCELLABLE` for an errand that is neither a draft
+  nor only posted, and changes nothing. With every other reason, and with none, it cancels as before. The app and the
+  website give this reason for the errand that a corrected one takes the place of, and for both, the released apps too,
+  that code means that the old errand stays. No argument and no shape changes.
+
 **MINOR**: the parts of version 1.7 together (2027-01-01, `20261231210100`). No argument and no shape changes, except
 for one list more in the copy of somebody's data, which no app reads.
 - **`reopen_kyc_step`** answers `ERR_ILLEGAL_TRANSITION` with the detail `suspended` for an ID number whose provider is

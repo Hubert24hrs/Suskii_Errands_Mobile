@@ -24,6 +24,7 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 
 const GeoPoint _home = GeoPoint(latitude: 6.5095, longitude: 3.3711);
 const GeoPoint _lekki = GeoPoint(latitude: 6.45, longitude: 3.48);
+const GeoPoint _dubai = GeoPoint(latitude: 25.08, longitude: 55.14);
 
 ConciergeDraft _errand({
   String description = 'Two candles',
@@ -487,6 +488,23 @@ void main() {
     await press(tester);
     expect(line.asked, hasLength(3));
     expect(line.asked.map((input) => input.viaAskSuskii), everyElement(isTrue));
+    await app.dispose(tester);
+  });
+
+  testWidgets('with the pin in another country it says so and nothing is '
+      'written, and with the pin moved it is posted', (tester) async {
+    final (app, _, line, map) = await openConversation(tester, _errand());
+    await movePin(tester, map, _dubai);
+    await press(tester);
+    expect(find.text(l10n.errPlaceOutsideCountry), findsOneWidget);
+    expect(line.takeCalls(), <String>['create']);
+    expect(line.written, isEmpty);
+
+    await movePin(tester, map, _lekki);
+    await press(tester);
+    expect(line.open, <Object>[(JobStatus.published, 'Two candles')]);
+    expect(line.written.single.pickup.point, _lekki);
+    await expectPageOf(tester, app, line.written.single);
     await app.dispose(tester);
   });
 

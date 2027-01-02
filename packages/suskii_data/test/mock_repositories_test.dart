@@ -433,6 +433,26 @@ void main() {
         },
       );
 
+      test('one that is only replaced stays once a provider has '
+          'answered', () async {
+        for (final status in <JobStatus>[
+          JobStatus.offersReceived,
+          JobStatus.negotiating,
+          JobStatus.agreed,
+        ]) {
+          final answered = db.requests['req-1']!.copyWith(status: status);
+          Future<JobRequest> cancel(String reason) => repo.cancelRequest(
+            'req-1',
+            reason,
+            idempotencyKey: newIdempotencyKey(),
+          );
+          db.requests['req-1'] = answered;
+          await refused(cancel('replaced'), ErrorCodes.jobNotCancellable);
+          expect(db.requests['req-1'], answered);
+          expect((await cancel('changed_mind')).status, JobStatus.cancelled);
+        }
+      });
+
       test('a time that has passed or is too far ahead is refused', () async {
         CreateRequestInput at(Duration ahead) => CreateRequestInput(
           categoryId: input.categoryId,

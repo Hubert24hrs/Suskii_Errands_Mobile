@@ -19,7 +19,8 @@ typedef SentErrand = ({String id, bool posted});
 ///
 /// The website has the same class (apps/web-customer/src/lib/postedErrand.ts).
 /// A rule that changes here changes there, except for [opened]: there the
-/// errand's own page takes the place of the conversation, which ends this.
+/// errand's own page takes the place of the conversation, which ends this. And
+/// there an errand whose cancel was refused is forgotten, here it is not.
 class PostedErrand {
   PostedErrand(this.requests);
 
@@ -205,9 +206,8 @@ class PostedErrand {
   }
 
   /// Cancels the others, except those a provider answered to and live ones the
-  /// customer has [opened]. It looks first: an offer that comes between the
-  /// look and the cancel is cancelled with its errand. When the server cannot
-  /// be reached this fails, for the customer to try again.
+  /// customer has [opened]. When the server cannot be reached this fails, for
+  /// the customer to try again.
   Future<void> _takeBackAllBut(_WrittenErrand? kept) async {
     final others = _written.where((errand) => errand != kept).toList();
     if (others.isEmpty) return;
@@ -219,13 +219,18 @@ class PostedErrand {
           ?.status;
       if (status == JobStatus.draft ||
           (status == JobStatus.published && !_opened.contains(errand.id))) {
-        // Whatever comes of the cancel, it is not posted from here any more.
+        // Unless the server refuses the cancel, it is not posted from here any
+        // more, whatever comes of it.
+        final says = errand.says;
         errand.says = null;
         try {
           await errand.cancel(requests);
         } on AppError catch (error) {
-          // In that moment it was cancelled or went on on another page.
           if (error.code != ErrorCodes.jobNotCancellable) rethrow;
+          // A provider answered since the look, so it stays. Or it was
+          // cancelled on another page, which the next look finds out.
+          errand.says = says;
+          continue;
         }
       } else if (status != null) {
         // It stays, and is still known here when the customer asks for the

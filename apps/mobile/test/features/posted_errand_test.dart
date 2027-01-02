@@ -9,10 +9,13 @@ import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_mobile/features/customer/posted_errand.dart';
 
-/// As `cancel_request` has them.
-const Set<JobStatus> _cancellable = <JobStatus>{
+/// As `cancel_request` has them: for the reason `replaced`, and for any other.
+const Set<JobStatus> _replaceable = <JobStatus>{
   JobStatus.draft,
   JobStatus.published,
+};
+const Set<JobStatus> _cancellable = <JobStatus>{
+  ..._replaceable,
   JobStatus.offersReceived,
   JobStatus.negotiating,
   JobStatus.agreed,
@@ -243,7 +246,8 @@ class _Server implements RequestRepository {
   }) => _call('cancel', idempotencyKey, () {
     _once(idempotencyKey, <Object?>[jobId, reasonKey], () {
       final errand = _of(jobId);
-      if (!_cancellable.contains(errand.status)) {
+      final takes = reasonKey == 'replaced' ? _replaceable : _cancellable;
+      if (!takes.contains(errand.status)) {
         throw const AppError(ErrorCodes.jobNotCancellable);
       }
       errand
@@ -1067,6 +1071,7 @@ void main() {
       'went another way in that moment', () async {
     for (final meanwhile in <JobStatus?>[
       null,
+      JobStatus.offersReceived,
       JobStatus.cancelled,
       JobStatus.paymentPending,
     ]) {
@@ -1084,6 +1089,58 @@ void main() {
           (meanwhile, null),
         (JobStatus.published, null),
       ]);
+    }
+  });
+
+  // It looked, and then the offer came: the server refuses the cancel.
+  test(
+    'answered in the moment it was to be replaced, it stays: asked for again '
+    'as it was, it opens and is not written twice',
+    () async {
+      for (final when in _when) {
+        final (server, errand) = await _afterFirst(
+          _at(when, _shown),
+          <Object, String>{'publish': 'unheard'},
+        );
+        final first = server.errands.single;
+        server
+          ..afterRead = (() => first.status = JobStatus.offersReceived)
+          ..wrong = <Object, String>{'publish': 'lost'};
+        await expectLater(
+          _post(errand, _at(when, _moved).input),
+          throwsA(_code(ErrorCodes.network)),
+        );
+        expect(server.calls.where((call) => call == 'cancel'), hasLength(1));
+        expect(await _post(errand, _at(when, _shown).input), first.id);
+        expect(server.open, <_Errand>[first], reason: when);
+      }
+    },
+  );
+
+  test('cancelled on another page in the moment it was to be replaced: asked '
+      'for again as it was, it is written again', () async {
+    for (final when in _when) {
+      final (server, errand) = await _afterFirst(
+        _at(when, _shown),
+        <Object, String>{'publish': 'unheard'},
+      );
+      server
+        ..afterRead = (() => server.errands.first.status = JobStatus.cancelled)
+        ..wrong = <Object, String>{'publish': 'lost'};
+      await expectLater(
+        _post(errand, _at(when, _moved).input),
+        throwsA(_code(ErrorCodes.network)),
+      );
+      server.afterRead = null;
+      String? id;
+      for (var taps = 0; id == null && taps < 2; taps++) {
+        try {
+          id = await _post(errand, _at(when, _shown).input);
+        } on AppError catch (error) {
+          expect(error.code, ErrorCodes.invalidState);
+        }
+      }
+      _onlyThat(server, _at(when, _shown), id, reason: when);
     }
   });
 

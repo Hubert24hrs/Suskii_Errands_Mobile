@@ -11,7 +11,8 @@ import 'harness.dart';
 /// The mock's errands over a connection that fails when told to. Errands with
 /// fireworks are refused when they are posted, as the community rules are
 /// (the server checks the words then, never when a draft is saved), and so are
-/// those with a pickup north of Nigeria and Rwanda.
+/// those with a pickup north of Nigeria and Rwanda. Ask Suskii's are refused
+/// for that before they are written.
 class ErrandLine extends MockRequestRepository {
   ErrandLine(super.db, super.behavior) : _before = db.requests.keys.toSet();
 
@@ -54,6 +55,12 @@ class ErrandLine extends MockRequestRepository {
       if (!request.status.isTerminal) (request.status, request.description),
   ];
 
+  void _checkPlace(PlaceRef pickup) {
+    if ((pickup.point?.latitude ?? 0) > 15) {
+      throw const AppError(ErrorCodes.placeOutsideCountry, details: 'pickup');
+    }
+  }
+
   Future<T> _call<T>(String name, String key, Future<T> Function() run) async {
     sent.add((name, key));
     if (lose == name) {
@@ -76,6 +83,7 @@ class ErrandLine extends MockRequestRepository {
   }) => _call('create', idempotencyKey, () {
     asked.add(input);
     if (full) throw const AppError(ErrorCodes.rateLimited);
+    if (input.viaAskSuskii) _checkPlace(input.pickup);
     return super.createRequest(input, idempotencyKey: idempotencyKey);
   });
 
@@ -102,9 +110,7 @@ class ErrandLine extends MockRequestRepository {
     if (db.requests[jobId]!.description.contains('fireworks')) {
       throw const AppError(ErrorCodes.contentNotAllowed);
     }
-    if ((db.requests[jobId]!.pickup.point?.latitude ?? 0) > 15) {
-      throw const AppError(ErrorCodes.placeOutsideCountry, details: 'pickup');
-    }
+    _checkPlace(db.requests[jobId]!.pickup);
     return super.publishRequest(jobId, idempotencyKey: idempotencyKey);
   });
 

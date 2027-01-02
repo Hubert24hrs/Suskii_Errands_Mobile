@@ -709,13 +709,16 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
       if (request == null || request.customerId != currentUser.id) {
         throw const AppError(ErrorCodes.requestNotFound);
       }
-      // As `cancel_request`: not while a payment is open.
-      const cancellable = <JobStatus>{
+      // As `cancel_request`: not while a payment is open, and one that is only
+      // replaced not once a provider has answered to it.
+      final cancellable = <JobStatus>{
         JobStatus.draft,
         JobStatus.published,
-        JobStatus.offersReceived,
-        JobStatus.negotiating,
-        JobStatus.agreed,
+        if (reasonKey != 'replaced') ...<JobStatus>[
+          JobStatus.offersReceived,
+          JobStatus.negotiating,
+          JobStatus.agreed,
+        ],
       };
       if (!cancellable.contains(request.status)) {
         throw const AppError(ErrorCodes.jobNotCancellable);
