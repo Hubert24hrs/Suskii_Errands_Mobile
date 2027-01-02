@@ -2332,7 +2332,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_profile",
     "s":
-      "Your blue tick belongs to the photos your selfie was compared with. It shows while your main photo, the first one on your profile, is one of them. With another main photo the tick disappears, and it comes back by itself once one of the compared photos is first again. To keep a new photo first, take a new selfie.",
+      "Your blue tick belongs to the photos your selfie was compared with. It shows while your main photo, the first one on your profile, is one of them. With another main photo the tick disappears, and it comes back by itself once one of the compared photos is first again. A photo you removed and sent again counts as a new one. To keep a new photo first, take a new selfie.",
     "w": "meet",
     "l": false,
   },

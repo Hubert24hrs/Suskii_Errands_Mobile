@@ -548,10 +548,13 @@ Deno.test("a lost tick and a place in another country are explained", () => {
     const hits = searchHelp(query, area, 3);
     assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
   };
-  const tick = /^Your blue tick belongs to the photos your selfie was compared with\. .* take a new selfie\.$/;
+  // The apps that are out cannot put the photos in another order, so people remove one and send it again.
+  const tick =
+    /^Your blue tick belongs to the photos your selfie was compared with\. .* removed and sent again counts as a new one\. .* take a new selfie\.$/;
   expect("Why did my blue tick disappear?", tick);
   expect("I changed my main photo and lost the verified tick", tick);
   expect("How do I get my blue tick back?", tick, "meet");
+  expect("I removed my photo and uploaded the same one again and the tick is gone", tick);
   const place = /have to be in the country your Suskii account is set to, .* one you saved keeps the country/;
   expect("Why can I not post my errand, the pin is in another country?", place);
   expect("I live in Rwanda and want an errand done in Nigeria", place);
