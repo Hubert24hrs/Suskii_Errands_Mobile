@@ -18,7 +18,14 @@ import type {
   VerificationQueueItem,
 } from '@/mocks/types';
 
-import { DECIDED_PAGE, QUEUE_LIMIT, idChangedSince, isWaiting } from '../idCase';
+import {
+  DECIDED_PAGE,
+  QUEUE_LIMIT,
+  idChangedSince,
+  idDecidedSince,
+  idHalfOf,
+  suspendedNow,
+} from '../idCase';
 import type { IdDecisionCalls } from '../idDecisions';
 import { KYC_REJECTION_KEYS } from '../kycReasons';
 import { SupabaseAdminRepo } from './base';
@@ -182,7 +189,8 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo implements
    * out, so this is called when an officer opens an ID and at no other time.
    *
    * The photo's step is asked first: the number's step answers nothing once its number is off file.
-   * `recheck` says in the access log that nothing was waiting for a decision.
+   * `recheck` says in the access log that nothing was waiting for a decision. Whether the provider is
+   * suspended is asked before, so that an opening that fails has not been written down for nothing.
    */
   async openId(
     personId: string,
@@ -192,14 +200,16 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo implements
     await this.requireRecentMfa('verification.view_document');
     const stepId = steps.photo ?? steps.number;
     if (stepId === undefined) throw new AppError(ErrorCodes.notFound);
-    const opened = mapIdPayload(
+    const suspendedUntil = (await this.suspensions([personId])).get(personId);
+    const read = mapIdPayload(
       await this.gw.rpc('get_kyc_step_payload', {
         p_step_id: stepId,
         p_reason_code: accessReason(recheck),
       }),
       personId,
     );
-    if (opened === null) return null;
+    if (read === null) return null;
+    const opened = { ...read, idCase: { ...read.idCase, suspendedUntil } };
     const uploadRef = opened.idCase.photo?.uploadRefs[0];
     if (uploadRef === undefined) return { ...opened, file: null };
     try {
@@ -220,16 +230,41 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo implements
     return { uploadRef, blob: await this.privateDocument(uploadRef, accessReason(recheck)) };
   }
 
-  /** What was decided in the last 90 days, newest first. `before` is the last row's `reviewedAt`. */
+  /**
+   * What was approved or refused in the last 90 days, the newest first. An approval also stays while its
+   * provider is suspended and for 90 days after that, however old it is: until then an officer may not
+   * take the number back. `before` is the last row's `reviewedAt`.
+   */
   async listDecided(before?: string): Promise<DecidedStep[]> {
-    const rows = await this.gw.rpcRows('kyc_decided_steps', {
-      p_limit: DECIDED_PAGE,
-      p_before: before,
-    });
-    return rows.map(mapDecidedStep);
+    const steps = (
+      await this.gw.rpcRows('kyc_decided_steps', { p_limit: DECIDED_PAGE, p_before: before })
+    ).map(mapDecidedStep);
+    const numbers = steps.filter(
+      (step) => step.decision === 'approved' && idHalfOf(step.stepKind) === 'number',
+    );
+    const suspended = await this.suspensions(numbers.map((step) => step.personId));
+    return steps.map((step) =>
+      numbers.includes(step) ? { ...step, suspendedUntil: suspended.get(step.personId) } : step,
+    );
   }
 
-  async checkIdUnchanged(seen: IdCase): Promise<void> {
+  /** Until when each of these people is suspended as a provider. Staff may read it at any time: it is
+   * the row the directory shows, and not a look into somebody's ID. */
+  private async suspensions(personIds: readonly string[]): Promise<Map<string, Date>> {
+    const rows = await this.gw.selectList('provider_profiles', 'user_id, suspended_until', {
+      inColumn: 'user_id',
+      inValues: [...new Set(personIds)],
+    });
+    return new Map(
+      rows.flatMap((row): Array<[string, Date]> => {
+        const suspendedUntil = SupabaseGateway.asOptionalTimestamp(row['suspended_until']);
+        const until = suspendedNow({ suspendedUntil });
+        return until ? [[String(row['user_id']), until]] : [];
+      }),
+    );
+  }
+
+  async checkIdUnchanged(seen: IdCase, deciding: IdHalfName): Promise<void> {
     const queue = await this.gw.rpcRows('kyc_review_queue', { p_limit: QUEUE_LIMIT });
     const theirs = queue
       .filter((row) => String(row['user_id']) === seen.personId)
@@ -240,11 +275,9 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo implements
         uploadRefs: Array.isArray(row['upload_refs']) ? (row['upload_refs'] as string[]) : [],
       }));
     if (idChangedSince(seen, theirs)) throw new AppError(ErrorCodes.sentAgain);
-    // A full queue cannot tell a decided step from one that was sent again and now waits at the end.
-    const gone = [seen.number, seen.photo].some(
-      (half) => isWaiting(half) && !theirs.some((row) => row.id === half.stepId),
-    );
-    if (gone && queue.length >= QUEUE_LIMIT) throw new AppError('ERR_ILLEGAL_TRANSITION');
+    if (idDecidedSince(seen, deciding, theirs, queue.length >= QUEUE_LIMIT)) {
+      throw new AppError('ERR_ILLEGAL_TRANSITION');
+    }
   }
 
   async approveIdHalf(seen: IdCase, half: IdHalfName, idempotencyKey: string): Promise<void> {
@@ -258,6 +291,11 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo implements
     idempotencyKey: string,
   ): Promise<void> {
     await this.decideIdHalf(seen, half, idempotencyKey, 'rejected', keyOfReason(reason));
+  }
+
+  async beforeTakingBack(personId: string): Promise<Date | undefined> {
+    await this.requireRecentMfa('verification.take_back');
+    return (await this.suspensions([personId])).get(personId);
   }
 
   async takeBack(
@@ -277,7 +315,10 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo implements
         p_reviewed_at: reviewedAt,
       });
     } catch (e) {
-      throw isAppError(e, 'ERR_ILLEGAL_TRANSITION') ? new AppError(ErrorCodes.decidedAgain) : e;
+      if (!isAppError(e, 'ERR_ILLEGAL_TRANSITION')) throw e;
+      // One code for two refusals, told apart by the detail. Nothing was decided again here: the
+      // approval stands, and stays until the suspension is over or a super admin takes it back.
+      throw new AppError(e.details === 'suspended' ? ErrorCodes.numberKept : ErrorCodes.decidedAgain);
     }
   }
 
@@ -301,7 +342,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo implements
   ): Promise<void> {
     const step = seen[half];
     if (!step) throw new AppError(ErrorCodes.notFound);
-    await this.checkIdUnchanged(seen);
+    await this.checkIdUnchanged(seen, half);
     await this.decideStep(step.stepId, idempotencyKey, decision, reasonKey);
   }
 

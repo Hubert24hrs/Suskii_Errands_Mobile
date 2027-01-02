@@ -15,6 +15,9 @@ import type {
 
 import { KYC_REJECTION_KEYS, type IdReason } from './kycReasons';
 
+/** In the order in which they are refused (`refuseId`). */
+const HALVES: readonly IdHalfName[] = ['number', 'photo'];
+
 /** Which half of an ID a step is, or undefined for a step that is no part of one. */
 export function idHalfOf(stepKind: string | undefined): IdHalfName | undefined {
   if (stepKind === 'government_id') return 'number';
@@ -156,8 +159,8 @@ export function photoHasNoFile({ photo }: IdCase): boolean {
 }
 
 /**
- * Whether what waits now is something else than what the officer has on the screen. A step keeps its
- * id when it is sent again, and each half is judged by the other, so a change in either one counts.
+ * Whether the person has sent something since the officer opened this. A step keeps its id when it is
+ * sent again, and each half is judged by the other, so a change in either one counts.
  */
 export function idChangedSince(
   seen: IdCase,
@@ -173,22 +176,28 @@ export function idChangedSince(
   });
 }
 
+/**
+ * Whether the other half was decided since the officer opened this: it waited on the screen, and is
+ * not among what waits now. About the half this decision is for the server has the last word, because
+ * it may have been this very press, whose answer was lost. Only a full queue says nothing about either:
+ * the step may have been sent again and wait at its end.
+ */
+export function idDecidedSince(
+  seen: IdCase,
+  deciding: IdHalfName,
+  waiting: readonly Pick<VerificationQueueItem, 'id'>[],
+  queueIsFull: boolean,
+): boolean {
+  return HALVES.some((name) => {
+    const half = seen[name];
+    if (!isWaiting(half) || (name === deciding && !queueIsFull)) return false;
+    return !waiting.some((item) => item.id === half.stepId);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // What follows from it
 // ---------------------------------------------------------------------------
-
-/**
- * Whether the approval of the number has to go with this photo. An ID that has run out is followed by
- * another one, and a passport or a licence then has a new number. An approved number cannot be
- * changed by its holder, so with the number left approved they could not send the new ID at all.
- */
-export function numberGoesToo(
-  idCase: IdCase,
-  half: IdHalfName,
-  reason: string,
-): boolean {
-  return half === 'photo' && reason === 'docExpired' && isApproved(idCase.number);
-}
 
 /** What the person is asked for once this half is refused, or its approval taken back. */
 export type AskedFor = 'number' | 'photo' | 'numberAndPhoto';
@@ -206,6 +215,54 @@ export function askedFor(idCase: IdCase, half: IdHalfName, reason: string): Aske
   }
   const numberStays = idCase.numberOnFile && number !== null && number.status !== 'expired';
   return numberStays && reason !== 'docExpired' ? 'photo' : 'numberAndPhoto';
+}
+
+/** What is done to one half: refused while it waits, or its approval taken back. */
+export interface Refusal {
+  half: IdHalfName;
+  how: 'reject' | 'takeBack';
+}
+
+/**
+ * What a refusal takes with it, in the order it is done.
+ *
+ * Whoever is asked for the whole ID has both halves refused. The app up to 1.6.1 asks for what is
+ * refused and for nothing else: with the photo left standing its user sends a new number, and the
+ * officer has it beside the photo of the old ID. And an approved number cannot be changed by its
+ * holder in any version, so they could not send a new ID at all.
+ */
+export function refusalsOf(idCase: IdCase, half: IdHalfName, reason: string): Refusal[] {
+  const whole = askedFor(idCase, half, reason) === 'numberAndPhoto';
+  return HALVES.flatMap((name): Refusal[] => {
+    if (name !== half && !whole) return [];
+    if (isWaiting(idCase[name])) return [{ half: name, how: 'reject' }];
+    return isApproved(idCase[name]) ? [{ half: name, how: 'takeBack' }] : [];
+  });
+}
+
+/** What the same press does to the other half, if it does anything. */
+export function otherGoesToo(
+  idCase: IdCase,
+  half: IdHalfName,
+  reason: string,
+): Refusal['how'] | undefined {
+  return refusalsOf(idCase, half, reason).find((one) => one.half !== half)?.how;
+}
+
+/** Whether it takes back the approval of the number, which then is free for any account. */
+export function takesNumberBack(idCase: IdCase, half: IdHalfName, reason: string): boolean {
+  return refusalsOf(idCase, half, reason).some(
+    (one) => one.half === 'number' && one.how === 'takeBack',
+  );
+}
+
+/** Until when they are suspended as a provider, or undefined once that is over. While it lasts the
+ * server takes back the approval of their number for a super admin and for nobody else. */
+export function suspendedNow(
+  of: { suspendedUntil?: Date },
+  now: number = Date.now(),
+): Date | undefined {
+  return of.suspendedUntil && of.suspendedUntil.getTime() > now ? of.suspendedUntil : undefined;
 }
 
 /** The case after a decision, for the page that is open on it: reading it again would be another

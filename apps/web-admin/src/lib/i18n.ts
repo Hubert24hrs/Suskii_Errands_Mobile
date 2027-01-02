@@ -71,6 +71,8 @@ const en = {
       'This person has sent something new since you opened it. Look at the new one before you decide.',
     ERR_DECIDED_AGAIN:
       'This was decided again in the meantime, so nothing was taken back. Look at how it stands now.',
+    ERR_NUMBER_KEPT:
+      'This provider is suspended. Until that is over only a super admin can take back the approval of the ID number.',
     ERR_FILE_NOT_OPENED: 'The document could not be opened. Try again in a moment.',
     ERR_NOT_FOUND: 'This record does not exist or was removed.',
     ERR_MFA_INVALID: 'That authenticator code is not correct. Try again.',
@@ -646,8 +648,22 @@ const en = {
         photo: 'A new photo. The number they sent stays.',
         numberAndPhoto: 'The number and a new photo.',
       },
-      numberToo:
-        'The number of this ID is approved. Its approval is taken back together with the photo, because the next ID may have another number.',
+      // What the same press does to the other half, because the person is asked for the whole ID.
+      together: {
+        number: {
+          reject:
+            'The number of this ID waits as well. It is rejected together with the photo, because the person has to send both.',
+          takeBack:
+            'The number of this ID is approved. Its approval is taken back together with the photo, because the next ID may have another number.',
+        },
+        photo: {
+          reject:
+            'The photo of this ID waits as well. It is rejected together with the number, because the person has to send both.',
+          takeBack:
+            'The photo of this ID is approved. Its approval is taken back together with the number, because the person has to send both.',
+        },
+      },
+      photoIsLeft: 'The ID number is rejected, and the photo is not yet. Do the same with the photo.',
       done: {
         approved: {
           number: '{name}: the ID number is approved.',
@@ -657,12 +673,13 @@ const en = {
         rejected: {
           number: '{name}: the ID number is rejected. The person sees why and is asked again.',
           photo: '{name}: the ID photo is rejected. The person sees why and is asked again.',
+          both: '{name}: the ID number and the photo are rejected. The person sees why and is asked for both again.',
         },
       },
     },
     decided: {
       intro:
-        'What was approved or rejected in the last 90 days, the newest first. Something that was sent again is back in its own list.',
+        'What was approved or rejected in the last 90 days, the newest first. Older approvals of a provider who is suspended stay here too. Something that was sent again is back in its own list.',
       empty: 'Nothing was decided in the last 90 days.',
       columns: {
         what: 'What',
@@ -671,6 +688,16 @@ const en = {
         when: 'When',
       },
       nobody: 'Not by a member of staff',
+    },
+    // The approval of an ID number while its provider is suspended.
+    suspended: {
+      listed: 'Provider suspended until {date}.',
+      kept: 'This provider is suspended until {date}. Until then only a super admin can take back the approval of the ID number.',
+      photoNow: 'You can take back the photo now.',
+      otherReason:
+        'For this reason the number would go together with the photo, so choose another reason or ask a super admin.',
+      superAdmin:
+        'This provider is suspended until {date}. Once you take the number back, any account can use it. Do this only if the number belongs to somebody else.',
     },
     takeBack: {
       cta: 'Take back this approval',

@@ -271,7 +271,7 @@ export function createMockDatabase(): MockDatabase {
     { id: 'mp-1', name: 'Emeka Obi', phone: '+2348020000001', country: 'NG', status: 'active', trustLevel: 'trusted', verificationStatus: 'verified', rating: 4.8, completedJobs: 212, joinedAt: daysAgo(320) },
     { id: 'mp-2', name: 'Kamau Njoroge', phone: '+254702000002', country: 'KE', status: 'active', trustLevel: 'established', verificationStatus: 'verified', rating: 4.6, completedJobs: 98, joinedAt: daysAgo(200) },
     { id: 'mp-3', name: 'Yaw Darko', phone: '+233202000003', country: 'GH', status: 'active', trustLevel: 'established', verificationStatus: 'pending', rating: 4.2, completedJobs: 41, joinedAt: daysAgo(88) },
-    { id: 'mp-4', name: 'Blessing Adeyemi', phone: '+2348020000004', country: 'NG', status: 'suspended', trustLevel: 'established', verificationStatus: 'verified', rating: 4.5, completedJobs: 130, joinedAt: daysAgo(240), suspension: { reason: 'sos_misuse_report', byAdminId: 'admin-amina', at: daysAgo(3) } },
+    { id: 'mp-4', name: 'Blessing Adeyemi', phone: '+2348020000004', country: 'NG', status: 'suspended', trustLevel: 'established', verificationStatus: 'verified', rating: 4.5, completedJobs: 130, joinedAt: daysAgo(240), suspension: { reason: 'sos_misuse_report', byAdminId: 'admin-amina', at: daysAgo(3), until: daysAgo(-27) } },
     { id: 'mp-5', name: 'Otieno Ouma', phone: '+254702000005', country: 'KE', status: 'active', trustLevel: 'new', verificationStatus: 'unverified', rating: 0, completedJobs: 0, joinedAt: daysAgo(4) },
     { id: 'mp-6', name: 'Chiamaka Ude', phone: '+234802000006', country: 'NG', status: 'active', trustLevel: 'trusted', verificationStatus: 'verified', rating: 4.9, completedJobs: 305, businessId: 'mb-1', joinedAt: daysAgo(380) },
   ];

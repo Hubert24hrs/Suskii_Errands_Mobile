@@ -5,6 +5,7 @@ import { dict } from '@/lib/i18n';
 import { Modal } from '@/components/Modal';
 import { inputClass, labelClass } from '../_form';
 import { alertText, dangerButton, plainButton, strong } from '../meet-safety/parts';
+import { WarningBox } from './WarningBox';
 
 const t = dict.verification;
 
@@ -16,6 +17,8 @@ interface Question<T extends string> {
   onClose: () => void;
   /** What follows from it, before a reason is chosen and after. */
   effects?: (reason: T | undefined) => ReactNode;
+  /** Why it cannot be done, or not for this reason. */
+  block?: (reason: T | undefined) => string | undefined;
 }
 
 /**
@@ -58,9 +61,11 @@ function ReasonForm<T extends string>({
   onConfirm,
   onClose,
   effects,
+  block,
   children,
 }: Question<T> & { children: ReactNode }) {
   const [reason, setReason] = useState<T>();
+  const blocked = block?.(reason);
   return (
     <div className="flex flex-col gap-lg">
       <div className="flex flex-col gap-xs">
@@ -85,11 +90,12 @@ function ReasonForm<T extends string>({
         </select>
       </div>
       {effects?.(reason)}
+      {blocked ? <WarningBox>{blocked}</WarningBox> : null}
       {children}
       <div className="flex flex-wrap gap-md">
         <button
           type="button"
-          disabled={busy || reason === undefined}
+          disabled={busy || reason === undefined || blocked !== undefined}
           onClick={() => {
             if (reason !== undefined) onConfirm(reason);
           }}

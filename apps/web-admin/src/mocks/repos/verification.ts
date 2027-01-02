@@ -20,14 +20,21 @@ import type {
   VerificationQueueItem,
   VerificationQueueStatus,
 } from '../types';
-import { DECIDED_PAGE, idChangedSince } from '../../lib/idCase';
+import { isSuperAdmin } from '../../lib/access';
+import {
+  DECIDED_PAGE,
+  idChangedSince,
+  idDecidedSince,
+  idHalfOf,
+  suspendedNow,
+} from '../../lib/idCase';
 import type { IdDecisionCalls } from '../../lib/idDecisions';
 import { ID_REASONS, KYC_REJECTION_KEYS, canBeTakenBack } from '../../lib/kycReasons';
 import { sentAgainSince } from '../../lib/supabase/verificationMappers';
 import { MockRepo } from './base';
 
 const HALVES: readonly IdHalfName[] = ['number', 'photo'];
-const DECIDED_DAYS = 90;
+const DECIDED_MS = 90 * 86_400_000;
 
 /** A plain placeholder card, so the demo has a document to look at. */
 function placeholder(): Blob {
@@ -195,6 +202,7 @@ export class MockVerificationRepository extends MockRepo implements IdDecisionCa
         photo: id.photo ? { ...halfOf(id.photo), uploadRefs: [...id.photo.uploadRefs] } : null,
         numberOnFile: id.onFile !== undefined,
         numberOnAnotherAccount: onAnotherAccount,
+        suspendedUntil: this.suspendedUntil(personId),
       },
       details: id.onFile ? (details as OpenedId['details']) : null,
       file: uploadRef === undefined ? null : this.opened(uploadRef, reason),
@@ -215,22 +223,34 @@ export class MockVerificationRepository extends MockRepo implements IdDecisionCa
   async listDecided(before?: string): Promise<DecidedStep[]> {
     await this.gate();
     const admin = this.requirePermission('verification.read');
-    const since = serverTime(new Date(this.now().getTime() - DECIDED_DAYS * 86_400_000));
+    const since = serverTime(new Date(this.now().getTime() - DECIDED_MS));
     return this.decidedSteps()
       .filter((step) => this.inScope(admin, step.country))
-      .filter(({ reviewedAt }) => reviewedAt > since && (before === undefined || reviewedAt < before))
+      .filter(
+        (step) =>
+          step.reviewedAt > since ||
+          // An officer may not take the number back before the suspension is over.
+          (step.decision === 'approved' && this.wasSuspendedLately(step.personId)),
+      )
+      .filter(({ reviewedAt }) => before === undefined || reviewedAt < before)
       .sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt))
-      .slice(0, DECIDED_PAGE);
+      .slice(0, DECIDED_PAGE)
+      .map((step) =>
+        isNumber(step) && step.decision === 'approved'
+          ? { ...step, suspendedUntil: this.suspendedUntil(step.personId) }
+          : step,
+      );
   }
 
-  async checkIdUnchanged(seen: IdCase): Promise<void> {
+  async checkIdUnchanged(seen: IdCase, deciding: IdHalfName): Promise<void> {
     await this.gate();
     const theirs = this.idItems().filter((item) => item.subjectId === seen.personId);
     if (idChangedSince(seen, theirs)) throw new AppError(ErrorCodes.sentAgain);
+    if (idDecidedSince(seen, deciding, theirs, false)) throw new AppError('ERR_ILLEGAL_TRANSITION');
   }
 
   async approveIdHalf(seen: IdCase, half: IdHalfName, idempotencyKey: string): Promise<void> {
-    await this.checkIdUnchanged(seen);
+    await this.checkIdUnchanged(seen, half);
     await this.decideIdHalf(seen, half, idempotencyKey, 'verified');
   }
 
@@ -240,8 +260,14 @@ export class MockVerificationRepository extends MockRepo implements IdDecisionCa
     reason: string,
     idempotencyKey: string,
   ): Promise<void> {
-    await this.checkIdUnchanged(seen);
+    await this.checkIdUnchanged(seen, half);
     await this.decideIdHalf(seen, half, idempotencyKey, 'rejected', keyOfReason(reason));
+  }
+
+  async beforeTakingBack(personId: string): Promise<Date | undefined> {
+    await this.gate();
+    this.requireSensitive('verification.take_back');
+    return this.suspendedUntil(personId);
   }
 
   async takeBack(
@@ -261,6 +287,13 @@ export class MockVerificationRepository extends MockRepo implements IdDecisionCa
       if (listed && !canBeTakenBack(listed.stepKind)) throw new AppError('ERR_KYC_STEP_INVALID');
       if (!listed || listed.decision !== 'approved' || listed.reviewedAt !== reviewedAt) {
         throw new AppError(ErrorCodes.decidedAgain);
+      }
+      if (
+        isNumber(listed) &&
+        this.suspendedUntil(listed.personId) &&
+        !isSuperAdmin(admin.roles ?? [admin.role])
+      ) {
+        throw new AppError(ErrorCodes.numberKept);
       }
       const item = this.db.verificationQueue[stepId];
       if (item) {
@@ -356,6 +389,26 @@ export class MockVerificationRepository extends MockRepo implements IdDecisionCa
         : 'in_review';
     const person = this.db.providers[id.personId] ?? this.db.users[id.personId];
     if (person) person.verificationStatus = standing;
+  }
+
+  private suspendedUntil(personId: string): Date | undefined {
+    const suspendedUntil = this.db.providers[personId]?.suspension?.until;
+    return suspendedNow({ suspendedUntil }, this.now().getTime());
+  }
+
+  /** Now, or no longer than 90 days ago. One that was lifted early is in the audit log alone. */
+  private wasSuspendedLately(personId: string): boolean {
+    const since = this.now().getTime() - DECIDED_MS;
+    const until = this.db.providers[personId]?.suspension?.until;
+    return (
+      (until !== undefined && until.getTime() > since) ||
+      this.db.auditLog.some(
+        ({ action, target, at }) =>
+          action === 'directory.unsuspend' &&
+          target === `provider/${personId}` &&
+          at.getTime() > since,
+      )
+    );
   }
 
   private requireId(admin: AdminUser, stepId: string | undefined): MockId {
@@ -496,6 +549,8 @@ export class MockVerificationRepository extends MockRepo implements IdDecisionCa
     }
   }
 }
+
+const isNumber = (step: DecidedStep): boolean => idHalfOf(step.stepKind) === 'number';
 
 const isDecided = (item: VerificationQueueItem): boolean =>
   item.status === 'approved' || item.status === 'rejected';

@@ -412,6 +412,8 @@ export interface IdCase {
   numberOnFile: boolean;
   /** The same number is on file for another account, under another country. */
   numberOnAnotherAccount: boolean;
+  /** Until when they are suspended as a provider, as it was when this was read. */
+  suspendedUntil?: Date;
 }
 
 /** The two steps of one ID, as far as a list knows them. */
@@ -436,7 +438,8 @@ export interface OpenedFile {
   blob: Blob;
 }
 
-/** The last decision on one step, out of the last 90 days (`kyc_decided_steps`). */
+/** The last decision on one step (`kyc_decided_steps`): out of the last 90 days, and older approvals of
+ * a provider who is suspended or was until lately. */
 export interface DecidedStep {
   stepId: string;
   personId: string;
@@ -451,6 +454,8 @@ export interface DecidedStep {
   reviewerName?: string;
   /** As the server wrote it, see `IdHalf.reviewedAt`. It also says where the next page begins. */
   reviewedAt: string;
+  /** Of an approved ID number: until when its provider is suspended. */
+  suspendedUntil?: Date;
 }
 
 // ---------------------------------------------------------------------------

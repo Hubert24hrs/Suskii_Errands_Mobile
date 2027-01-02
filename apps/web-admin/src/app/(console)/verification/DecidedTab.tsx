@@ -6,7 +6,7 @@
 import { useRef, useState } from 'react';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { idHalfOf } from '@/lib/idCase';
+import { idHalfOf, suspendedNow } from '@/lib/idCase';
 import { ID_REASONS, canBeTakenBack, type IdReason } from '@/lib/kycReasons';
 import { isAppError, verificationRepository } from '@/lib/repositories';
 import type { DecidedStep } from '@/mocks/types';
@@ -35,6 +35,7 @@ export function DecidedTab({
   loading,
   onMore,
   mayReview,
+  superAdmin,
   onOpenId,
   onTakenBack,
 }: {
@@ -43,6 +44,8 @@ export function DecidedTab({
   loading: boolean;
   onMore: () => void;
   mayReview: boolean;
+  /** Only they take back the approval of a suspended provider's number. */
+  superAdmin: boolean;
   /** Opens the person's ID, and asks there about taking this approval back. */
   onOpenId: (step: DecidedStep, takeBack: boolean) => void;
   onTakenBack: (notice: Notice) => void;
@@ -62,6 +65,18 @@ export function DecidedTab({
   };
 
   const name = (step: DecidedStep) => step.personName ?? dict.common.noName;
+
+  /** Beside the number of a suspended provider, which has another rule than the rest of the list. */
+  const suspensionNote = (step: DecidedStep) => {
+    const until = suspendedNow(step);
+    if (!until) return null;
+    const text = superAdmin ? words.suspended.listed : words.suspended.kept;
+    return (
+      <span className={`text-body-small ${quiet}`}>
+        {text.replace('{date}', formatDateTime(until))}
+      </span>
+    );
+  };
 
   const takeBack = async (step: DecidedStep, reason: IdReason) => {
     const press = `${step.stepId}:${step.reviewedAt}:${reason}`;
@@ -100,6 +115,7 @@ export function DecidedTab({
             tone={step.decision === 'approved' ? 'success' : 'error'}
           />
           {step.decision === 'rejected' ? reasonText(step.reasonKey) : null}
+          {suspensionNote(step)}
         </span>
       ),
     },
@@ -115,7 +131,10 @@ export function DecidedTab({
       render: (step) => {
         const ofId = idHalfOf(step.stepKind) !== undefined;
         const canTakeBack =
-          mayReview && step.decision === 'approved' && canBeTakenBack(step.stepKind);
+          mayReview &&
+          step.decision === 'approved' &&
+          canBeTakenBack(step.stepKind) &&
+          (superAdmin || !suspendedNow(step));
         return (
           <div className="flex flex-wrap gap-sm">
             {ofId ? (

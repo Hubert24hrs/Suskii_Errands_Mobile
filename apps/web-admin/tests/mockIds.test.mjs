@@ -6,8 +6,8 @@ import { beforeEach, test } from 'node:test';
 import './support/console.mjs';
 
 const mocks = await import('../src/mocks/repositories.ts');
-const { refuseIdHalf, takeIdHalfBack } = await import('../src/lib/idDecisions.ts');
-const { idCaseRows } = await import('../src/lib/idCase.ts');
+const { refuseId } = await import('../src/lib/idDecisions.ts');
+const { afterDecision, idCaseRows } = await import('../src/lib/idCase.ts');
 Object.assign(mocks.mockBehavior, { latencyMs: 0 });
 
 let db, ids, session;
@@ -24,7 +24,7 @@ beforeEach(async () => {
 const log = () => db.auditLog.filter((e) => e.action.startsWith('kyc.')).map((e) => `${e.action} ${e.target}`);
 const press = () => {
   const keys = {};
-  return { keyOf: (call) => (keys[call] ??= `key:${call}:${Math.random()}`), onNumberTakenBack() {} };
+  return { keyOf: (call) => (keys[call] ??= `key:${call}:${Math.random()}`), onStep() {} };
 };
 const openId = async (personId) => {
   const { number, photo } = db.ids[personId];
@@ -51,7 +51,7 @@ test('a number without its photo is not approved, and without a photo there is n
   const refused = await openId('mu-8');
   await assert.rejects(ids.approveIdHalf(refused.idCase, 'number', 'k2'), { code: 'ERR_KYC_INCOMPLETE' });
   // It can be refused, and is let go then.
-  await refuseIdHalf(ids, idCase, 'number', 'other', press());
+  await refuseId(ids, idCase, 'number', 'other', press());
   assert.equal(db.ids['mu-2'].onFile, undefined);
   assert.equal(await openId('mu-2'), null);
   assert.equal(db.users['mu-2'].verificationStatus, 'rejected');
@@ -62,10 +62,21 @@ test('two approvals make somebody verified, and each is decided once', async () 
   await ids.approveIdHalf(idCase, 'number', 'k1');
   await ids.approveIdHalf(idCase, 'number', 'k1');
   assert.equal(db.users['mu-5'].verificationStatus, 'in_review');
-  await ids.approveIdHalf(idCase, 'photo', 'k2');
+  const now = afterDecision(idCase, 'number', 'approved');
+  await ids.approveIdHalf(now, 'photo', 'k2');
   assert.equal(db.users['mu-5'].verificationStatus, 'verified');
-  await assert.rejects(ids.rejectIdHalf(idCase, 'photo', 'other', 'k3'), { code: 'ERR_ALREADY_REVIEWED' });
+  await assert.rejects(ids.rejectIdHalf(now, 'photo', 'other', 'k3'), { code: 'ERR_ALREADY_REVIEWED' });
   assert.ok(!idCaseRows(await ids.listQueue()).some((row) => row.personId === 'mu-5'));
+});
+
+test('a page on which the other half still waits decides nothing once that is decided', async () => {
+  const { idCase } = await openId('mu-5');
+  await ids.approveIdHalf(idCase, 'number', 'k1');
+  await assert.rejects(ids.approveIdHalf(idCase, 'photo', 'k2'), { code: 'ERR_ILLEGAL_TRANSITION' });
+  await assert.rejects(refuseId(ids, idCase, 'photo', 'mismatch', press()), { code: 'ERR_ILLEGAL_TRANSITION' });
+  // This one would refuse the number first, which is decided already.
+  await assert.rejects(refuseId(ids, idCase, 'photo', 'docExpired', press()), { code: 'ERR_ALREADY_REVIEWED' });
+  assert.deepEqual([db.ids['mu-5'].number.status, db.ids['mu-5'].photo.status], ['verified', 'in_review']);
 });
 
 test('an approval is named by its time, to the microsecond', async () => {
@@ -92,18 +103,54 @@ test('only what a person can send again is taken back, and for a reason every ap
   assert.equal((await ids.listDecided())[0].decision, 'rejected');
 });
 
+const reasons = (personId) => [db.ids[personId].number.reasonKey, db.ids[personId].photo.reasonKey];
+
 test('an ID that has run out is refused whole, also when its number was approved a moment ago', async () => {
-  const yaw = await openId('mp-3');
-  await refuseIdHalf(ids, yaw.idCase, 'photo', 'docExpired', press());
-  assert.deepEqual([db.ids['mp-3'].number.reasonKey, db.ids['mp-3'].photo.reasonKey], ['kycRejectDocExpired', 'kycRejectDocExpired']);
+  const expired = ['kycRejectDocExpired', 'kycRejectDocExpired'];
+  // The number is approved and the photo waits.
+  await refuseId(ids, (await openId('mp-3')).idCase, 'photo', 'docExpired', press());
+  assert.deepEqual(reasons('mp-3'), expired);
+  // Approved a moment ago, so the page does not know when.
   const { idCase } = await openId('mu-5');
   await ids.approveIdHalf(idCase, 'number', 'k1');
-  const now = { ...idCase, number: { ...idCase.number, status: 'verified', reviewedAt: undefined } };
-  await refuseIdHalf(ids, now, 'photo', 'docExpired', press());
-  assert.deepEqual([db.ids['mu-5'].number.status, db.ids['mu-5'].photo.status], ['rejected', 'rejected']);
+  await refuseId(ids, afterDecision(idCase, 'number', 'approved'), 'photo', 'docExpired', press());
+  assert.deepEqual(reasons('mu-5'), expired);
+  // Both are approved.
+  await refuseId(ids, (await openId('mp-1')).idCase, 'number', 'docExpired', press());
+  assert.deepEqual(reasons('mp-1'), expired);
+  // Both wait, and the number is the one the press was about.
+  await refuseId(ids, (await openId('mp-5')).idCase, 'number', 'docUnreadable', press());
+  assert.deepEqual(reasons('mp-5'), ['kycRejectDocUnreadable', 'kycRejectDocUnreadable']);
+});
+
+test('the number of a suspended provider stays, for everybody but a super admin', async () => {
+  const blessing = () => openId('mp-4').then(({ idCase }) => idCase);
+  const standing = () => [db.ids['mp-4'].number.status, db.ids['mp-4'].photo.status];
+  for (const persona of ['admin-femi', 'admin-ngozi']) {
+    await as(persona);
+    const idCase = await blessing();
+    assert.deepEqual(idCase.suspendedUntil, db.providers['mp-4'].suspension.until, persona);
+    for (const [half, reason] of [['number', 'mismatch'], ['photo', 'docExpired']]) {
+      await assert.rejects(refuseId(ids, idCase, half, reason, press()), { code: 'ERR_NUMBER_KEPT' }, persona);
+    }
+    assert.deepEqual(standing(), ['verified', 'verified'], persona);
+  }
+  // Somebody suspended after the page was opened: the page has to ask first, whoever presses.
+  await as('admin-amina');
   const emeka = await openId('mp-1');
-  await takeIdHalfBack(ids, emeka.idCase, 'photo', 'docExpired', press());
-  assert.deepEqual([db.ids['mp-1'].number.status, db.ids['mp-1'].photo.status], ['rejected', 'rejected']);
+  const until = new Date(Date.now() + 86_400_000);
+  db.providers['mp-1'].suspension = { reason: 'other', byAdminId: 'admin-amina', at: new Date(), until };
+  await assert.rejects(refuseId(ids, emeka.idCase, 'number', 'other', press()), { code: 'ERR_NUMBER_KEPT', details: until });
+  assert.equal(db.ids['mp-1'].number.status, 'verified');
+
+  // The photo goes at any time, and a super admin takes the number back.
+  await as('admin-femi');
+  await refuseId(ids, await blessing(), 'photo', 'docUnreadable', press());
+  assert.deepEqual(standing(), ['verified', 'rejected']);
+  await as('admin-amina');
+  await refuseId(ids, await blessing(), 'number', 'mismatch', press());
+  assert.deepEqual(standing(), ['rejected', 'rejected']);
+  assert.ok(db.providers['mp-4'].suspension.until > new Date(), 'the suspension goes on');
 });
 
 test('who may open and decide: the roles of the server, in their own countries, with a fresh code', async () => {
@@ -141,4 +188,30 @@ test('what was decided: the newest first, for 90 days, and a page begins after t
   // What was sent again is back in the queue and not here.
   Object.assign(db.ids['mu-8'].photo, { status: 'in_review', reviewedAt: undefined });
   assert.ok(!(await ids.listDecided()).some((step) => step.stepId === 'ks-9'));
+});
+
+test('an approval of somebody suspended stays in the list, and for 90 days after that is over', async () => {
+  const listed = async () => (await ids.listDecided()).filter((step) => step.personId === 'mp-4');
+  const { suspension } = db.providers['mp-4'];
+  // Approved 200 days ago. They stand at the end, and only the number says why it has to wait.
+  const all = await ids.listDecided();
+  assert.deepEqual(all.slice(-2).map((step) => [step.stepId, step.suspendedUntil]), [['ks-13', undefined], ['ks-12', suspension.until]]);
+  const daysAgo = (days) => new Date(Date.now() - days * 86_400_000);
+  suspension.until = daysAgo(89);
+  assert.deepEqual((await listed()).map((step) => step.suspendedUntil), [undefined, undefined]);
+  suspension.until = daysAgo(91);
+  assert.deepEqual(await listed(), []);
+  // Lifted early, which the directory writes down.
+  suspension.until = daysAgo(-27);
+  await as('admin-amina');
+  await new mocks.MockDirectoryRepository(db, mocks.mockBehavior).unsuspendEntity('provider', 'mp-4', 'k1');
+  await as('admin-femi');
+  assert.equal((await listed()).length, 2);
+  db.auditLog.find((entry) => entry.action === 'directory.unsuspend').at = daysAgo(91);
+  assert.deepEqual(await listed(), []);
+  // A refusal leaves after 90 days, also of somebody suspended: nobody has to take anything back.
+  suspension.until = daysAgo(-27);
+  db.providers['mp-4'].suspension = suspension;
+  db.ids['mp-4'].number.status = 'rejected';
+  assert.deepEqual((await listed()).map((step) => step.stepId), ['ks-13']);
 });

@@ -1,5 +1,5 @@
 // The IDs of the demo, kept the way the server keeps them: two steps for each person, and what is
-// on file beside the number. Six people, one for each way an ID can lie on an officer's desk.
+// on file beside the number. Seven people, one for each way an ID can lie on an officer's desk.
 
 import type { IdDetails, IdHalfName, KycStepStatus } from './types';
 
@@ -117,6 +117,16 @@ export function mockIds(hoursAgo: (n: number) => Date): MockId[] {
         idType: 'drivers_licence', idNumber: 'LAG83920AA11', issuingCountry: 'NG',
         issuingCountryGiven: true, firstName: 'Emeka', lastName: 'Obi', dateOfBirth: '1988-11-23',
         onAnotherAccount: false,
+      },
+    },
+    // Approved long ago, and suspended as a provider since. Only a super admin takes the number back.
+    {
+      personId: 'mp-4', personName: 'Blessing Adeyemi', country: 'NG',
+      number: decided('ks-12', 200 * 24, 'verified'),
+      photo: photo(decided('ks-13', 200 * 24 - 1, 'verified'), 'mp-4/licence.jpg'),
+      onFile: {
+        idType: 'drivers_licence', idNumber: 'ABJ41772CC08', issuingCountry: 'NG',
+        issuingCountryGiven: false, onAnotherAccount: false,
       },
     },
   ];

@@ -12,9 +12,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { afterDecision, isApproved, isWaiting } from '@/lib/idCase';
-import { refuseIdHalf, takeIdHalfBack } from '@/lib/idDecisions';
+import { refuseId } from '@/lib/idDecisions';
 import type { IdReason } from '@/lib/kycReasons';
-import { isAppError, verificationRepository } from '@/lib/repositories';
+import { ErrorCodes, isAppError, verificationRepository } from '@/lib/repositories';
 import { rowIsOutOfDate } from '@/lib/supabase/verificationMappers';
 import type {
   IdCase,
@@ -77,7 +77,8 @@ export interface IdOnDesk {
   notice?: Notice;
 }
 
-/** What nobody can decide about any more: the ID on the screen is not the one on file. */
+/** What nobody can decide about any more: the ID on the screen is not the one on file. The number of a
+ * suspended provider is not among it: it is on file as it was, and the photo can be decided. */
 function isOutOfDate(error: unknown): boolean {
   return (
     isAppError(error) &&
@@ -253,8 +254,8 @@ export function useIdDesk({
   const decide = async (half: IdHalfName, kind: 'approve' | IdQuestion['kind'], reason?: IdReason) => {
     const step = desk?.idCase?.[half];
     if (!desk?.idCase || !step || desk.deciding) return;
-    const { id, target } = desk;
-    let seen: IdCase = desk.idCase;
+    const { id, target, idCase: before } = desk;
+    let seen: IdCase = before;
     change(id, (now) => ({
       ...now,
       deciding: true,
@@ -263,46 +264,62 @@ export function useIdDesk({
       notice: undefined,
     }));
 
-    // The same press again has the same keys. Another reason, or something sent since, is another one.
-    const press = [kind, reason, step.submittedAt?.getTime(), step.reviewedAt].join(':');
+    // The name of a call is all it asks for. The same press again has the same keys; another reason,
+    // or something sent since, is another call.
     const used = new Set<string>();
     const keyOf = (call: string): string => {
-      const name = `${press}:${call}`;
-      used.add(name);
-      return (keys.current[name] ??= newIdempotencyKey());
+      used.add(call);
+      return (keys.current[call] ??= newIdempotencyKey());
     };
-    const onNumberTakenBack = () => {
-      seen = afterDecision(seen, 'number', { refusedFor: reason! });
-      change(id, (now) => withCase(now, seen));
+    const onStep = (next: IdCase) => {
+      seen = next;
+      change(id, (now) => withCase(now, next));
     };
 
-    const result = await deciding.run(() => {
-      if (kind === 'approve') {
-        return verificationRepository.approveIdHalf(seen, half, keyOf(`approve:${step.stepId}`));
+    // Run again after a code, it goes on from what is done by then.
+    const result = await deciding.run(async () => {
+      if (kind !== 'approve') {
+        await refuseId(verificationRepository, seen, half, reason!, { keyOf, onStep });
+        return;
       }
-      const again = { keyOf, onNumberTakenBack };
-      return kind === 'reject'
-        ? refuseIdHalf(verificationRepository, seen, half, reason!, again)
-        : takeIdHalfBack(verificationRepository, seen, half, reason!, again);
+      const call = ['approve', step.stepId, step.submittedAt?.getTime()].join(':');
+      await verificationRepository.approveIdHalf(seen, half, keyOf(call));
+      onStep(afterDecision(seen, half, 'approved'));
     });
 
     if (!result.ok) {
-      const refusal = refusalText(result.error);
-      const old = isOutOfDate(result.error);
-      if (old || seen !== desk.idCase) onChanged();
-      // An officer who has closed it meanwhile reads on the page that nothing came of it.
+      const { error } = result;
+      // The first of two calls went through, and it is the number's.
+      const photoIsLeft = seen.number?.status !== before.number?.status;
+      const refusal = `${photoIsLeft ? `${t.id.photoIsLeft} ` : ''}${refusalText(error)}`;
+      const old = isOutOfDate(error);
+      if (old || photoIsLeft) onChanged();
+      // An officer who has closed it meanwhile reads on the page what came of it.
       if (old || current.current?.id !== id) {
         leave(id, { ok: false, text: `${target.personName}: ${refusal}` });
+      } else if (isAppError(error, ErrorCodes.numberKept) && error.details instanceof Date) {
+        // Suspended since this was opened. The question is still there, and says so now.
+        const suspendedUntil = error.details;
+        change(id, (now) => ({
+          ...now,
+          deciding: false,
+          idCase: now.idCase && { ...now.idCase, suspendedUntil },
+        }));
       } else {
-        change(id, (now) => ({ ...now, deciding: false, refusal }));
+        change(id, (now) => ({
+          ...now,
+          deciding: false,
+          refusal,
+          // A question about the number has nothing left to ask. The photo has buttons of its own.
+          ...(photoIsLeft && half === 'number' ? { question: undefined, pressed: 'photo' } : {}),
+        }));
       }
       return;
     }
 
     for (const name of used) delete keys.current[name];
-    seen = afterDecision(seen, half, reason === undefined ? 'approved' : { refusedFor: reason });
     onChanged();
-    const notice: Notice = { ok: true, text: doneText(target.personName, seen, half, kind) };
+    const notice: Notice = { ok: true, text: doneText(target.personName, before, seen, kind) };
     // Something of it still waits, and it lies open: the officer goes on.
     if (isWaiting(seen.number) || isWaiting(seen.photo)) {
       change(id, (now) => ({ ...withCase(now, seen), deciding: false, question: undefined, notice }));
@@ -339,20 +356,22 @@ function withCase(now: IdOnDesk, idCase: IdCase): IdOnDesk {
   return { ...now, idCase, shown };
 }
 
+/** What this press has changed, in words. */
 function doneText(
   name: string,
-  idCase: IdCase,
-  half: IdHalfName,
+  before: IdCase,
+  after: IdCase,
   kind: 'approve' | IdQuestion['kind'],
 ): string {
   const { done } = t.id;
+  const number = before.number?.status !== after.number?.status;
+  const photo = before.photo?.status !== after.photo?.status;
+  const which = number && photo ? 'both' : number ? 'number' : 'photo';
   const text =
-    kind === 'takeBack'
-      ? t.takeBack.done
-      : kind === 'reject'
-        ? done.rejected[half]
-        : isApproved(idCase.number) && isApproved(idCase.photo)
-          ? done.approved.both
-          : done.approved[half];
+    kind === 'approve'
+      ? done.approved[isApproved(after.number) && isApproved(after.photo) ? 'both' : which]
+      : kind === 'takeBack' && which !== 'both'
+        ? t.takeBack.done
+        : done.rejected[which];
   return text.replace('{name}', () => name);
 }

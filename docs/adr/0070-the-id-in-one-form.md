@@ -91,7 +91,8 @@ out, nothing led back to a new one.
    - It becomes a refusal like any other: the person reads the reason and is asked again, and a number
      goes off file and is free for whoever it belongs to. `audit.log` keeps who had approved it and who
      took it back. `kyc_decided_steps` lists the decisions of the last 90 days, without a number and
-     without a file.
+     without a file. From `20261231210100` on, the approvals of a provider who is suspended stay in it,
+     however old they are, and for 90 days after the suspension has ended.
    - **For work it is the same as a document that ran out.** There is no new work: going online, making
      an offer, the live position and the list of errands all ask for the standing. An errand that is
      paid is finished and confirmed as usual. One that was agreed and is not paid can no longer be paid
@@ -101,12 +102,17 @@ out, nothing led back to a new one.
      `20261230130100`, #300). **It has to be on a server before anybody there uses "Take back this
      approval".** Both migrations come before the one of `reopen_kyc_step`, so a server that knows the
      function has the repair as well.
-   - The ID that follows one that has run out may have another number, and an approved number cannot be
-     changed. So when a photo is refused as expired, the staff page takes back the approval of the
-     number first and refuses the photo then. The person is asked for the whole ID.
-   - From `20261231210100` on, the approval of a number is not taken back while its provider is
-     suspended. Nobody takes on work during a suspension, so nothing is lost by waiting. The photo can
-     be taken back at any time.
+   - **Whoever is asked for the whole ID has both halves refused**, in one press on the staff page and
+     the number first: a half that waits is refused, and one that is approved loses its approval. An app
+     before version 1.7 asks for what is refused and for nothing else. With the photo left standing its
+     user would send a new number, and the officer would have it beside the photo of the old ID. And the
+     ID that follows one that has run out may have another number, which its holder cannot put in the
+     place of an approved one.
+   - From `20261231210100` on, only a super admin takes back the approval of a number while its provider
+     is suspended, because a number that is taken back is free for every account. Everybody else gets
+     `ERR_ILLEGAL_TRANSITION` with the detail `suspended`. Nobody takes on work during a suspension, so
+     nothing is lost by waiting. The staff page says until when it lasts, shows no button that would be
+     refused, and asks a super admin first. The photo can be taken back at any time.
 9. **The photo lies in private storage that gives nothing back** (`kyc-docs`): no app and no website can
    read it, not even for the person who sent it. Staff open it through a link that works for 60 seconds
    and is made only after the opening stands in the log. The page gets the picture and never the link,

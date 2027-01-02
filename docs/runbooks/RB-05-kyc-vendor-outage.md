@@ -74,15 +74,23 @@ an account they opened for somebody.
 
    | Reason | When you refuse the number | When you refuse the photo |
    |---|---|---|
-   | Document unreadable | The number and a new photo | A new photo. The number stays |
-   | Document expired | The number and a new photo | The number and a new photo. If the number is approved already, the same press takes that approval back first |
+   | Document unreadable | The number and a new photo. The photo goes with it in the same press | A new photo. The number stays |
+   | Document expired | The number and a new photo. The photo goes with it in the same press | The number and a new photo. The number goes with it in the same press |
    | Details do not match | The number. The photo stays | A new photo. The number stays |
    | Other | The number. The photo stays | A new photo. The number stays |
+
+   Where the person is asked for both, both are refused: the number first, then the photo, for the same
+   reason. A half that is approved already loses its approval. An app before version 1.7 asks for what is
+   refused and for nothing else, so with the old photo left standing its user would send a new number, and
+   you would have that beside the photo of the old ID. Should only the first of the two go through, the
+   page says so: do the same with the photo.
 
    One half stays only while it waits or is approved itself. *Other* tells the person to ask support for
    details, so tell support why. The page has a word for each half: *In review*, *Approved* or *Rejected*.
    The person reads one for the whole ID: Pending, Verified or Rejected, and before that what is missing.
-6. *This person has sent something new since you opened it* means just that. Open the ID again.
+6. *This person has sent something new since you opened it* means just that. Open the ID again. *This item
+   has already moved on* means that somebody has decided about it since: open it again as well, and look at
+   how the other half stands.
 
 The kinds of ID are the country's own list (RB-08): in Nigeria the NIN, the passport and the driver's
 licence, in Rwanda the national ID, the passport, the driver's licence and the cards for foreign residents and
@@ -107,7 +115,8 @@ page does not say whose the other account is.
 
 1. Tab *Decided* lists what was approved and refused in the last 90 days. *Take back this approval* opens
    the ID and asks for the reason; for any other paper it asks right in the list. An ID that is open has the
-   button under each half that is approved.
+   button under each half that is approved. What the person is asked for next is in the table above, and
+   the other half goes too where it says so.
 2. Read *What follows* before you confirm. The person is not verified any more and gets no new work until
    a new one is approved. An errand that is paid can be finished. One that was agreed and is not paid can no
    longer be paid for, and a customer who pays on a page that was open gets everything back (RB-02,
@@ -115,31 +124,39 @@ page does not say whose the other account is.
 3. *This was decided again in the meantime, so nothing was taken back* means that the approval you saw is
    not the one that stands now. The list is read again: look at it once more.
 
-**While a provider is suspended** the approval of their ID number is not taken back (from
-`20261231210100` on), so with an approved number the photo cannot be refused with *Document expired*
-either. Nobody takes on work during a suspension, so nothing is lost by waiting until it is over. With any
-other reason the photo can be refused, and its approval taken back, at any time.
+**While a provider is suspended** only a super admin takes back the approval of their ID number (from
+`20261231210100` on), because a number that is taken back is free for every account at once. *This provider
+is suspended until* stands in the list and in the open ID, and there is no button for the number. Nobody
+takes on work during a suspension, so nothing is lost by waiting until it is over.
 
-**An approval older than 90 days** is not in the list any more. As long as something else of that ID waits,
-the person is in *ID documents*, and the button is there. With nothing waiting the page has no way to it yet, so
-tell whoever looks after the code. Production opened on 24 December 2026, so this cannot come up there before
-late March 2027. Whoever has to stop working at once can be suspended at any time (*Directory*).
+- The photo can be refused, and its approval taken back, at any time. Only *Document expired* has to wait
+  while the number is approved, because that takes the number along.
+- A number that still waits is decided as always.
+- A super admin has the button, and the page asks them first. It is for a number that belongs to somebody
+  else. The suspension goes on as it was.
+
+**An approval older than 90 days** is not in the list any more. Those of a provider who is suspended are still
+there, and for 90 days after the suspension has ended: at the end of the list, by their own date. As long as
+something else of an ID waits, the person is in *ID documents*, and the button is there. With nothing waiting
+the page has no way to it yet, so tell whoever looks after the code. Production opened on 24 December 2026, so
+this cannot come up there before late March 2027. Whoever has to stop working at once can be suspended at any
+time (*Directory*).
 
 ### Their ID has run out, and the new one has another number
 
-A passport or a licence often gets a new number, and nobody can change an approved number by themselves. When a
-photo is refused with *Document expired* on the officer's page, the approval of the number goes with it, and the
-person is simply asked for the whole new ID. What follows is for everybody else, such as a provider who is
-approved and writes before anybody has asked. The form, too, sends people to *Help & support* where it can take
-a photo and no new number.
+A passport or a licence often gets a new number, and nobody can change an approved number by themselves. When an
+officer refuses either half with *Document expired*, the other one goes with it, and the person is simply asked
+for the whole new ID. What follows is for everybody else, such as a provider who is approved and writes before
+anybody has asked. The form, too, sends people to *Help & support* where it can take a photo and no new number.
 
 1. Support asks whether they have the new ID in their hands, and asks for no number and no picture: those
    belong in the form.
 2. Look whether they have an errand that is agreed and not paid. From the next step on it cannot be paid
    for, and they get no new work until the new ID is approved.
-3. A verification officer takes back the approval of the **number**, with the reason *Document expired*. The
-   page then asks the person for the whole ID. That one step is enough, and it comes first: with the number
-   still approved they could send a photo and nothing else.
+3. A verification officer takes back the approval of the **photo**, with the reason *Document expired*. The
+   approval of the number goes with it in the same press, so that one step is enough. Every version of the
+   app and the website then ask the person for the whole ID. Look at the ID once more: both halves have to
+   say *Rejected*. While the provider is suspended this waits, as said above.
 4. The new ID comes in as any other does. Look for it the same day, because until then this person earns
    nothing.
 

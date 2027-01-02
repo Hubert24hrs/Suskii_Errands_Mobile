@@ -12,9 +12,11 @@ import {
   isWaiting,
   issuerName,
   numberBlock,
-  numberGoesToo,
+  otherGoesToo,
   photoHasNoFile,
   photoWasSent,
+  suspendedNow,
+  takesNumberBack,
 } from '@/lib/idCase';
 import { idTypeLabel, namesItsCountry } from '@/lib/idTypes';
 import { ID_REASONS, reasonOfKey } from '@/lib/kycReasons';
@@ -29,6 +31,7 @@ import { alertText, dangerButton, plainButton, primaryButton, quiet, strong } fr
 import { DocumentOnScreen } from './DocumentOnScreen';
 import { ReasonDialog } from './ReasonDialog';
 import { TakeBackEffects, takeBackTitle } from './TakeBackEffects';
+import { WarningBox } from './WarningBox';
 import type { useIdDesk } from './useIdDesk';
 
 const t = dict.verification.id;
@@ -47,6 +50,12 @@ const CHIPS: Readonly<Record<KycStepStatus, { label: string; tone: 'success' | '
 export function reasonText(key: string | undefined): string {
   const name = reasonOfKey(key) ?? 'other';
   return (words.rejectionReasons as Record<string, string>)[name];
+}
+
+/** What the same press does to the other half, in words. */
+function otherToo(idCase: IdCase, half: IdHalfName, reason: string): string | undefined {
+  const how = otherGoesToo(idCase, half, reason);
+  return how && t.together[half === 'number' ? 'photo' : 'number'][how];
 }
 
 /** When it was sent, and what came of it. */
@@ -121,14 +130,45 @@ function Typed({ details }: { details: IdDetails }) {
 export function IdCaseDrawer({
   desk: { desk, openAgain, openPhoto, onSeen, ask, approve, answer, close, codePrompt },
   mayReview,
+  superAdmin,
 }: {
   desk: ReturnType<typeof useIdDesk>;
   mayReview: boolean;
+  /** Only they take back the approval of a suspended provider's number. */
+  superAdmin: boolean;
 }) {
   if (!desk) return <>{codePrompt}</>;
   const { idCase, shown, question } = desk;
   const photo = idCase?.photo ?? null;
   const files = photo?.uploadRefs ?? [];
+  const suspendedUntil = idCase ? suspendedNow(idCase) : undefined;
+  const suspended = (text: string) =>
+    text.replace('{date}', suspendedUntil ? formatDateTime(suspendedUntil) : '');
+
+  /** Why the approval of the number stays, for everybody but a super admin. */
+  const numberStays = !superAdmin && suspendedUntil ? suspended(words.suspended.kept) : undefined;
+  /** Why what was asked about cannot be done for this reason, or for any. */
+  const blockedFor = (reason: string | undefined): string | undefined => {
+    if (!idCase || !question || !numberStays) return undefined;
+    if (question.half === 'number') {
+      if (!isApproved(idCase.number)) return undefined;
+      return isApproved(idCase.photo) ? `${numberStays} ${words.suspended.photoNow}` : numberStays;
+    }
+    return reason !== undefined && takesNumberBack(idCase, 'photo', reason)
+      ? `${numberStays} ${words.suspended.otherReason}`
+      : undefined;
+  };
+  /** What a super admin is asked first: the server does not ask them. */
+  const warning = (reason: string | undefined) =>
+    idCase &&
+    question &&
+    superAdmin &&
+    suspendedUntil &&
+    (reason === undefined
+      ? question.half === 'number' && isApproved(idCase.number)
+      : takesNumberBack(idCase, question.half, reason)) ? (
+      <WarningBox testId="id-suspended">{suspended(words.suspended.superAdmin)}</WarningBox>
+    ) : null;
 
   /** Why this half cannot be approved now, in words. */
   const blockOf = (half: IdHalfName, of: IdCase): string | undefined => {
@@ -146,6 +186,13 @@ export function IdCaseDrawer({
       half={of[name]}
       warning={name === 'number' && of.numberOnAnotherAccount ? t.otherAccount : undefined}
       block={blockOf(name, of)}
+      stays={
+        name === 'number' && numberStays
+          ? isApproved(of.photo)
+            ? `${numberStays} ${words.suspended.photoNow}`
+            : numberStays
+          : undefined
+      }
       busy={desk.deciding || desk.reading}
       mayReview={mayReview}
       refusal={question === undefined && desk.pressed === name ? desk.refusal : undefined}
@@ -272,12 +319,14 @@ export function IdCaseDrawer({
           error={desk.refusal}
           onConfirm={answer}
           onClose={() => ask(undefined)}
+          block={blockedFor}
           effects={(reason) =>
             reason && question ? (
               <div className={`flex flex-col gap-sm text-body-medium ${strong}`}>
                 <p className={`text-label-large ${quiet}`}>{t.reject.next}</p>
                 <p>{t.asked[askedFor(idCase, question.half, reason)]}</p>
-                {numberGoesToo(idCase, question.half, reason) ? <p>{t.numberToo}</p> : null}
+                <p className="empty:hidden">{otherToo(idCase, question.half, reason)}</p>
+                {warning(reason)}
               </div>
             ) : null
           }
@@ -294,24 +343,30 @@ export function IdCaseDrawer({
           error={desk.refusal}
           onConfirm={answer}
           onClose={() => ask(undefined)}
-          effects={(reason) => {
-            if (!question) return null;
-            const numberToo = reason !== undefined && numberGoesToo(idCase, question.half, reason);
-            return (
-              <TakeBackEffects
-                standing={
-                  isApproved(idCase.number) && isApproved(idCase.photo)
-                    ? words.takeBack.verifiedId
-                    : words.takeBack.unverifiedId
-                }
-                more={[
-                  numberToo ? t.numberToo : undefined,
-                  question.half === 'number' || numberToo ? words.takeBack.numberGone : undefined,
-                  reason && `${t.reject.next}: ${t.asked[askedFor(idCase, question.half, reason)]}`,
-                ]}
-              />
-            );
-          }}
+          block={blockedFor}
+          effects={(reason) =>
+            question ? (
+              <>
+                <TakeBackEffects
+                  standing={
+                    isApproved(idCase.number) && isApproved(idCase.photo)
+                      ? words.takeBack.verifiedId
+                      : words.takeBack.unverifiedId
+                  }
+                  more={[
+                    reason && otherToo(idCase, question.half, reason),
+                    question.half === 'number' ||
+                    (reason !== undefined && takesNumberBack(idCase, 'photo', reason))
+                      ? words.takeBack.numberGone
+                      : undefined,
+                    reason &&
+                      `${t.reject.next}: ${t.asked[askedFor(idCase, question.half, reason)]}`,
+                  ]}
+                />
+                {warning(reason)}
+              </>
+            ) : null
+          }
         />
       ) : null}
       {codePrompt}
@@ -328,6 +383,7 @@ function Half({
   half,
   warning,
   block,
+  stays,
   busy,
   mayReview,
   refusal,
@@ -339,6 +395,8 @@ function Half({
   half: IdHalf | null;
   warning: string | undefined;
   block: string | undefined;
+  /** Why its approval cannot be taken back now. */
+  stays: string | undefined;
   busy: boolean;
   mayReview: boolean;
   refusal: string | undefined;
@@ -354,15 +412,7 @@ function Half({
         <StatusChip label={chip.label} tone={chip.tone} />
         {half ? <span className={`text-body-small ${quiet}`}>{historyOf(half)}</span> : null}
       </div>
-      {warning ? (
-        <p
-          role="alert"
-          data-testid="id-other-account"
-          className="rounded-md border border-warning bg-warning/10 p-md text-body-medium text-ink-primary dark:border-warning-dark dark:bg-warning-dark/20 dark:text-ink-dark-primary"
-        >
-          {warning}
-        </p>
-      ) : null}
+      {warning ? <WarningBox testId="id-other-account">{warning}</WarningBox> : null}
       {isWaiting(half) && mayReview ? (
         <>
           {block ? (
@@ -393,7 +443,12 @@ function Half({
           </div>
         </>
       ) : null}
-      {isApproved(half) && mayReview ? (
+      {isApproved(half) && mayReview && stays ? (
+        <p data-testid="id-number-stays" className={`text-body-medium ${strong}`}>
+          {stays}
+        </p>
+      ) : null}
+      {isApproved(half) && mayReview && !stays ? (
         <div>
           <button
             type="button"

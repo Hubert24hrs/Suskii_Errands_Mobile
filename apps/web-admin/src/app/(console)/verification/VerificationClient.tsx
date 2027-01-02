@@ -12,6 +12,7 @@ import {
   idStepsOf,
   type IdCaseRow,
 } from '@/lib/idCase';
+import { isSuperAdmin } from '@/lib/access';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isAppError, verificationRepository } from '@/lib/repositories';
 import { VERIFICATION_TABS, rowIsOutOfDate, tabOf } from '@/lib/supabase/verificationMappers';
@@ -79,6 +80,7 @@ export function VerificationClient() {
   const role = adminRoles(sessionQuery.data);
   const mayReview = role !== undefined && can(role, 'verification.review');
   const mayRead = role !== undefined && can(role, 'verification.read');
+  const superAdmin = role !== undefined && isSuperAdmin(role);
 
   const [tab, setTab] = useState<Tab>('id_document');
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -348,6 +350,7 @@ export function VerificationClient() {
           loading={decidedQuery.isFetchingNextPage}
           onMore={() => void decidedQuery.fetchNextPage()}
           mayReview={mayReview}
+          superAdmin={superAdmin}
           onOpenId={openDecided}
           onTakenBack={(came) => {
             setNotice(came);
@@ -373,7 +376,7 @@ export function VerificationClient() {
       )}
       {cutOff ? <p className={`text-body-small ${quiet}`}>{t.limitNote}</p> : null}
 
-      <IdCaseDrawer desk={desk} mayReview={mayReview} />
+      <IdCaseDrawer desk={desk} mayReview={mayReview} superAdmin={superAdmin} />
 
       {/* Before the reject dialog, so the dialog opened from it sits on top. */}
       <VerificationDrawer
