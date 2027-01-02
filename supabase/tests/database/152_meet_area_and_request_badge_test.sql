@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(24);
+SELECT plan(25);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e1711111-1111-4111-8111-152152152152', '2348000015201'),   -- A, still signing up
@@ -79,13 +79,19 @@ SELECT pg_temp.act('e1711111-1111-4111-8111-152152152152');
 SET LOCAL ROLE authenticated;
 SELECT lives_ok($$SELECT public.meet_set_area('key-152-area-000000005', 6.447412, 3.470631)$$, 'after six hours it moves');
 RESET ROLE;
--- Moving country clears the area, and the profile is hidden until there is a new one.
+-- Moving country clears the area, and the profile is hidden until there is a new one. The time of the
+-- last one stays, and the limit with it.
 SELECT pg_temp.photo(pg_temp.id('a'));
 SELECT pg_temp.act('e1711111-1111-4111-8111-152152152152');
 SET LOCAL ROLE authenticated;
 SELECT lives_ok($$SELECT public.change_my_country('key-152-country-000001', 'RW')$$, 'A moves to Rwanda');
-SELECT lives_ok($$SELECT public.meet_set_area('key-152-area-000000006', -1.9441, 30.0619)$$,
-  'and sets an area there at once, although the last one is minutes old');
+SELECT throws_ok($$SELECT public.meet_set_area('key-152-area-000000006', -1.9441, 30.0619)$$,
+  'P0001', 'ERR_MEET_RATE_LIMITED', 'and waits there too, because the last area is minutes old');
+RESET ROLE;
+UPDATE public.meet_profiles SET area_set_at = now() - interval '361 minutes' WHERE id = pg_temp.id('a');
+SELECT pg_temp.act('e1711111-1111-4111-8111-152152152152');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT public.meet_set_area('key-152-area-000000009', -1.9441, 30.0619)$$, 'after six hours there is a new one');
 RESET ROLE;
 SELECT is((SELECT status || ':' || country_code FROM public.meet_profiles WHERE id = pg_temp.id('a')), 'active:RW',
   'which brings the profile back');
@@ -102,6 +108,7 @@ RESET ROLE;
 DELETE FROM public.meet_photos WHERE profile_id = pg_temp.id('a');
 SELECT is((SELECT private.meet_refresh_profile(mp.id) || ':' || (mp.newcomer_until IS NULL)
            FROM public.meet_profiles mp WHERE mp.id = pg_temp.id('a')), 'draft:true', 'A moves back, and takes the photo off');
+UPDATE public.meet_profiles SET area_set_at = now() - interval '361 minutes' WHERE id = pg_temp.id('a');
 SELECT pg_temp.act('e1711111-1111-4111-8111-152152152152');
 SET LOCAL ROLE authenticated;
 SELECT lives_ok($$SELECT public.meet_set_area('key-152-area-000000007', 6.447412, 3.470631)$$, 'sets the area in Nigeria again');

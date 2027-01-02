@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(183);
+SELECT plan(188);
 
 CREATE FUNCTION pg_temp.uid(p_user integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $fn$
   SELECT ('e1860000-0000-4000-8000-' || lpad(p_user::text, 12, '0'))::uuid;
@@ -483,6 +483,27 @@ SELECT is((
     SELECT public.get_bootstrap()::text || string_agg(k::text, ' ')
     FROM public.get_my_kyc_profile('provider') k$$) a), ARRAY[true, false],
   'and no app reads any of it back');
+
+-- The person's own copy of their data.
+CREATE FUNCTION pg_temp.in_the_copy(p_user integer) RETURNS jsonb LANGUAGE sql AS $fn$
+  SELECT private.collect_personal_data(pg_temp.uid(p_user)) #> '{account,identity_documents}';
+$fn$;
+SELECT is(pg_temp.in_the_copy(6),
+  '[{"id_type": "nin", "issuing_country": "NG", "first_name": "Ngozi", "last_name": "O''Neil-Ade",
+     "date_of_birth": "1990-05-04"}]'::jsonb,
+  'their copy of their data has the kind of ID, its country, the name and the birth date');
+SELECT ok(private.collect_personal_data(pg_temp.uid(6))::text !~ '18600000006', 'and not the number');
+SELECT is((pg_temp.in_the_copy(1) -> 0) - 'id_type' - 'issuing_country',
+  '{"first_name": null, "last_name": null, "date_of_birth": null}'::jsonb,
+  'an ID that was sent without them says so');
+SELECT is(pg_temp.in_the_copy(9), '[]'::jsonb, 'and somebody without an ID has an empty list');
+INSERT INTO kyc.identity_documents (user_id, id_type, id_number_ciphertext, id_number_blind_index,
+                                    issuing_country, created_at)
+VALUES (pg_temp.uid(6), 'passport', '\x01'::bytea, 'an older one'::bytea, 'GH', now() - interval '1 year');
+SELECT is((SELECT array_agg(d ->> 'id_type' ORDER BY n)
+           FROM jsonb_array_elements(pg_temp.in_the_copy(6)) WITH ORDINALITY x(d, n)),
+  ARRAY['passport', 'nin'], 'an account with several on file has each of them, the oldest first');
+DELETE FROM kyc.identity_documents WHERE user_id = pg_temp.uid(6) AND id_type = 'passport';
 
 -- Corrected, and left alone.
 SELECT is(pg_temp.form(6, 'typo', 'nin', '18600000006', NULL, 'Ngozi', 'Eze', '1990-05-04'),

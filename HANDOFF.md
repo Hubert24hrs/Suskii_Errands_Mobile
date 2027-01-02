@@ -8215,13 +8215,17 @@ word it differently, and never wave a real key through.**
 **The new logo and its blue (ADR-0069, branch `feat/new-logo`, for version 1.7).** What to know when working on it:
 
 - **One picture, one script.** `python apps/mobile/tool/brand/brand_icons.py` writes every icon, the logo in the app, the
-  marks of the three websites and the emails' picture from the two pictures in `tool/brand/source/`. `--store DIR` writes
-  the icon for Google Play, `--hat` puts the December hat on, `--preview DIR` shows the icon in each launcher's shape.
+  marks of the three websites, the picture a chat app shows under a link to them and the emails' picture from the two
+  pictures in `tool/brand/source/`. `--store DIR` writes the icon and the banner for Google Play, `--hat` puts the
+  December hat on, `--preview FILE.png` shows the icon in each launcher's shape.
 - **The public website goes online before the email templates.** They show `https://suskiierrand.com/brand/suskii_email.png`,
   and a server deploy sends the templates along.
 - **Suskii Meet keeps its own colours**, and so do the drawings of Meet and the pin on the map. Everything else reads the
   tokens: `colors.dart` and `tokens.json`, never a number in a page.
-- **It waits for 1.6.1.** Nothing of 1.7 goes into `main` before build 40 is cut.
+- **The payment page can carry it too.** `FLW_LOGO_URL` has no value on the live server, so Flutterwave's page shows no
+  logo. Once the public website is online it can be `https://suskiierrand.com/brand/suskii_email.png`: a setting of the
+  live server, so the owner says yes first.
+- **It waits for 1.6.1.** Nothing of 1.7 goes into `main` before build 40 is out.
 - Google Play needs the new icon and the new banner in the same release (RB-15), and new screenshots after that.
 ## 2026-12-30: the three websites on Next.js 16.5.3 (Claude)
 
@@ -8289,6 +8293,20 @@ Branch `feat/meet-selfie-card`, a part of version 1.7. It is on no server yet.
   *Retry*; a call taken by the person who is being rung; sound in both directions. The tests use a stand-in for the room.
 - Meet's last sign-up page says "being checked" only while no photo is through.
 
+## 2027-01-01: an email when an ID was decided (Claude)
+
+Branch `feat/mail-when-an-id-was-decided`. Database, the worker that sends notices, and what Ask Suskii knows. No app, no website. ADR-0079, OD-109.
+
+- **Who gets it.** A provider whose ID was approved or refused and whose phone got no alert, above all people who only use the website. One email for a decision: "approved" goes out with the step that completes the standing, "refused" with the first refusal of what was sent, and again when something was sent after that and refused, also when it was one half of the ID alone.
+- **`private.notify` names the text (`mail`), the worker decides.** Only the worker knows whether an alert went out in the same run. No other notice carries `mail`, so nothing else is ever sent by email, also not to people whose older settings have that channel on.
+- **Silent without a key.** `RESEND_API_KEY` is set nowhere yet. Without it none goes out and nobody notices anything. The record of the delivery then says `skipped`; on staging the practice sender writes `sent` with the provider `console`, and nothing leaves. An email went out when the record says `sent` and `resend`.
+- **It holds nobody up and leaves nothing behind.** These notices come last in a run, all emails of a run share ten seconds, and one that cannot be sent is given up after seven tries, or at once when the refusal would stay the same. Then the event is closed and `notification_deliveries` says `failed`: the health check warns and does not fail. An ordinary alert that cannot be sent still counts as stuck after eight tries.
+- **An alert that reached one phone has arrived** (`_shared/notifications/fcm.ts`). When the line to a second phone broke, it all went out again every minute, up to eight times.
+- **Two settings:** `mail.id_decisions` switches the emails off, `mail.max_per_day` (30) keeps the free plan's 100 emails a day for the codes of sign-up.
+- **The address is read when the email goes out** (`public.dispatch_mail_address`, for the service role only). It is in no event, no log and no delivery row.
+- **Ask Suskii's facts say that such an email may come**, which is true before the key is set and after it. Nobody has to change them on that day.
+- **Whoever adds an email for another notice** gives it a name where `private.notify` asks for one (today it asks `private.id_decision_mail` alone) and a text in `MAILS` (`_shared/notifications/mail.ts`). A channel switched on in somebody's settings is not enough, on purpose.
+- **For an app version:** somebody who told Android to show no notifications gets neither the alert nor the email, because the app registers the phone all the same.
 ## 2027-01-01: on the website one form or card posts one errand (Claude)
 
 Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no ADR.
@@ -8327,3 +8345,40 @@ Branch `fix/website-posts-one-errand`. Website only: no migration, no app, no AD
 - **How many parts a file may have.** `_shared/media/strip_metadata.ts` takes up to 1,024 parts in a JPEG or a WebP and 8,192 in a PNG; a file with more is `corrupt`, which the worker, the database and the apps know already. The numbers come from what encoders write into 8 MB and are explained beside them. The app's copy of the walk (`image_metadata.dart`) has no such limit and needs none: the picker writes every picture anew.
 - **The light of a large photo is not measured** (over 2 MB with its small copy, or of unknown size). It is checked like every other, and its blur is asked about when that is switched on. The app's own photos have a tenth of that size.
 
+## 2027-01-01: small points before the server parts of 1.7 go live (Claude)
+
+Found when all server parts were tried together with the data, the apps and the websites that are out. Nothing in the update breaks them.
+
+- **The apps leave an empty value out of a call** (`rpcParams` in `supabase_gateway.dart`). A function that wants to hear an empty value needs a default for it, or the call finds no function. `set_request_business_details` has one now (`20261231210000`), so an errand can be made a personal one again in the released apps too. The website sends its null.
+- **Ask Suskii names the IDs each country really takes**: in Nigeria NIN, driver's licence and passport; in Rwanda also the cards for foreign residents and refugees.
+- Ask Suskii may read 5,000 tokens a round instead of 4,000, so that more than the last few messages fit beside its instructions. The money for everybody together stays as it is.
+- `contracts/tools/generate_v1.py` follows `private.do_publish_request`, so the catalogue names what publishing refuses.
+
+Then everything was tried together once more, with Tag along and the email about an ID. What that led to is one migration, `20261231210100`, with its checks in pgTAP 182, 183, 184, 186, 187, 188 and 192. Each function there is the newest one: whoever restates one of them starts from this file.
+
+- **While a provider is suspended, only a super admin takes back the approval of their ID number.** An officer and a country's administrator hear `ERR_ILLEGAL_TRANSITION` with the detail `suspended`, and the same call goes through once the suspension is over. The staff page has to tell this from "somebody else decided it already", which has no detail. A number that is taken back is free for every account at once, so the page asks a super admin first whether it belongs to somebody else. The photo and the other steps can be taken back at any time.
+- **`kyc_decided_steps` keeps the approvals of somebody suspended until 90 days after the suspension**, however old they are, also when it was lifted early (the audit log has that time). The list begins with the newest, so these are at its end. Refusals leave after 90 days, as before.
+- **The copy of somebody's data** has the IDs on file in `account.identity_documents`: kind, country, first name, surname and birth date, and not the number. `account` and not a part of its own, because pgTAP 46 and 143 count sixteen parts.
+- **"Not the same person" ends an agreed Tag along for both**, with the notices that exist, at the decision (`private.meet_part_tag_alongs_of`). Open Tag alongs and waiting requests are left to wait for the next selfie. "Looks under 18" goes its old way: the hold ends it, and the next sweep tells both.
+- **A report about a Tag along with the reason `asking_for_gifts` can end with `content_removed`**, and with no suspension. Not one with the reason `scam_or_money_request`, and nothing else in Meet. The staff page does not offer it yet: `isMoney` in `meetSafety.ts` knows the reason and not the kind.
+- `meet_tag_along_count()` is null for a member whose selfie was approved and whose plan includes Tag along, whatever their main photo is.
+- **The daily selfie job** leaves a selfie alone while its owner is on hold for a case about their age or about a child, and not only for a report. It asks `private.meet_report_hold_reason`, because `hold_reason` keeps the first reason when a second one is added.
+- `private.purge_onsite_contacts` also takes errands in `settlement_pending`.
+- **Ask Suskii explains a lost tick and an errand with a pin in another country.** Both facts are true only where the migrations are, so this file must not reach a server without them; one deployment brings both. The second says that the account has to be switched to the other country and not where, because the apps that are out offer it only when the phone is there. Name the page once an app has one.
+
+## 2027-01-01: Tag along in Meet, the server's part (Claude)
+
+ADR-0071 (written with the papers), branch `feat/meet-tag-along`, migrations `20261231180000` to `20261231180300`, pgTAP 182 to 184. The switch `meet.tag_along` is off.
+
+- What it is: a member with the photo tick and a paid plan says where they are going and when, and one other such member can come along. Everybody else in Meet sees that the feature exists, what it needs and how many people are looking for company, and nothing of a post.
+- Two tables nobody can read and nine functions: `meet_create_tag_along`, `meet_tag_alongs`, `meet_tag_along_count`, `meet_get_tag_along`, `meet_my_tag_alongs`, `meet_ask_tag_along`, `meet_withdraw_tag_along_request`, `meet_respond_tag_along_request`, `meet_cancel_tag_along`. One shape for every reader: `contracts/v1/fixtures/meet/tag-along.json`.
+- The exact place and times belong to the author and to the person they said yes to. Everybody else reads the city, whole kilometres to an area, the day and the part of the day.
+- A yes opens a match (`tag_along_accepted`) and a chat, or takes the pair's live one. A yes that comes too late is answered with `closed`.
+- "Closed" is one word for a no, a taken one, one that has begun, one hidden after a report, a held author and a block. The page, the order of the list, taking a request back, reporting and the export of personal data say the same of each, and no notice follows.
+- Words that may not stand here are answered (`blocked`, with the field and the reason), not raised. Talk of money for company is refused before anything is stored and never counts against its writer; what Meet refuses in every chat counts as it does there. At most 30 texts a day (`texts_per_day`). Somebody who writes that they are under 18, in any field, waits for a person of the team.
+- The report reason `asking_for_gifts` hides a post at once, and staff decide it in Meet's existing queue (kind `meet_tag_along`). Its author is not told.
+- Two people who agreed read the same about it at every moment. A suspension, a hold, a block, the end of the match, another country and a deleted profile or account end it for both, and both are told, in quiet hours too when the outing begins within twelve hours. `private.meet_sweeps()` has the new keys `parted_tag_alongs` and `ended_tag_alongs`.
+- `meet_get_state()` lists `tag_along` and has `unread.tag_along` only where the feature is on. `meet_tag_along_count()` is null for a member with the tick and a plan. With the switch off nothing of it is in any answer, except that `get_bootstrap()` names the switch and its setting, the plans name the perk, and everybody's copy of their data has two empty lists for it, `tag_alongs` and `tag_along_requests`, from the day of the update.
+- With the switch on or off: `change_my_country` takes three real changes a day (`ERR_RATE_LIMITED`), and the six hours between two Meet areas go on in the next country.
+- For the apps: four new codes (`ERR_MEET_TAG_ALONG_NOT_FOUND`, `_CLOSED`, `_LIMIT`, `_TIME_INVALID`), a new notice kind `meet_request` and four notices that need words. `apps/mobile/test/app/meet_l10n_test.dart` asks for the words of the codes.
+- Not yet: the domain and data packages, the app, the console and the papers. The switch goes on after them, and after the tick that follows the main photo is on the server.

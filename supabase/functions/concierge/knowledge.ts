@@ -70,6 +70,13 @@
 // change the way to pay on the checkout, with when not to pay again (ADR-0068). Trip sharing is on in
 // production since 2026-12-24 (OD-93), with links that last 4 hours. Fold these into the source too;
 // help_test.ts guards the list, the payment and the sharing, nothing guards the status names.
+// 2027-01-01: one email, about an ID that was approved or refused (ADR-0079). It goes out only once its
+// key is set, so two new facts and the two about notifications say that it may come, which is true before
+// that day and after it. Fold these into the source too; help_test.ts fails if the old wording returns.
+// The same day, for the server parts of version 1.7: one fact about the blue tick, which belongs to the
+// photos a selfie was compared with (20261230230000), and one about the places of an errand, which lie in the
+// country of the account (20261231110000). Both are so from the deployment that brings these migrations, and
+// the functions go out with them. Fold these into the source too; help_test.ts guards them.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -370,7 +377,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "Settings has switches for push notifications and for Offers & marketing, plus quiet hours. Today notifications reach you only as push notifications on Android phones: nothing is sent by SMS or email yet, and no marketing messages are sent.",
+      "Settings has switches for push notifications and for Offers & marketing, plus quiet hours. Notifications reach you as push notifications on Android phones. Only one may come by email: that your ID was approved or refused, when no push notification reached a phone. Nothing is sent by SMS, and no marketing messages are sent.",
     "w": "everyone",
     "l": false,
   },
@@ -704,7 +711,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s": "Not available yet: Notifications by SMS, email or WhatsApp, and push notifications on iPhone.",
+    "s": "Not available yet: Notifications by SMS or WhatsApp, and push notifications on iPhone.",
     "w": "everyone",
     "l": false,
   },
@@ -751,6 +758,14 @@ export const FACTS: Fact[] = [
     "t": "request_create",
     "s":
       "To post an errand you pick a service, describe the job (3 to 2,000 characters), and give a pickup address with its point on the map: search for the address, use your location or move the pin. If you have saved a home address, it is filled in as the pickup when you haven't set one. For 'Something else' you also type the service's name.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "request_create",
+    "s":
+      "The pickup and the drop-off of an errand, the pins on the map, have to be in the country your Suskii account is set to, Nigeria or Rwanda. With a pin in another country you can save the errand but not post it. To have an errand done there, your account has to be switched to that country first. Then write a new errand, because one you saved keeps the country it was written in.",
     "w": "customer",
     "l": false,
   },
@@ -1502,6 +1517,14 @@ export const FACTS: Fact[] = [
     "t": "provider_start",
     "s":
       "Once Suskii has the number and the photo of your ID, a person, a Verification Officer, checks them by hand. If your app shows a 'Submit for review' button after you have sent both, tap it; if there is none, you have nothing more to do. Suskii does not promise how long the check takes. The answer stands on your verification page.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_start",
+    "s":
+      "When your ID has been approved or refused, a push notification on your Android phone tells you to look. If none reaches a phone, for example because you only use the website, Suskii may send you one short email instead. Your verification page, in the app and on the website, always shows the answer, and the reason if your ID was refused.",
     "w": "provider",
     "l": false,
   },
@@ -2407,6 +2430,14 @@ export const FACTS: Fact[] = [
       "Where photo verification is switched on, you can get the blue verified tick. You agree to Suskii comparing your selfie with your photos, then take a selfie copying a pose within 10 minutes, and a person compares it with your photos. The selfie is deleted 30 days after the review; it is kept longer only while an under-18 or child-safety report about the account is still open.",
     "w": "meet",
     "l": true,
+  },
+  {
+    "a": "meet",
+    "t": "meet_profile",
+    "s":
+      "Your blue tick belongs to the photos your selfie was compared with. It shows while your main photo, the first one on your profile, is one of them. With another main photo the tick disappears, and it comes back by itself once one of the compared photos is first again. A photo you removed and sent again counts as a new one. To keep a new photo first, take a new selfie.",
+    "w": "meet",
+    "l": false,
   },
   {
     "a": "meet",
@@ -3800,6 +3831,14 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Pay only in the app. Never pay a provider in cash or into their own account, and report any provider who asks you to.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "safety",
+    "t": "safety",
+    "s":
+      "Suskii never asks for your password or your ID number by email. The only email about your ID that Suskii may send says that it was approved, or that you should send it again on the website or in the app. If you are not sure that an email is real and not a scam, leave its link alone: open Suskii yourself and look at your verification page.",
     "w": "everyone",
     "l": false,
   },

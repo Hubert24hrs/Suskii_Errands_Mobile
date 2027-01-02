@@ -853,13 +853,15 @@ testers alone. Items 1, 6 and 7 belong to release day.
 
    ```sql
    SELECT key, enabled, rollout_pct, payload FROM public.feature_flags
-   WHERE country_code IS NULL AND key LIKE 'meet.%' AND key <> 'meet.vip' ORDER BY key;
+   WHERE country_code IS NULL AND key LIKE 'meet.%' AND key NOT IN ('meet.vip', 'meet.tag_along')
+   ORDER BY key;
    ```
 
    Then, on a phone in each open country, join with a new account that is not a tester, add a photo and
    see other people.
 
 **Paid plans** open after that, when their own list is complete (RB-20, *Switching `meet.vip` on*).
+**Tag along** (`meet.tag_along`) stays off here. It is opened separately, later.
 
 **To close Meet again**, at any moment and for everybody: switch `meet.v5` off, with its button in the
 console or, when there is nobody to sign, with this in the SQL editor:

@@ -575,6 +575,54 @@ Deno.test("questions about Suskii Meet find what is true now", () => {
   expect("what happens to my meet-ups if Meet is suspended", /The meet-ups you host are cancelled/);
 });
 
+// 2027-01-01 (ADR-0079): one email, about an ID that was approved or refused. It goes out only once its key is
+// set, and nobody changes the facts on that day, so they have to be true before it and after it.
+Deno.test("the facts about emails are true before the first one goes out and after it", () => {
+  for (const f of FACTS) {
+    // Told that there is none, people take a real one for a fraud.
+    assert(!/by SMS or email|SMS, email|not by email|no emails?\b/i.test(f.s), f.s);
+    // And nobody is promised one: it does not come with an alert, nor when the emails of the day are used up.
+    if (/\bemail\b/i.test(f.s) && /\bID was\b|\babout your ID\b/i.test(f.s)) assert(/\bmay\b/.test(f.s), f.s);
+  }
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  const real = /^Suskii never asks for your password or your ID number by email\./;
+  expect("is the email about my ID real", real);
+  expect("I got an email that says please send your ID again", real);
+  expect("is this email from Suskii a scam", real, "safety");
+  const answer = /Your verification page, in the app and on the website, always shows the answer/;
+  expect("how do I know if my ID was approved", answer);
+  expect("how will I be told that my ID was refused", answer, "provider");
+  expect("will I get an email when my ID is approved", /Suskii may send you one short email instead/);
+  expect("do you send notifications by email", /Only one may come by email/);
+  expect("do you send SMS", /^Not available yet: Notifications by SMS or WhatsApp/);
+});
+
+// The same day, for the server parts of version 1.7: the tick follows the main photo (`20261230230000`), and
+// an errand happens in the country of its account (`20261231110000`). Somebody who asks why has to be given
+// the rule itself, so it has to be among the first three facts.
+Deno.test("a lost tick and a place in another country are explained", () => {
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area, 3);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  // The apps that are out cannot put the photos in another order, so people remove one and send it again.
+  const tick =
+    /^Your blue tick belongs to the photos your selfie was compared with\. .* removed and sent again counts as a new one\. .* take a new selfie\.$/;
+  expect("Why did my blue tick disappear?", tick);
+  expect("I changed my main photo and lost the verified tick", tick);
+  expect("How do I get my blue tick back?", tick, "meet");
+  expect("I removed my photo and uploaded the same one again and the tick is gone", tick);
+  const place = /have to be in the country your Suskii account is set to, .* one you saved keeps the country/;
+  expect("Why can I not post my errand, the pin is in another country?", place);
+  expect("I live in Rwanda and want an errand done in Nigeria", place);
+  expect("can I order an errand in another country", place, "errands");
+  // The apps that are out have no page where somebody picks the country, so no fact may send people to one.
+  for (const f of FACTS) assert(!/(?:change|switch|pick)[^.]*country[^.]*\bin Settings\b/i.test(f.s), f.s);
+});
+
 // Facts are read out to members, so none may speak of our own papers, vendors or code.
 Deno.test("no fact speaks of what only people inside the project know", () => {
   const inside =

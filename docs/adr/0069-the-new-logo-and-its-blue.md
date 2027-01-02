@@ -4,7 +4,7 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-30 |
-| Deciders | Owner (2026-12-30: supplied the picture, chose the icon and the colours from two sheets) |
+| Deciders | Owner (2026-12-30: supplied the picture, chose the icon and the colours from two sheets; 2026-12-31: used the test app in this look on their own phone and kept it) |
 | Supersedes | [ADR-0019](0019-brand-from-the-logo.md): the logo, the icon and the palette taken from it. Its rules stand: the tokens are the only place for colours, dark first, every pair at WCAG AA, one picture and one script behind every icon. The launcher half of decision 3 in [ADR-0043](0043-doodle-wallpaper-holiday-hat-and-home-buttons.md): how the hat gets onto the icon |
 | Related | `apps/mobile/tool/brand/brand_icons.py`, `packages/suskii_design/lib/src/tokens/colors.dart`, `packages/design-tokens/tokens.json` |
 
@@ -25,9 +25,11 @@ Two things followed from the picture itself:
 
 1. **One picture, one script.** `brand_icons.py` writes every icon and logo file from the owner's
    picture: the adaptive icon's two layers, the icon of Android 7, the iOS icons, the launch
-   image, the in-app logo and the marks of the three websites. It cuts the S out with its rim and
-   spreads the blue behind it over the whole square, so that every launcher shape is filled. The
-   older two scripts and the kept copies of the old icons are gone.
+   image, the in-app logo, the marks of the three websites with their icon for an iPhone's home
+   screen, the picture a chat app shows under a link to the two public ones, and Google Play's
+   icon and banner. It cuts the S out with its rim and spreads the blue behind it over the whole
+   square, so that every launcher shape is filled. The older two scripts and the kept copies of
+   the old icons are gone.
 2. **Icons leave out the smallest line of words** ("Find Services | Connect & Meet"): the owner
    chose this version, because nobody can read that line at icon size. Inside the app, on the
    websites and on Google Play the whole logo is shown.

@@ -273,7 +273,8 @@ export function PickupMap({
           // About a grid cell across: an area, never a spot.
           radius: 600,
           strokeWeight: 0,
-          fillColor: '#FF6A2E',
+          // The brand's blue for light screens: the map is light in both themes.
+          fillColor: '#0B3BB5',
           fillOpacity: 0.18,
           clickable: false,
         }),

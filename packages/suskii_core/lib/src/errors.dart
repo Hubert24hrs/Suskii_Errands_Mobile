@@ -148,6 +148,13 @@ abstract final class ErrorCodes {
   static const String meetRateLimited = 'ERR_MEET_RATE_LIMITED';
   static const String meetDailyLimit = 'ERR_MEET_DAILY_LIMIT';
 
+  /// Tag along: gone, hidden and not theirs to see are one answer.
+  static const String meetTagAlongNotFound = 'ERR_MEET_TAG_ALONG_NOT_FOUND';
+  static const String meetTagAlongClosed = 'ERR_MEET_TAG_ALONG_CLOSED';
+  static const String meetTagAlongLimit = 'ERR_MEET_TAG_ALONG_LIMIT';
+  static const String meetTagAlongTimeInvalid =
+      'ERR_MEET_TAG_ALONG_TIME_INVALID';
+
   /// Covers blocked, paused, held, suspended, far and missing alike. Never
   /// explain which: there is no oracle.
   static const String meetProfileNotFound = 'ERR_MEET_PROFILE_NOT_FOUND';

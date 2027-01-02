@@ -274,12 +274,33 @@ class _StartBody extends StatelessWidget {
             onPressed: onStart,
           ),
           const SizedBox(height: SSpacing.sm),
-          SButton(
-            label: closeLabel,
-            variant: SButtonVariant.ghost,
-            onPressed: onClose,
-          ),
+          _CloseButton(label: closeLabel, onPressed: onClose),
         ],
+      ),
+    );
+  }
+}
+
+/// The ghost button takes its colour from the theme, and this page stands on
+/// the opposite of the theme.
+class _CloseButton extends StatelessWidget {
+  const _CloseButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Theme(
+      data: theme.copyWith(
+        colorScheme: scheme.copyWith(primary: scheme.inversePrimary),
+      ),
+      child: SButton(
+        label: label,
+        variant: SButtonVariant.ghost,
+        onPressed: onPressed,
       ),
     );
   }
@@ -324,11 +345,7 @@ class _ErrorBody extends StatelessWidget {
           const SizedBox(height: SSpacing.xl),
           SButton(label: retryLabel, onPressed: onRetry),
           const SizedBox(height: SSpacing.sm),
-          SButton(
-            label: closeLabel,
-            variant: SButtonVariant.ghost,
-            onPressed: onClose,
-          ),
+          _CloseButton(label: closeLabel, onPressed: onClose),
         ],
       ),
     );

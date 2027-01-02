@@ -82,33 +82,43 @@ export class FcmSender implements NotificationSender {
     let sent = 0;
     let lastReason = "fcm_failed";
     for (const device of devices) {
-      const response = await this.fetchFn(url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          message: {
-            token: device.pushToken,
-            notification: { title: TITLE, body: text },
-            data,
-            android: message.alert === "job"
-              ? { priority: "high", ttl, notification: JOB_ALERT }
-              : { priority: message.urgent ? "high" : "normal", ttl },
-          },
-        }),
-        signal,
-      });
-      if (response.ok) {
-        sent++;
-        continue;
-      }
-      const error = await readError(response);
-      lastReason = `fcm_${error.status.toLowerCase() || response.status}`;
-      if (isDeadToken(response.status, error)) {
-        await this.options.onDeadToken(device.deviceId);
-        lastReason = "fcm_dead_token";
+      try {
+        const response = await this.fetchFn(url, {
+          method: "POST",
+          headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            message: {
+              token: device.pushToken,
+              notification: { title: TITLE, body: text },
+              data,
+              android: message.alert === "job"
+                ? { priority: "high", ttl, notification: JOB_ALERT }
+                : { priority: message.urgent ? "high" : "normal", ttl },
+            },
+          }),
+          signal,
+        });
+        if (response.ok) {
+          sent++;
+          continue;
+        }
+        const error = await readError(response);
+        lastReason = `fcm_${error.status.toLowerCase() || response.status}`;
+        if (isDeadToken(response.status, error)) {
+          await this.options.onDeadToken(device.deviceId);
+          lastReason = "fcm_dead_token";
+        }
+      } catch (error) {
+        // Nobody has the alert yet, so the worker counts this try and all of them are asked again in a minute.
+        // The phone seen last comes first: going on, an old address nobody looks at any more could take the
+        // alert, and the phone in use would never get it.
+        if (sent === 0) throw error;
+        // What arrived on one phone has arrived, whatever the line to another one does. Thrown, it would all be
+        // sent again every minute, and the phone that has the alert would get it up to eight times.
       }
     }
-    return sent > 0 ? { ok: true, provider: this.name } : { ok: false, provider: this.name, reason: lastReason };
+    if (sent > 0) return { ok: true, provider: this.name };
+    return { ok: false, provider: this.name, reason: lastReason };
   }
 }
 

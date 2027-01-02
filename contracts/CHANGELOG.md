@@ -6,6 +6,62 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: the parts of version 1.7 together (2027-01-01, `20261231210100`). No argument and no shape changes, except
+for one list more in the copy of somebody's data, which no app reads.
+- **`reopen_kyc_step`** answers `ERR_ILLEGAL_TRANSITION` with the detail `suspended` for an ID number whose provider is
+  suspended, to everybody but a super admin. Nothing is changed by the call, and the same one goes through once the
+  suspension is over. The photo of the ID and every other step can be taken back at any time, as before.
+- **`kyc_decided_steps`** also has approvals that are older than 90 days, while their provider is suspended and for 90
+  days after that. The newest still come first, so these are at the end. A refusal leaves after 90 days, as before.
+- **`meet_tag_along_count`** is null for a member whose plan includes Tag along and whose selfie was approved, also while
+  another main photo keeps the tick away. Somebody without the approval or without the plan reads the number.
+- **`admin_meet_decide_verification`**: `not_same_person` also ends what the member had agreed in a Tag along, for both,
+  as `underage_appearance` does. Both get the notices that exist (`notification.meet.tag_along.left` and
+  `.called_off`), and the author's Tag along is open again when it has not begun. What nobody has said yes to waits for
+  the next selfie. The other reasons change nothing of it.
+- **`admin_meet_resolve_report`** takes the outcome `content_removed` for a report about a Tag along (`subject_kind`
+  `meet_tag_along`) with the reason `asking_for_gifts`: the Tag along comes down, or the request loses its words, and
+  the report is `actioned`. Every other report about money is ended as before.
+- **The copy of somebody's data** has `account.identity_documents`, a list: `id_type`, `issuing_country`, `first_name`,
+  `last_name`, `date_of_birth`, the last three null where the form did not ask. The number is not in it.
+- A selfie that waits also waits for a case about its owner's age, not only for a report, before it ends as `expired`.
+- The name and number of the person at the place go 90 days after an errand that waits for its provider to be paid out
+  (`settlement_pending`), as after every other one that is over.
+
+**MINOR**: small points (2027-01-01, `20261231210000`).
+- **`set_request_business_details`**: `p_organization_id` may be left out, which means that there is no business. The
+  released apps leave an empty value out of a call, so for them an errand can be made a personal one again.
+- **`publish_request`** names `ERR_PLACE_OUTSIDE_COUNTRY` in the catalogue. It has answered it since `20261231110000`.
+
+**MINOR**: Tag along in Meet, switched off (2026-12-30, `20261231180000` to `20261231180300`, ADR-0071). While the
+flag `meet.tag_along` is off nothing of it shows on any screen of an app in use. New to them are only the flag and the
+setting of that name in `get_bootstrap` and the perk `tag_along` in the plans, and they ignore all three. They need to
+know none of it once it is on either: they ignore a feature and a perk they do not name.
+- **New functions.** `meet_tag_alongs`, `meet_get_tag_along`, `meet_my_tag_alongs`, `meet_create_tag_along`,
+  `meet_ask_tag_along`, `meet_respond_tag_along_request`, `meet_withdraw_tag_along_request` and `meet_cancel_tag_along`.
+  Every reader gets the same shape, with null for what is not theirs to know: `v1/fixtures/meet/tag-along.json`. With
+  the flag off they answer `ERR_FEATURE_UNAVAILABLE`, but calling off, taking back and saying no stay possible.
+  `meet_tag_along_count` is for somebody who does not take part yet: how many people here look for company, a number
+  up to 100 and nothing else, and null for whoever has the tick and a plan.
+- **Answers, not errors.** What may not be written is answered, as in a chat: `meet_create_tag_along` has the `status`
+  `posted` or `blocked`, with the `field` and the `reason`, and `meet_ask_tag_along` has `sent` or `blocked`. A yes that
+  comes too late is answered with `closed`. After `texts_per_day` texts both answer `ERR_RATE_LIMITED`.
+- **Codes.** `ERR_MEET_TAG_ALONG_NOT_FOUND`, `ERR_MEET_TAG_ALONG_CLOSED`, `ERR_MEET_TAG_ALONG_LIMIT` and
+  `ERR_MEET_TAG_ALONG_TIME_INVALID`. `ERR_MEET_PERK_REQUIRED` names the perk `tag_along`, and
+  `ERR_MEET_PROFILE_INCOMPLETE` has the detail `paused` here.
+- **Where it shows.** `meet_get_state` lists the feature `tag_along`, and has `unread.tag_along`, only for whom it is
+  on. `remote_config` has the setting `meet.tag_along`, and `meet.tiers` the perk in Premium, so in Gold too, and in
+  VIP. An app says nothing about it on the page of the plans before the feature is listed.
+- **Around it.** `notification_kind` has `meet_request`, counted with likes and winks in the settings. `meet_report` takes
+  the subject `meet_tag_along`, and `admin_meet_moderation_queue` returns it with the content of a Tag along or of a
+  request for one. A match can begin with a yes to a request (`state-machines/meet_match.json`, transitions 8 and 9).
+- **On the way out.** `meet_unmatch`, `meet_block`, `change_my_country`, `meet_delete_profile` and
+  `request_account_deletion` also end what the person had agreed here, and tell whoever was counting on it. Their
+  arguments and answers are the same. What two people had agreed and may not keep any more, because of a decision about
+  one of them, reads so to both at once, and both are told within five minutes.
+- **Changing country, with the flag on or off.** `change_my_country` answers `ERR_RATE_LIMITED` for the fourth real
+  change in a day, and the six hours between two Meet areas go on in the next country: `meet_set_area` can answer
+  `ERR_MEET_RATE_LIMITED` there. The released apps have words for both.
 **MINOR**: ordering at home from abroad, the server's part (2026-12-31, `20261231110000` to `20261231110500`,
 ADR-0074). Every function keeps its arguments and its answer, and the released apps go on as before; for the one new
 code they show their general error.

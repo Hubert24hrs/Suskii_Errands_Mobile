@@ -1,7 +1,9 @@
 import { assertEquals } from "@std/assert";
+import { ResendSender } from "../_shared/notifications/mail.ts";
 import {
   ConsoleNotificationSender,
   consoleSenders,
+  type DeliveryResult,
   type NotificationMessage,
   type NotificationSender,
   payloadIsSafe,
@@ -120,6 +122,285 @@ Deno.test("a channel with no sender is skipped, not failed", async () => {
   await createNotificationsWorker(d)();
   // Nothing went wrong; something is not configured, and the two deserve different alerts.
   assertEquals(calls, ["push:sent:console:", "whatsapp:skipped:none:no_sender_configured", "complete:1"]);
+});
+
+// ---------------------------------------------------------------------------
+// The email about an ID that was decided (ADR-0079). The channel "email" alone means nothing: before 1.6.1 both
+// apps stored it as on with any other switch.
+// ---------------------------------------------------------------------------
+Deno.test("the email a notice names reaches the sender, and a notice without one is done all the same", async () => {
+  const named: (string | undefined)[] = [];
+  const s = senders();
+  s.set("push", {
+    name: "fcm",
+    channel: "push",
+    send: () => Promise.resolve({ ok: false, provider: "fcm", reason: "no_registered_device" }),
+  });
+  s.set("email", {
+    name: "resend",
+    channel: "email",
+    send: (m: NotificationMessage) => {
+      named.push(m.mail);
+      return Promise.resolve(
+        m.mail
+          ? { ok: true, provider: "resend" }
+          : { ok: false, skipped: true, provider: "resend", reason: "no_mail_for_this_notice" },
+      );
+    },
+  });
+  const { deps: d, calls } = deps([
+    notification(["push", "email"], { mail: "id_refused" }),
+    { ...notification(["push", "email"]), id: 2 },
+    { ...notification(["push", "email"], { mail: 7 }), id: 3 },
+  ], { senders: s });
+  const result = await createNotificationsWorker(d)();
+  // The one that names an email comes last.
+  assertEquals(named, [undefined, undefined, "id_refused"]);
+  assertEquals(result, { claimed: 3, completed: 3, failed: 0, delivered: 1 });
+  assertEquals(calls, [
+    ...[2, 3].flatMap((id) => [
+      "push:skipped:fcm:no_registered_device",
+      "email:skipped:resend:no_mail_for_this_notice",
+      `complete:${id}`,
+    ]),
+    "push:skipped:fcm:no_registered_device",
+    "email:sent:resend:",
+    "complete:1",
+  ]);
+});
+
+Deno.test("the email goes out only when no alert did", async () => {
+  const email: NotificationSender = {
+    name: "resend",
+    channel: "email",
+    send: () => Promise.resolve({ ok: true, provider: "resend" }),
+  };
+  const withPush = (answer: { ok: boolean; reason?: string }) => {
+    const s = senders();
+    s.set("push", { name: "fcm", channel: "push", send: () => Promise.resolve({ provider: "fcm", ...answer }) });
+    return s.set("email", email);
+  };
+  for (
+    const [push, expected] of [
+      [{ ok: true }, ["push:sent:fcm:", "email:skipped:none:push_was_sent"]],
+      // The app was deleted, or Google is out: the person still learns it.
+      [{ ok: false, reason: "fcm_dead_token" }, ["push:failed:fcm:fcm_dead_token", "email:sent:resend:"]],
+      [{ ok: false, reason: "no_registered_device" }, ["push:skipped:fcm:no_registered_device", "email:sent:resend:"]],
+    ] as const
+  ) {
+    // The order on the event does not matter.
+    const { deps: d, calls } = deps([notification(["email", "push"], { mail: "id_approved" })], {
+      senders: withPush(push),
+    });
+    await createNotificationsWorker(d)();
+    assertEquals(calls, [...expected, "complete:1"]);
+  }
+  // Alerts are switched off, so there is nothing to wait for.
+  const { deps: d, calls } = deps([notification(["email"], { mail: "id_approved" })], {
+    senders: withPush({ ok: true }),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, ["email:sent:resend:", "complete:1"]);
+});
+
+Deno.test("what was recorded about ordinary notices is recorded as before", async () => {
+  // Somebody with the old setting: the alert went out, and nobody sends emails here.
+  const { deps: d, calls } = deps([notification(["push", "email"])], { senders: sendersWith({ push: { ok: true } }) });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, ["push:sent:fcm:", "email:skipped:none:no_sender_configured", "complete:1"]);
+});
+
+/** Senders that always give these answers, and none for a channel that has no answer here. */
+function sendersWith(answers: { push?: Partial<DeliveryResult>; email?: Partial<DeliveryResult> | Error }) {
+  const s = new Map<string, NotificationSender>();
+  for (const [channel, name] of [["push", "fcm"], ["email", "resend"]] as const) {
+    const answer = answers[channel];
+    if (!answer) continue;
+    s.set(channel, {
+      name,
+      channel,
+      send: () =>
+        answer instanceof Error ? Promise.reject(answer) : Promise.resolve({ ok: false, provider: name, ...answer }),
+    });
+  }
+  return s;
+}
+const noPhone = { reason: "no_registered_device" };
+const mailEvent = (attempts: number) => ({ ...notification(["push", "email"], { mail: "id_approved" }), attempts });
+
+Deno.test("an email that could not be sent is tried again when nothing else reached them", async () => {
+  const { deps: d, calls } = deps([mailEvent(1)], {
+    senders: sendersWith({ push: noPhone, email: { reason: "resend_503" } }),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, [
+    "push:skipped:fcm:no_registered_device",
+    "email:failed:resend:resend_503",
+    "fail:1:ERR_NOTIFICATION_UNDELIVERED:true",
+  ]);
+});
+
+Deno.test("a refusal that would stay ends it at once, unless the alert may still get through", async () => {
+  const email = { reason: "resend_daily_quota_exceeded", final: true };
+  for (const [push, again] of [[noPhone, false], [{ reason: "fcm_unavailable" }, true]] as const) {
+    const { deps: d, calls } = deps([mailEvent(1)], { senders: sendersWith({ push, email }) });
+    const result = await createNotificationsWorker(d)();
+    assertEquals(calls.slice(1), [
+      "email:failed:resend:resend_daily_quota_exceeded",
+      `fail:1:ERR_NOTIFICATION_UNDELIVERED:${again}`,
+    ]);
+    assertEquals(result, { claimed: 1, completed: 0, failed: 1, delivered: 0 });
+  }
+});
+
+/** One event in a queue that hands it out and takes it back as `private.claim_outbox` and its neighbours do. */
+function queueOf(event: ClaimedEvent) {
+  const row = { ...event, attempts: 0, open: true, error: "" };
+  // Whether `outbox_stuck` would have counted it at any moment, also while a run is at work.
+  const queue = { row, stuck: false };
+  const look = () => void (queue.stuck ||= row.open && row.attempts >= 8);
+  return Object.assign(queue, {
+    claim: () => {
+      if (!row.open || row.attempts >= 8) return Promise.resolve([]);
+      row.attempts++;
+      look();
+      return Promise.resolve([{ ...row }]);
+    },
+    complete: () => Promise.resolve(void (row.open = false)),
+    fail: (_id: number, reason: string, retry: boolean) => {
+      Object.assign(row, { error: reason, open: retry });
+      return Promise.resolve(look());
+    },
+  });
+}
+
+Deno.test("a mail company that is away for an hour never looks like a queue that is stuck", async () => {
+  for (
+    const [push, email, reason] of [
+      [noPhone, { reason: "resend_503" }, "resend_503"],
+      [noPhone, new TypeError("connection reset"), "sender_threw"],
+      // Google is away as well. With a working mail company this one would be done after one try.
+      [{ reason: "fcm_unavailable" }, { reason: "resend_503" }, "resend_503"],
+    ] as const
+  ) {
+    const queue = queueOf(mailEvent(0));
+    const { deps: d, calls } = deps([], { ...queue, senders: sendersWith({ push, email }) });
+    for (let minute = 0; minute < 60; minute++) await createNotificationsWorker(d)();
+    assertEquals(queue.stuck, false);
+    assertEquals([queue.row.open, queue.row.error], [false, "ERR_NOTIFICATION_UNDELIVERED"]);
+    assertEquals(calls.filter((c) => c.startsWith("email")), Array(7).fill(`email:failed:resend:${reason}`));
+  }
+});
+
+Deno.test("nor does one of our own calls that fails after the last try", async () => {
+  const { deps: d, calls } = deps([mailEvent(7)], {
+    senders: sendersWith({ push: noPhone, email: { reason: "resend_503" } }),
+    recordDelivery: (_id, _user, channel) =>
+      channel === "email" ? Promise.reject(new Error("no database")) : Promise.resolve(),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, ["fail:1:ERR_INTERNAL:false"]);
+});
+
+Deno.test("an alert that cannot be sent still sounds the alarm, as it did before there were emails", async () => {
+  for (
+    const [name, event, email] of [
+      ["an ordinary notice", notification(["push"]), undefined],
+      ["an ID that was decided, without the key for emails", mailEvent(0), undefined],
+      ["an ID that was decided, and the day's emails are used up", mailEvent(0), {
+        skipped: true,
+        reason: "mail_day_full",
+      }],
+    ] as const
+  ) {
+    const queue = queueOf(event);
+    const { deps: d } = deps([], { ...queue, senders: sendersWith({ push: { reason: "fcm_unavailable" }, email }) });
+    for (let minute = 0; minute < 10; minute++) await createNotificationsWorker(d)();
+    assertEquals([queue.stuck, queue.row.open], [true, true], name);
+  }
+  // Nor is it given up early when a call of ours fails.
+  for (const event of [notification(["push"]), mailEvent(0)]) {
+    const { deps: d, calls } = deps([{ ...event, attempts: 8 }], {
+      pushTargets: () => Promise.reject(new Error("no database")),
+    });
+    await createNotificationsWorker(d)();
+    assertEquals(calls, ["fail:1:ERR_INTERNAL:true"]);
+  }
+});
+
+Deno.test("no alert and no call waits for an email: the notices that name one come last", async () => {
+  const order: string[] = [];
+  const spy = (channel: "push" | "email"): NotificationSender => ({
+    name: channel,
+    channel,
+    send: (m) => {
+      order.push(`${channel} ${m.notificationId}`);
+      return Promise.resolve(
+        channel === "push" ? { ok: false, provider: "fcm", ...noPhone } : { ok: true, provider: "resend" },
+      );
+    },
+  });
+  const event = (id: number, extra: Record<string, unknown> = {}): ClaimedEvent => ({
+    ...notification(extra.mail ? ["push", "email"] : ["push"], { notification_id: id, ...extra }),
+    id,
+  });
+  // As the database handed them out: the others keep their order.
+  const claimed = [
+    event(11, { mail: "id_refused" }),
+    event(14, { kind: "call_incoming" }),
+    event(12),
+    event(13, { mail: "id_approved" }),
+    event(10),
+  ];
+  const { deps: d } = deps(claimed, { senders: new Map([["push", spy("push")], ["email", spy("email")]]) });
+  await createNotificationsWorker(d)();
+  assertEquals(order, ["push 14", "push 12", "push 10", "push 11", "email 11", "push 13", "email 13"]);
+});
+
+/** Writes down every time limit that is asked for, and lets each of them pass in no time. */
+async function withShortLimits(work: () => Promise<unknown>): Promise<number[]> {
+  const asked: number[] = [];
+  const real = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    asked.push(ms);
+    return real.call(AbortSignal, 20);
+  };
+  try {
+    await work();
+  } finally {
+    AbortSignal.timeout = real;
+  }
+  return asked;
+}
+
+Deno.test("a mail company that does not answer costs a run ten seconds, however many emails wait", async () => {
+  let left = 0;
+  const s = sendersWith({ push: noPhone });
+  s.set(
+    "email",
+    new ResendSender({
+      apiKey: "made-up",
+      system: "project-a",
+      address: () => Promise.resolve({ address: "ada@example.com", reason: null }),
+      // As `fetch` does it: with a limit that has passed, nothing leaves the house.
+      fetch: ((_url: string, { signal }: RequestInit) =>
+        new Promise((_, reject) => {
+          if (signal!.aborted) return reject(signal!.reason);
+          left++;
+          signal!.addEventListener("abort", () => reject(signal!.reason));
+        })) as unknown as typeof fetch,
+    }),
+  );
+  const { deps: d, calls } = deps([1, 2, 3].map((id) => ({ ...mailEvent(1), id })), { senders: s });
+  const asked = await withShortLimits(createNotificationsWorker(d));
+  // One for each alert, one for all emails.
+  assertEquals(asked, [10_000, 10_000, 10_000, 10_000]);
+  assertEquals(left, 1);
+  // The others were not sent, and the next run tries them.
+  assertEquals(
+    calls.filter((c) => c.startsWith("fail")),
+    [1, 2, 3].map((n) => `fail:${n}:ERR_NOTIFICATION_UNDELIVERED:true`),
+  );
 });
 
 Deno.test("a sender that throws is a failed delivery, not a dead batch", async () => {

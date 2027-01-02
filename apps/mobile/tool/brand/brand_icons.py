@@ -3,13 +3,14 @@
     python apps/mobile/tool/brand/brand_icons.py                   # write all of them
     python apps/mobile/tool/brand/brand_icons.py --hat             # the launcher icons in the Santa hat
     python apps/mobile/tool/brand/brand_icons.py --preview OUT.png # how launchers crop the icon
-    python apps/mobile/tool/brand/brand_icons.py --store DIR       # Google Play's icon
+    python apps/mobile/tool/brand/brand_icons.py --store DIR       # Google Play's icon and banner
 
 The picture is a blue tile with round corners on white, and on it a white S that carries the
 drawing and the words. A launcher cuts its own shape, so the tile cannot be used there as it is:
 the S is cut out together with its rim, and the blue behind it is spread smoothly over a whole
 square. Where the logo stands on its own (in the app, on the websites) it is the tile, with
-clear corners.
+clear corners. An iPhone's home screen cuts its own shape too, so the websites' apple-icon.png is
+the square.
 
 At icon size nobody can read the smallest line of words, so icons use a second picture without
 it, source/suskii_logo_icon.webp (the owner chose it on 30 December 2026). Google Play shows the
@@ -26,7 +27,7 @@ import math
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy import ndimage
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +41,7 @@ RES = APP / "android" / "app" / "src" / "main" / "res"
 DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 IOS = APP / "ios" / "Runner" / "Assets.xcassets"
 DESIGN = ROOT / "packages" / "suskii_design" / "assets" / "brand"
+FONTS = ROOT / "packages" / "suskii_design" / "assets" / "fonts"
 WEB = [ROOT / "apps" / name for name in ("web-customer", "web-marketing", "web-admin")]
 
 N = 1080
@@ -146,6 +148,43 @@ def square(art: Artwork, size: int, mark: Image.Image, width: float) -> Image.Im
     return out.convert("RGB").resize((size, size), Image.LANCZOS)
 
 
+def banner(art: Artwork, width: int, height: int) -> Image.Image:
+    """The logo beside the app's name, on the logo's own blue. Drawn at twice the size."""
+    k = 2 * width / 1024
+    size = (2 * width, 2 * height)
+    top = (size[1] - 500 * k) / 2
+
+    def at(x: float, y: float) -> tuple[int, int]:
+        return round(x * k), round(top + y * k)
+
+    ys, xs = np.mgrid[0 : size[1], 0 : size[0]]
+    along = xs / size[0] * 0.62 + ys / size[1] * 0.38
+    blues = [(11, 86, 205), (10, 58, 178), (8, 34, 128), (9, 40, 146)]
+    planes = [np.interp(along, (0, 0.38, 0.78, 1), channel) for channel in zip(*blues)]
+    out = Image.fromarray(np.dstack(planes).astype(np.uint8)).convert("RGBA")
+
+    # A soft light behind the tile, or its blue would run into the blue around it.
+    tile = art.tile.resize((round(372 * k),) * 2, Image.LANCZOS)
+    light = Image.new("L", size)
+    ImageDraw.Draw(light).rounded_rectangle((*at(60, 64), *at(432, 436)), round(82 * k), fill=130)
+    glow = Image.new("RGBA", size)
+    glow.paste((90, 160, 255, 255), (0, 0), light.filter(ImageFilter.GaussianBlur(20 * k)))
+    out.alpha_composite(glow)
+    out.alpha_composite(tile, at(60, 64))
+
+    draw = ImageDraw.Draw(out)
+    for y, text, name, px, weight, colour in (
+        (128, "Suskii", "Sora", 76, 700, (255, 255, 255)),
+        (222, "Errands & Meet", "Sora", 50, 700, (255, 255, 255)),
+        (308, "Get errands done near you.", "Manrope", 29, 500, (224, 234, 255)),
+        (350, "Meet new people.", "Manrope", 29, 500, (224, 234, 255)),
+    ):
+        font = ImageFont.truetype(FONTS / f"{name}-Variable.ttf", round(px * k))
+        font.set_variation_by_axes([weight])
+        draw.text(at(484, y), text, font=font, fill=colour)
+    return out.convert("RGB").resize((width, height), Image.LANCZOS)
+
+
 def launcher(art: Artwork, hat: bool) -> tuple[Image.Image, Image.Image]:
     """The adaptive icon's two layers at 432 px (108 dp, four pixels a dp)."""
     mark = art.hatted() if hat else art.mark
@@ -194,6 +233,17 @@ def write_logos(logo: Artwork, icon: Artwork) -> None:
         icon.tile.resize((256, 256), Image.LANCZOS).save(
             app / "src" / "app" / "icon.png", optimize=True
         )
+        square(icon, 180, icon.mark, SQUARE).save(
+            app / "src" / "app" / "apple-icon.png", optimize=True
+        )
+    # What a chat app shows under a link. A JPEG, because WhatsApp leaves out a heavy picture.
+    shared = banner(logo, 1200, 630)
+    for name in ("web-customer", "web-marketing"):
+        shared.save(
+            ROOT / "apps" / name / "src" / "app" / "opengraph-image.jpg",
+            quality=88,
+            optimize=True,
+        )
     # The emails' picture: many mail programs cannot draw a WebP, and no email carries a file.
     logo.tile.resize((144, 144), Image.LANCZOS).save(
         ROOT / "apps" / "web-marketing" / "public" / "brand" / "suskii_email.png", optimize=True
@@ -232,6 +282,7 @@ def main() -> None:
     if args.store:
         args.store.mkdir(parents=True, exist_ok=True)
         square(logo, 512, logo.mark, SQUARE).save(args.store / "play-icon-512.png", optimize=True)
+        banner(logo, 1024, 500).save(args.store / "feature-graphic-1024x500.png", optimize=True)
         return
     write_launcher(icon, args.hat)
     if not args.hat:

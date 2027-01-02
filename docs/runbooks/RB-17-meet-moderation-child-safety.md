@@ -60,7 +60,9 @@ The console's Meet queues are ordered by priority, then by `sla_due_at`:
 | 5 | Text holds (bio, prompts, chat holds for `sexual`) | 48 hours |
 
 "Asking for money or gifts" reports are priority 2 with a 24-hour SLA; an upheld one means a
-suspension of at least 30 days, and a repeat goes to a permanent-ban request (design §8.8).
+suspension of at least 30 days, and a repeat goes to a permanent-ban request (design §8.8). One about a
+Tag along can also end with the content taken down and no suspension, the first time and every time after
+it: see the table in section 10.
 
 **The alarm.** The `meet-health` job (every 15 minutes) records `meet_moderation_sla` through
 `private.record_health_check`: `warn` when any item passes its `sla_due_at`, `fail` when a
@@ -440,6 +442,7 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
      AND ((key = 'meet.v5' AND payload = '{"testers_only": true}')
           OR key IN ('meet.discovery', 'meet.nearby', 'meet.chat', 'meet.statuses', 'meet.games',
                      'meet.photo_verification'));
+   -- 'meet.tag_along' is not one of them: it stays off and is opened separately, later.
    ```
 
    It must answer `UPDATE 7`. The readiness guard allows this before the checklist is complete.
@@ -511,7 +514,7 @@ is now, because one message does not show how old somebody is. Pictures stay clo
 | Section 3, a probable minor, and section 4 step 4 | **Open them in Suspensions**, then **Suspend** there, as in *Ask for a permanent ban* below | **Stays open**, so its evidence is kept. **Suspend** on the report itself also takes them off Meet at once, but asks for no permanent ban |
 | Take the reported content down | **Remove the content** | An urgent one stays open. Any other is closed, unless you tick *Keep the report open* to warn, pause or suspend them as well |
 | Uphold any other report | **Warn**, **Pause messages for 72 hours** or **Suspend** | Closed. The content itself stays as it is, so remove it first if it should go. An urgent one never offers the first two: they would close it, and nobody warns the subject of a child-safety report |
-| Asking for money or gifts | **Suspend** for 30 days or more, **Dismiss** or **Escalate** | A super admin's suspension closes it. A moderator's 30 days are too short for that, so it goes to a super admin, who suspends them again for 31 days or more to close it |
+| Asking for money or gifts | **Suspend** for 30 days or more, **Dismiss** or **Escalate** | A super admin's suspension closes it. A moderator's 30 days are too short for that, so it goes to a super admin, who suspends them again for 31 days or more to close it. About a Tag along the same reason can be said of a friendly offer, such as to pay somebody's ticket: then **Remove the content** is enough, which takes it down, closes the report and suspends nobody |
 | Hand it to a super admin | **Escalate**, with a note | Only a super admin can decide it after that |
 | Section 4, when only the waiting is left | **Escalate**, with a note | Stays open, so its evidence is kept, but its alarm stops: speak to a super admin first |
 | Section 4, when every step is done | **Close the report** | Closed, and the reported content comes down if it is still up. Its evidence is deleted after 90 days, and its hold ends: a person who is not suspended can be seen again, unless something else still hides them |
